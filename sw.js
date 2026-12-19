@@ -3,7 +3,7 @@
    Strategie: zuerst das Netz (kurze Frist), sonst der Speicher. Zu Hause im WLAN kommt so immer der
    aktuelle Stand, im Zug ohne Verbindung zur Quelle alles aus dem Speicher. Jede erfolgreiche Antwort
    aktualisiert den Speicher. Die Dateiliste erzeugt werkzeuge/version.sh. */
-const VERSION = '20261219170658';
+const VERSION = '20261219171052';
 const SPEICHER = 'ostsee-segeln-' + VERSION;
 const DATEIEN = [
   './',
@@ -112,6 +112,14 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const speicher = await caches.open(SPEICHER);
     const netz = fetch(e.request).then(r => { if (r.ok) speicher.put(e.request, r.clone()); return r; });
+    // Versionierte Dateien (?v=…): Gehört die Version zu diesem Speicher, passt der gespeicherte Stand.
+    // Ist sie eine andere (neue Seite, alter Speicher), NICHT nach 1,5 s auf eine gespeicherte ältere Datei
+    // ausweichen – sonst laufen neue und alte Dateien gemischt (Dans Gerätetest: neue app.js mit alter
+    // Zugberechnung). Dann auf das Netz warten und nur ohne jedes Netz den Speicher nehmen.
+    const v = new URL(e.request.url).searchParams.get('v');
+    if (v && v !== VERSION) {
+      try { return await netz; } catch (_) { return (await speicher.match(e.request, { ignoreSearch: true })) || Response.error(); }
+    }
     const frist = new Promise(ok => setTimeout(ok, 1500));
     try {
       const r = await Promise.race([netz, frist]);
