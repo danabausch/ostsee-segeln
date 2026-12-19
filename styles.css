@@ -94,8 +94,6 @@ body.einzel-ipad .geraet-ipad{display:block}
 }
 @keyframes atem{0%,100%{transform:scale(.85);opacity:.9}50%{transform:scale(1.08);opacity:.35}}
 
-.windpfeil{position:absolute;pointer-events:none}
-.windpfeil svg{width:100%;height:100%;transition:transform 1.1s var(--ease);filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
 
 /* HUD auf dem iPad */
 .hud{position:absolute;inset:0;pointer-events:none}
@@ -570,7 +568,7 @@ body:has(.werkbank-hot) .meldung{top:64px}
    <div class="windrose-overlay ecke-or" role="img" aria-label="Wind aus West">
      <div class="windrose-scheibe">
        <span class="wr-n">N</span><span class="wr-o">O</span><span class="wr-s">S</span><span class="wr-w">W</span>
-       <svg class="windrose-pfeil" viewBox="0 0 100 100" style="transform:rotate({grad}deg)">{Pfeil wie #windpfeil}</svg>
+       <svg class="windrose-pfeil" viewBox="0 0 100 100" style="transform:rotate({grad}deg)">{Windpfeil-Pfad}</svg>
      </div>
    </div>
    Ecken: .ecke-ol .ecke-or .ecke-ul .ecke-ur. Beim Ziehen: .zieht und inline style.translate = "dx dy".
