@@ -180,7 +180,7 @@
         <span class="pruef-gruppe"><button type="button" data-plan="1" aria-pressed="${!!(document.querySelector('.plan-bild') || {}).src && document.querySelector('.plan-bild').src.includes('spielplan.svg')}">Neu eingefärbt</button></span>
         <span class="pruef-gruppe"><button type="button" data-lage="1">${document.body.classList.contains('pruef-unten') ? 'Steuerung nach oben' : 'Steuerung nach unten'}</button></span>
       </div>
-      <div class="pruef-kopf pruef-unsicher">Unsicher: ${unsicher.map(h => `<button type="button" data-hafen="${esc(h.n)}">${esc(h.n)}</button>`).join('')}
+      <div class="pruef-kopf pruef-unsicher">${unsicher.length ? 'Unsicher: ' : ''}${unsicher.map(h => `<button type="button" data-hafen="${esc(h.n)}">${esc(h.n)}</button>`).join('')}
         <span class="pruef-hinweis">Feld antippen für Details</span></div>
       ${sturmWahl()}
       ${legende()}
