@@ -63,6 +63,7 @@
     while (n++ < 4000) {
       const S = sitzung.zustand(), z = S.zug;
       if ($('.sieg')) break;
+      if (window.OSTSEE.segelt && window.OSTSEE.segelt()) { await schlaf(100); continue; }   // FR-04: Absegeln abwarten
       if ($('.wechsel')) { klick('.wechsel [data-aktion=los]'); await schlaf(20); continue; }
       if (z.phase === 'start') { if (klick('#handkante [data-aktion=angebot-ende]')) continue; if (!klick('#handkante [data-aktion=wuerfeln]')) { log('kein Würfeln-Knopf'); break; } await schlaf(20); continue; }
       if (z.phase === 'kartenstapel' || z.phase === 'windstapel') {   // FR-05: oberste Karte antippen (Zeigerereignisse wie ein Finger)

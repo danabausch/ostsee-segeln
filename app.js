@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219212938';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219214133';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -341,21 +341,45 @@
     }));
     return g ? `<g class="spuren">${g}</g>` : '';
   }
-  /* „Fahren“: Die Yacht segelt den neuen Spurabschnitt Feld für Feld ab (bei reduzierter Bewegung springt sie). */
-  const yachtStand = {};
+  /* „Fahren“ (Dan): Erst segelt die Yacht sichtbar zu Ende, Feld für Feld, die Kamera hält sie im Bild; danach 0,5 s Ruhe;
+     erst dann erscheint der neue Stand (Windstapel, Versetzung, Hof und Kamera beim nächsten Skipper). Gilt auch, wenn
+     „Fahren“ auf dem iPhone getippt wurde: Ein neuer Stand nach einer Fahrt wird auf dem iPad bis dahin zurückgehalten.
+     Bei reduzierter Bewegung ohne Abspielen, aber mit der kurzen Pause. Die Ereigniskarte (6) kommt vor dem Zug, wie bisher. */
   const wenigerBewegung = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function segleAb(i, sk, el) {
-    const n = (sk.spur || []).length, alt = yachtStand[i];
-    yachtStand[i] = { r: sk.pos.r, c: sk.pos.c, n, id: S.id };
-    if (vorgefahren && vorgefahren.i === i) { const v = vorgefahren; if (v.r === sk.pos.r && v.c === sk.pos.c) { vorgefahren = null; return; } }   // auf diesem iPad schon abgesegelt
-    if (!alt || alt.id !== S.id || (alt.r === sk.pos.r && alt.c === sk.pos.c) || n <= alt.n || wenigerBewegung()) return;
-    // neue Abschnitte (Fahrt, evtl. danach Versetzung) hintereinander absegeln
+  let segelLaeuft = false, segelWartet = null;
+  window.OSTSEE.segelt = () => segelLaeuft;   // für den Selbsttest: das iPad zeigt gerade noch das Absegeln
+  function segelWeg(alt, neu) {
+    if (!alt || !neu || alt.id !== neu.id || !alt.zug || !['ziehen', 'gesetzt'].includes(alt.zug.phase)) return null;
+    const i = alt.aktiv, a = alt.skipper[i].spur || [], b = (neu.skipper[i] && neu.skipper[i].spur) || [];
+    if (b.length <= a.length) return null;
     let p = [];
-    sk.spur.slice(alt.n).forEach(t => { p = p.concat(p.length ? t.p.slice(1) : t.p); });
-    const letzt = p[p.length - 1];
-    if (p.length < 2 || letzt[0] !== sk.pos.r || letzt[1] !== sk.pos.c) return;
-    const punkte = p.map(([r, c]) => { const m = mitte(r, c); return { left: m.x + 'px', top: m.y + 'px' }; });
-    if (el.animate) el.animate(punkte, { duration: Math.min(2400, 170 * (p.length - 1)), easing: 'linear' });
+    b.slice(a.length).forEach(t => { p = p.concat(p.length ? t.p.slice(1) : t.p); });
+    return p.length > 1 ? { i, p } : null;
+  }
+  function segelnZeigen(weg, neu) {
+    segelLaeuft = true; segelWartet = neu;
+    const el = yachtEls[weg.i], punkte = weg.p.map(([r, c]) => mitte(r, c));
+    // Kamera: den ganzen Weg ins Bild holen (gleicher Zoom), falls er hinausragt
+    const hk = leisteHoehe(), oben = HOT && ipad.hasAttribute('data-hand-oben'), y0 = oben ? hk : 0, y1 = VH - (oben ? 0 : hk);
+    const sx = punkte.map(m => kamera.tx + m.x * kamera.s), sy = punkte.map(m => kamera.ty + m.y * kamera.s);
+    if (Math.min(...sx) < 60 || Math.max(...sx) > VW - 60 || Math.min(...sy) < y0 + 60 || Math.max(...sy) > y1 - 60) {
+      const mx = (Math.min(...punkte.map(m => m.x)) + Math.max(...punkte.map(m => m.x))) / 2, my = (Math.min(...punkte.map(m => m.y)) + Math.max(...punkte.map(m => m.y))) / 2;
+      eigeneKamera = true; setzeKamera({ s: kamera.s, tx: VW / 2 - mx * kamera.s, ty: (y0 + y1) / 2 - my * kamera.s });
+    }
+    const dauer = wenigerBewegung() || !el || !el.animate ? 0 : Math.min(3000, 170 * (punkte.length - 1));
+    let einmal = false;
+    const fertig = () => { if (einmal) return; einmal = true; setTimeout(() => {
+      segelLaeuft = false; faehrt = false;
+      if (el) { el.classList.remove('segelt'); el.getAnimations().forEach(x => x.cancel()); }
+      const z = planSitzung ? planSitzung.zustand() : segelWartet; segelWartet = null;
+      eigeneKamera = false; renderIpad(z || neu, true);
+    }, 500); };
+    if (!dauer) return fertig();
+    el.classList.add('segelt');
+    // Kamera braucht ihren Übergang, erst dann losfahren. Sicherheitsuhr: läuft die Animation nicht (Seite im Hintergrund),
+    // gibt sie den Stand trotzdem frei.
+    setTimeout(() => el.animate(punkte.map(m => ({ left: m.x + 'px', top: m.y + 'px' })), { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(fertig, fertig), 250);
+    setTimeout(fertig, 250 + dauer + 1500);
   }
 
   /* FR-04, Änderung Dan: Halten setzt einen Wegpunkt (gefahren wird nicht). „Fahren“ segelt den ganzen Kurs ab
@@ -368,21 +392,15 @@
   }
   // „Fahren“ (= Zug beenden, Dan): die Yacht segelt den Kurs sichtbar ab, dann geht segeln an den Kern.
   // Ohne Kurs bleibt sie liegen. Während des Absegelns ist die Karte an der Yacht weg.
-  let faehrt = false, vorgefahren = null;
+  let faehrt = false;
   function kursFahren() {
     kursPruefen();
     if (faehrt) return;
     let bis = kurs ? kurs.pfad.length - 1 : -1; while (bis >= 0 && !kurs.pfad[bis].ok) bis--;
     if (kurs && kurs.pfad.length && bis < 0) { melde('Dort kann die Fahrt nicht enden.'); return; }
-    if (bis < 0) { planAktion({ typ: 'segeln' }); return; }
-    const teil = kurs.pfad.slice(0, bis + 1), sk = aktiv(), el = yachtEls[S.aktiv];
-    kurs.pfad = teil; kursSenden();
-    const punkte = [mitte(sk.pos.r, sk.pos.c)].concat(teil.map(p => mitte(p.r, p.c))).map(m => ({ left: m.x + 'px', top: m.y + 'px' }));
-    const dauer = wenigerBewegung() || !el.animate ? 0 : Math.min(2400, 170 * teil.length);
-    faehrt = true; yachtKnoepfe();
-    vorgefahren = { i: S.aktiv, r: teil[teil.length - 1].r, c: teil[teil.length - 1].c };
-    if (dauer) el.animate(punkte, { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(a => { setTimeout(() => el.getAnimations().forEach(x => x.cancel()), 50); }).catch(() => {});
-    setTimeout(() => { faehrt = false; kurs = null; planAktion({ typ: 'segeln' }); }, dauer);
+    if (bis >= 0) { kurs.pfad = kurs.pfad.slice(0, bis + 1); kursSenden(); }
+    faehrt = bis >= 0; kurs = null; kursZeichnen();
+    planAktion({ typ: 'segeln' });   // Absegeln und Pause zeigt renderIpad, bevor der neue Stand erscheint
   }
   function kursZurueck() {   // nur vor dem Fahren: bis zum letzten Wegpunkt, ohne Wegpunkt die ganze Linie
     kursPruefen();
@@ -461,7 +479,7 @@
          > .stapel-karte ×3, button.stapel-oben, span.stapel-schild
      Nach dem Ziehen: .karten-buehne.vom-stapel mit --von-x/--von-y (Flug in die Mitte).
      Lage leicht änderbar: stapelOrt() liefert die linke obere Ecke in #ipad-px (FR-06/FR-07 können das ändern). */
-  const STAPEL = { ereignis: { w: 210, h: 158 }, wind: { w: 200, h: 150 }, abstand: 18, ueberKante: 16, wisch: 50, tipp: 6 };
+  const STAPEL = { ereignis: { w: 250, h: 188 }, wind: { w: 240, h: 180 }, abstand: 18, ueberKante: 16, wisch: 50, tipp: 6 };
   let stapelEl = null, stapelZuletzt = null;
   function stapelOrt(art) {
     const gegen = S.sitz === 'gegen' && S.aktiv === 1, g = STAPEL[art];
@@ -615,7 +633,9 @@
     });
   }
 
-  function renderIpad(neu) {
+  function renderIpad(neu, frei) {
+    if (segelLaeuft && !frei) { segelWartet = neu; return; }   // während des Absegelns: neuen Stand zurückhalten
+    if (!frei && planEl && S && neu) { const w = segelWeg(S, neu); if (w) return segelnZeigen(w, neu); }
     S = neu || null;
     if (!planEl || gebautFuer !== (S ? S.skipper.length : 0)) baueIpad();
     masse();
@@ -636,7 +656,6 @@
     const belegt = {};
     S.skipper.forEach((s, i) => {
       const m = mitte(s.pos.r, s.pos.c), el = yachtEls[i], k = s.pos.r * C + s.pos.c, n = belegt[k] = (belegt[k] || 0) + 1;
-      segleAb(i, s, el);
       el.style.left = (m.x + (n - 1) * CW * 0.45) + 'px'; el.style.top = (m.y - (n - 1) * CH * 0.2) + 'px';
       el.firstElementChild.style.transform = `rotate(${s.kurs * 45}deg)`;
       el.classList.toggle('aktiv', i === S.aktiv);
@@ -1405,7 +1424,22 @@
       return `<span class="quer-hafen${cls}" style="left:${p.x}px;top:${p.y}px">${ROEM[j]}</span>`;
     }).join('');
     const yachten = S.skipper.map((o, j) => { const p = querMitte(m, o.pos.r, o.pos.c); return `<span class="quer-yacht${j === i ? ' eigen' : ''}${j === S.aktiv ? ' dran' : ''}" style="left:${p.x}px;top:${p.y}px;--farbe:${o.farbe}" title="${esc(o.name)}"></span>`; }).join('');
-    el.querySelector('.quer-marken').innerHTML = haefen + yachten;
+    // FR-08: Die geplante Kurslinie (z.plan aus dem Spielstand) läuft live mit, in der Yachtfarbe, mit Wegpunkten.
+    // Liegt in der Welt (wandert mit Pan/Zoom); Strichbreite bleibt am Bildschirm gleich. Klassen: .quer-kurs, .quer-wegpunkt
+    let linie = '';
+    const plan = S.zug && S.zug.plan, pz = S.zug && ['ziehen', 'gesetzt'].includes(S.zug.phase);
+    if (plan && plan.weg.length && pz) {
+      const ak = S.skipper[S.aktiv], a0 = querMitte(m, ak.pos.r, ak.pos.c);
+      const pts = [a0].concat(plan.weg.map(([r, c]) => querMitte(m, r, c))).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const zr = B.cell.w * m.PW * 0.22;
+      const wp = (plan.wp || []).map(k => plan.weg[k]).filter(Boolean).map(([r, c]) => { const p = querMitte(m, r, c); return `<circle class="quer-wegpunkt" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${zr.toFixed(1)}" fill="#FFD42A" stroke="#0E2A47" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`; }).join('');
+      const e = querMitte(m, plan.weg[plan.weg.length - 1][0], plan.weg[plan.weg.length - 1][1]);
+      linie = `<svg class="quer-kurs" viewBox="0 0 ${m.PW} ${m.PH}" width="${m.PW}" height="${m.PH}" aria-hidden="true" style="position:absolute;left:0;top:0;pointer-events:none;overflow:visible">
+        <polyline points="${pts}" fill="none" stroke="#0E2A47" stroke-opacity=".5" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        <polyline points="${pts}" fill="none" stroke="${ak.farbe}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        ${wp}<circle class="quer-kurs-ende" cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="${zr.toFixed(1)}" fill="#fff" stroke="${ak.farbe}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+    }
+    el.querySelector('.quer-marken').innerHTML = linie + haefen + yachten;
     // FR-08: am Zug „Du bist dran · 8 Punkte unter Spi“, sonst Runde und Wind
     const z = S.zug, dran = i === S.aktiv && z.phase !== 'sieg';
     const pkt = (z.phase === 'ziehen' || z.phase === 'gesetzt') && z.ziele ? P.restPunkte(S) : null;

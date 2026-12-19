@@ -870,10 +870,10 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
    Beim Wischen: .stapel-oben bekommt .zieht und style.translate = "dx dy"; > ca. 50 px oder ein Tipp (< 6 px) zieht, dazwischen federt sie zurück.
    ========================================================= */
 .kartenstapel{
-  position:absolute;left:var(--x);top:var(--y);width:210px;height:158px;z-index:13;
+  position:absolute;left:var(--x);top:var(--y);width:250px;height:188px;z-index:13;
   transform:rotate(var(--dreh,0deg));transition:transform .45s var(--ease);
 }
-.kartenstapel[data-art="wind"]{width:200px;height:150px}
+.kartenstapel[data-art="wind"]{width:240px;height:180px}
 .kartenstapel .stapel-karte,.kartenstapel .stapel-oben{
   position:absolute;inset:0;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,.35);
   background-repeat:no-repeat;background-position:center;background-size:auto 86%;
@@ -892,7 +892,7 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
 .kartenstapel[data-art="ereignis"] .stapel-oben{background-image:url(assets/windrose-hell.svg)}
 .kartenstapel[data-art="wind"] .stapel-oben{background-image:url(assets/windrose-dunkel.svg)}
 .kartenstapel .stapel-oben{border:0;padding:0;cursor:grab;touch-action:none;transition:translate .35s var(--ease)}
-.kartenstapel .stapel-oben::after{position:absolute;left:50%;bottom:8%;translate:-50% 0;padding:0 6px;font:700 12px/1.2 var(--zahl);letter-spacing:.18em}
+.kartenstapel .stapel-oben::after{position:absolute;left:50%;bottom:8%;translate:-50% 0;padding:0 7px;font:700 14px/1.2 var(--zahl);letter-spacing:.18em}
 .kartenstapel[data-art="ereignis"] .stapel-oben::after{content:"EREIGNIS";color:#fff;background:var(--marine)}
 .kartenstapel[data-art="wind"] .stapel-oben::after{content:"WIND";color:var(--marine);background:var(--himmel)}
 .kartenstapel .stapel-oben.zieht{cursor:grabbing;transition:none;box-shadow:0 14px 30px rgba(0,0,0,.4)}
@@ -919,8 +919,8 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
 
 /* Karten offen: 4:3, 25 % grösser; beim Öffnen dreht die Karte auf */
 .karten-buehne{container-type:size}
-/* höchstens 720 px, aber immer ganz im freien Platz über/unter der Handkante */
-.ereigniskarte{width:min(720px, 92cqw, calc((100cqh - 32px) * 4 / 3))}
+/* höchstens 610 px (Dan: offene Karten etwas kleiner), aber immer ganz im freien Platz über/unter der Handkante */
+.ereigniskarte{width:min(610px, 92cqw, calc((100cqh - 32px) * 4 / 3))}
 .karten-buehne.offen:not(.vom-stapel) .kartenhalter > :is(.ereigniskarte,.windkarte[data-art]){animation:karte-auf .55s var(--ease)}
 @keyframes karte-auf{from{transform:perspective(1400px) rotateY(-90deg) scale(.7)}to{transform:none}}
 
@@ -933,7 +933,7 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
      </div>
    </div> */
 .windkarte[data-art]{
-  width:min(720px, 92cqw, calc((100cqh - 32px) * 4 / 3));aspect-ratio:4/3;container-type:inline-size;padding:0;box-sizing:border-box;border-radius:10px;overflow:hidden;
+  width:min(610px, 92cqw, calc((100cqh - 32px) * 4 / 3));aspect-ratio:4/3;container-type:inline-size;padding:0;box-sizing:border-box;border-radius:10px;overflow:hidden;
   background:var(--himmel);color:var(--tinte);border:6px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35);
   display:flex;flex-direction:column;
 }
@@ -1120,3 +1120,7 @@ button.chip-spi{cursor:pointer}
 /* Karte an der Yacht ab Zugbeginn: „ohne“ liest als Satz (nicht in Versalien), Zurück gesperrt sichtbar schwächer */
 .yacht-knoepfe[data-modus="ohne"] .yacht-knoepfe-text{text-transform:none;letter-spacing:0;font:600 15px/1.2 var(--ui);color:var(--tinte)}
 .yacht-knoepfe .knopf[disabled]{opacity:.38;cursor:default;box-shadow:inset 0 0 0 2px rgba(14,42,71,.5)}
+/* iPhone quer: Kurslinie wie auf dem iPad (weiss mit dunklem Rand), damit beide Geräte dieselbe Sprache sprechen */
+.quer-kurs polyline:first-of-type{stroke:var(--tinte);stroke-opacity:.5}
+.quer-kurs polyline:last-of-type{stroke:#fff}
+.quer-wegpunkt{fill:var(--gelb);stroke:var(--tinte)}
