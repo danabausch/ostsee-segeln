@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219232758';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219233321';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -336,6 +336,40 @@
       const { best, vor, aus } = lauf(l0);
       if (best[k] < 0) return null;
       const w = []; for (let s = best[k]; s >= 0; s = vor[s]) w.unshift(aus(s));
+      return mitHafen(l0, w);
+    }
+    // Dan (CR): Tipp auf einen gelben Punkt = der direkteste erlaubte Kurs dorthin. Unter allen Wegen, die nach den
+    // Regeln (Punkte, Wind, Zugrichtungen, Sonderfelder, VTG) dort enden dürfen: zuerst die wenigsten Felder, dann die
+    // wenigsten Kurswechsel, dann am nächsten an der Luftlinie (kein Zickzack). Schritte im selben Hafen zählen nicht.
+    // Breitensuche nach Feldern; Zustand (Feld, Kurs, VTG-Schritte, Kurswechsel), denn bei gleichen Feldern und
+    // Wechseln sind auch die verbrauchten Punkte gleich. filter: wie bei ziele() (Strom, Fischerruten).
+    function direkt(l0, k, filter) {
+      const tr = (k / C) | 0, tc = k % C, lr = tr - l0.r, lc = tc - l0.c, len = Math.hypot(lr, lc) || 1;
+      const ab = (r, c) => Math.abs(lr * (c - l0.c) - lc * (r - l0.r)) / len;   // Abstand zur Luftlinie
+      const gesehen = new Map(), stufen = [[]];
+      const rein = (l, n, w, a, vor) => {
+        const key = ((l.r * C + l.c) * 8 + l.h) * 64 * LN + w * LN + l.L, alt = gesehen.get(key);
+        if (alt && (alt.n < n || (alt.n === n && alt.a <= a))) return;
+        const e = { l, n, w, a, vor }; gesehen.set(key, e); (stufen[n] = stufen[n] || []).push(e);
+      };
+      const starts = l0.h == null && HAFEN_VON_FELD[l0.r * C + l0.c] && (FELDER_VON_HAFEN[HAFEN_VON_FELD[l0.r * C + l0.c]] || []).length > 1
+        ? FELDER_VON_HAFEN[HAFEN_VON_FELD[l0.r * C + l0.c]].map(j => ({ r: (j / C) | 0, c: j % C, h: null, L: l0.L, d: l0.d })) : [l0];
+      for (const s0 of starts) for (let h = 0; h < 8; h++) { const n = weiter(s0, h); if (n && n.h != null) rein(n, n.d === s0.d ? 0 : 1, n.d - s0.d > 1 ? 1 : 0, ab(n.r, n.c), null); }
+      let bester = null;
+      for (let n = 0; n < stufen.length && !bester; n++) {
+        const st = stufen[n] || [];
+        for (let q = 0; q < st.length; q++) {   // Hafenschritte (0 Felder) hängen sich an dieselbe Stufe an
+          const e = st[q], l = e.l;
+          if (gesehen.get(((l.r * C + l.c) * 8 + l.h) * 64 * LN + e.w * LN + l.L) !== e) continue;
+          if (l.r === tr && l.c === tc && endeOk(l, l0) && (!filter || filter(l)) && (!bester || e.w < bester.w || (e.w === bester.w && e.a < bester.a))) bester = e;
+          for (let h = 0; h < 8; h++) { const m = weiter(l, h); if (!m) continue; const fr = m.d === l.d; rein(m, n + (fr ? 0 : 1), e.w + (m.d - l.d > 1 ? 1 : 0), e.a + (fr ? 0 : ab(m.r, m.c)), e); }
+        }
+      }
+      if (!bester) return null;
+      const w = []; for (let e = bester; e; e = e.vor) w.unshift(e.l);
+      return mitHafen(l0, w);
+    }
+    function mitHafen(l0, w) {
       // BUG-01: Beginnt der Weg an einem anderen Feld des Starthafens, die (kostenlosen) Schritte im Hafen voranstellen
       const a = w[0], h0 = DR.findIndex((x, j) => x === a.r - l0.r && DC[j] === a.c - l0.c);
       if (h0 < 0 || !(h0 >= 0 && Math.max(Math.abs(a.r - l0.r), Math.abs(a.c - l0.c)) === 1)) {
@@ -348,7 +382,7 @@
       }
       return w;
     }
-    return { punkte, bonus, wechsel, legal, weiter, endeOk, innerhalb, ziele, weg, extra };
+    return { punkte, bonus, wechsel, legal, weiter, endeOk, innerhalb, ziele, weg, direkt, extra };
   }
 
   /* Felder bis zu jedem Feld, ohne Wind (Regelklärung 5), nach den Zugrichtungen. -1 = unerreichbar.

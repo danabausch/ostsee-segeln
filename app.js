@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219232758';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219233321';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -760,8 +760,11 @@
       if (OS.pruefen && OS.pruefen.an()) return OS.pruefen.tippe(r, c);
       const z = S.zug;
       if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && z.linie && reichAn(aktiv())) {
-        // gelber Punkt (Checkbox an): günstigsten Kurs dorthin legen; gefahren wird mit „Fahren“
-        if (z.ziele && z.ziele.includes(r * C + c)) { const w = P.fahrtModell(S).weg(z.lauf, r * C + c); if (w) { kurs = kursAus(w.map(l => [l.r, l.c])); kursSenden(); kursZeichnen(); } }
+        // gelber Punkt (Dan: „setze“): direktester erlaubter Kurs dorthin; die Linie erscheint und die Yacht fährt sofort los
+        if (z.ziele && z.ziele.includes(r * C + c) && !faehrt) {
+          const M = P.fahrtModell(S), w = M.direkt(z.lauf, r * C + c, l => P.fahrtEndeOk(S, M, l));
+          if (w) { kurs = kursAus(w.map(l => [l.r, l.c])); kursSenden(); kursZeichnen(); const k0 = kurs; setTimeout(() => { if (kurs === k0) kursFahren(); }, 300); }
+        }
       } else if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.linie) planAktion({ typ: 'setzen', r, c });
       const kw = z.phase === 'windkarte' && S.sturm && (S.sturm.wahl || []).find(w => w.art === 'kutterstag' && w.ziele.includes(r * C + c));
       if (kw) planAktion({ typ: 'sturm_setzen', skipper: kw.i, r, c });

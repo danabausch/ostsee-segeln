@@ -287,6 +287,32 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   let E = P.anwenden(auf(), { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
   ok(E.zug.phase === 'ziehen' && E.zug.ziele.some(k => blau.includes(k)), 'Wartefeld: 1. Wurf 1 → auch in die Durchfahrt'); }
 
+// CR (Dan): Tipp auf gelben Punkt = direktester erlaubter Kurs (wenigste Felder, wenigste Kurswechsel, nah an der Luftlinie)
+{ const S0 = P.neuePartie({ seed: 3, streng: true }); S0.skipper[0].pos = { r: 30, c: 14 };
+  const M = G.zugModell(S0, 0, 6, false, { streng: true, augen: 6, route: [] }), l0 = { r: 30, c: 14, h: null, L: 0, d: 0 };
+  const zahl = w => { let n = 0, k = 0, h = null; w.forEach((l, j) => { if (j && l.d === w[j - 1].d) return; n++; if (h != null && l.h !== h) k++; h = l.h; }); return [n, k]; };
+  const dev = (w, k) => { const kr = (k / G.C) | 0, kc = k % G.C, lr = kr - 30, lc = kc - 14, L = Math.hypot(lr, lc); return w.reduce((x, l) => x + Math.abs(lr * (l.c - 14) - lc * (l.r - 30)) / L, 0); };
+  let alle = true, nieSchlechter = true;
+  for (const k of M.ziele(l0)) { const a = M.direkt(l0, k), b = M.weg(l0, k); if (!a || a[a.length - 1].r * G.C + a[a.length - 1].c !== k) { alle = false; continue; }
+    const [na, ka] = zahl(a), [nb, kb] = zahl(b); if (na > nb || (na === nb && ka > kb) || (na === nb && ka === kb && dev(a, k) > dev(b, k) + 1e-9)) nieSchlechter = false; }
+  ok(alle, 'direkt: zu jedem gelben Punkt ein Weg, der dort endet');
+  ok(nieSchlechter, 'direkt: nie mehr Felder, Kurswechsel oder Abweichung als der günstigste Weg');
+  const w = M.direkt(l0, 32 * G.C + 18).map(l => [l.r, l.c]);
+  ok(w.length === 4 && w.every((f, j) => !j || f[1] > w[j - 1][1]), 'direkt r30 c14 → r32 c18: 4 Felder ohne Zickzack zurück');
+  // Tipp über die Aktion setzen fährt diesen Weg (Kielwasser als Fahrt)
+  let T = P.neuePartie({ seed: 3, streng: true }); T.skipper[0].pos = { r: 30, c: 14 }; T.zug.start = { r: 30, c: 14 }; T.skipper[0].spiMast = false;
+  T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 4 });
+  { const Mz = P.fahrtModell(T), k = T.zug.ziele[T.zug.ziele.length - 1], wz = Mz.direkt(T.zug.lauf, k, l => P.fahrtEndeOk(T, Mz, l)).map(l => [l.r, l.c]);
+    const U = P.anwenden(T, { typ: 'setzen', von: 'plan', r: (k / G.C) | 0, c: k % G.C }), sp = U.skipper[0].spur[U.skipper[0].spur.length - 1];
+    ok(sp.a === 'fahrt' && JSON.stringify(sp.p.slice(1)) === JSON.stringify(wz), 'setzen auf gelben Punkt: fährt den direkten Kurs'); } }
+// Sonderstart in einer Durchfahrt: der Weg führt durch die Durchfahrt (Fahrt statt gestricheltem Sprung)
+{ const SF = ctx.SONDERFELDER, d0 = SF.durchfahrten.find(x => x.id === 'guldborgsund'), innen = G.SF().durchFelder(G.wartefeld(...d0.wartefelder[0]));
+  let T = P.neuePartie({ seed: 5, streng: true }); const f = feld(innen[innen.length >> 1]); T.skipper[0].pos = f; T.zug.start = { ...f }; T.skipper[0].spiMast = false; T.skipper[1].pos = { r: 36, c: 15 };
+  T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+  ok(T.zug.linie === false && T.zug.ziele.length > 0, 'Sonderstart Durchfahrt: gelbe Punkte ohne Linie');
+  const k = T.zug.ziele[T.zug.ziele.length >> 1], U = P.anwenden(T, { typ: 'setzen', von: 'plan', r: (k / G.C) | 0, c: k % G.C }), sp = U.skipper[0].spur[U.skipper[0].spur.length - 1];
+  ok(sp && sp.a === 'fahrt' && sp.p.length > 2 && sp.p.every((q, j) => !j || Math.max(Math.abs(q[0] - sp.p[j - 1][0]), Math.abs(q[1] - sp.p[j - 1][1])) === 1), 'Sonderstart Durchfahrt: setzen fährt Feld für Feld'); }
+
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }
     if (nr) X.karteStapel = [nr].concat(X.karteStapel.filter(x => x !== nr)); return P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: w }); };

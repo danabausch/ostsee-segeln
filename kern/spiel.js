@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219232758';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219233321';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -379,17 +379,45 @@
     return G.besetzt(S, r, c, S.aktiv);
   }
 
+  /* Sonderstart (Dan: „den direktesten Kurs fahren“): Weg [[r, c], …] ohne Startfeld, oder null.
+     Wartefeld mit der 1: genau 1 Feld. In einer Durchfahrt: durch die Durchfahrt (gratis) auf ein rotes Feld,
+     von dort der direkteste Kurs nach dem Zugmodell; gewählt wird das rote Feld mit dem kürzesten Weg. */
+  function sonderWeg(S, r, c) {
+    const sk = aktiv(S), z = S.zug, p = z.start || sk.pos;
+    if (Math.max(Math.abs(r - p.r), Math.abs(c - p.c)) === 1 && G.wartefeld(p.r, p.c)) return [[r, c]];
+    const dIn = S.streng && G.imDurchgang(p.r, p.c); if (!dIn) return null;
+    const rot = G.SF().rotFelder(dIn), innen = new Set(G.SF().durchFelder(dIn)), M = modell(S);
+    // Breitensuche in der Durchfahrt bis zu den roten Feldern
+    const vor = new Map([[p.r * C + p.c, -1]]), q = [p.r * C + p.c];
+    while (q.length) { const j = q.shift(); if (!innen.has(j) && j !== p.r * C + p.c) continue;
+      for (let h = 0; h < 8; h++) { const nr = ((j / C) | 0) + DR[h], nc = (j % C) + DC[h], n = nr * C + nc;
+        if (!vor.has(n) && (innen.has(n) || rot.includes(n))) { vor.set(n, j); q.push(n); } } }
+    const pfad = j => { const w = []; for (let x = j; x !== p.r * C + p.c && x >= 0; x = vor.get(x)) w.unshift([(x / C) | 0, x % C]); return w; };
+    let bester = null;
+    for (const j of rot) {
+      if (!vor.has(j)) continue;
+      const rein = pfad(j), rr = (j / C) | 0, rc = j % C;
+      const raus = j === r * C + c ? [] : M.direkt({ r: rr, c: rc, h: null, L: 0, d: 0 }, r * C + c, l => fahrtEndeOk(S, M, l));
+      if (!raus) continue;
+      const w = rein.concat(raus.map(l => [l.r, l.c]));
+      if (!bester || raus.length < bester.n || (raus.length === bester.n && w.length < bester.w.length)) bester = { n: raus.length, w };
+    }
+    return bester ? bester.w : null;
+  }
   function setze(S, r, c, sprung) {
     const sk = aktiv(S), z = S.zug;
     if (!G.befahrbar(r, c)) { melde(S, 'Dort ist Land oder eine Untiefe.'); return false; }
     if (besetztFuerYacht(S, r, c)) { melde(S, 'Auf diesem Feld liegt schon eine Yacht.'); return false; }
     if (!sprung && z.nachher && z.ziele && !z.ziele.includes(r * C + c)) { melde(S, 'Dort endet die Versetzung nicht auf Wasser. Wähle einen gelben Punkt.'); return false; }
     if (!sprung && z.ziele && !z.ziele.includes(r * C + c)) melde(S, 'Ausserhalb der berechneten Reichweite gesetzt.');
-    const dr = Math.sign(r - sk.pos.r), dc = Math.sign(c - sk.pos.c);
+    const sw = !sprung && !z.linie && z.ziele && z.ziele.includes(r * C + c) ? sonderWeg(S, r, c) : null;   // Dan: auch beim Sonderstart den Weg fahren
+    const vorletzt = sw && sw.length > 1 ? sw[sw.length - 2] : [sk.pos.r, sk.pos.c];
+    const dr = Math.sign(r - vorletzt[0]), dc = Math.sign(c - vorletzt[1]);
     if (!sprung) for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;   // Sprung (Karte): Ausrichtung bleibt
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
     if (sprung) spurDazu(sk, 'sprung', [[sk.pos.r, sk.pos.c], [r, c]]);
-    else { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'gesetzt', [[z.start.r, z.start.c], [r, c]]); }   // Sonderstart mit gelbem Punkt: Weg unbekannt, gerade (gestrichelt)
+    else if (sw) { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'fahrt', [[z.start.r, z.start.c]].concat(sw)); }
+    else { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'gesetzt', [[z.start.r, z.start.c], [r, c]]); }   // ohne erlaubten Weg: gerade (gestrichelt)
     sk.pos = { r, c }; z.gezogen = true;
     const h = G.hafenAuf(r, c);
     if (h) {
@@ -742,7 +770,7 @@
       case 'setzen':
         if (S.zug.phase === 'ziehen' || S.zug.phase === 'gesetzt') {
           // Gelber Punkt (Checkbox an): auf dem günstigsten Weg dorthin fahren, sonst wie früher direkt setzen
-          const z = S.zug, w = z.linie && z.lauf && z.ziele && z.ziele.includes(a.r * C + a.c) ? modell(S).weg(z.lauf, a.r * C + a.c) : null;
+          const z = S.zug, M = modell(S), w = z.linie && z.lauf && z.ziele && z.ziele.includes(a.r * C + a.c) ? M.direkt(z.lauf, a.r * C + a.c, l => fahrtEndeOk(S, M, l)) : null;   // Dan: direktester Kurs
           if (w && fahren(S, w.map(l => [l.r, l.c]))) break;
           if (z.fahrten && z.fahrten.length) { melde(S, 'Dorthin geht es von hier nicht mehr.'); break; }
           if (setze(S, a.r, a.c)) S.zug.phase = 'gesetzt';
@@ -778,7 +806,7 @@
   }
 
   OS.spiel = {
-    restPunkte, fahrtModell: modell,
+    restPunkte, fahrtModell: modell, fahrtEndeOk,
     VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon,
     neuePartie, anwenden, erlaubt, kannBelt, istSieg, sturmWahl,
     aktiv, offeneRoute, naechstesZiel, wirkungText
