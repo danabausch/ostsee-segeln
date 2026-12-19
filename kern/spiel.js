@@ -170,7 +170,7 @@
     S.sturm = null;
     S.zug = { phase: sk.aussetzen > 0 ? 'aussetzen' : 'start', augen: 0, wurfNr: S.zug ? S.zug.wurfNr : 0, bonus: 0, nur: 0, basis: 0, punkte: 0,
       karte: null, wirkung: null, spi: false, nochmal: false, start: { ...sk.pos }, startKurs: sk.kurs, sauna: false, bonusAlt: 0,
-      erreichtJetzt: null, gezogen: false, sprung: false, ziele: null, zieleVorher: null, windkarte: null, nachher: null };
+      erreichtJetzt: null, gezogen: false, sprung: false, ziele: null, zieleVorher: null, windkarte: null, nachher: null, driftVon: null };
     S.zoom = false;
   }
 
@@ -184,16 +184,16 @@
     switch (w.typ) {
       case 'aussetzen': return 'Du setzt diesen Zug aus.';
       case 'spendieren': return 'Runde spendiert: Du ziehst 6 Felder. Sonst setzt du aus.';
-      case 'strom': return `Du ziehst ${punkteText(S, 6)}. Danach treibt die Yacht 2 Felder nach ${RICHTUNG[w.h]}. Endet das auf Land oder Untiefe, setzt du im nächsten Zug aus.`;
+      case 'strom': return `Du ziehst ${punkteText(S, 6)}. Danach treibt die Yacht 2 Felder nach ${RICHTUNG[w.h]}. Ziehe so, dass die Versetzung auf Wasser endet.`;
       case 'sprungZiel': { const z = naechstesZiel(sk); return z ? `Die Yacht springt nach ${z.n}. Die Etappe gilt als erreicht.` : 'Kein geplanter Hafen offen.'; }
       case 'sprungNaechster': { const n = G.naechsteHaefen(sk.pos); return !n ? '' : n.haefen.length > 1 ? `Gleich nah (${n.v} Felder): ${n.haefen.join(', ')}. Wähle den Hafen.` : `Nächstgelegener Hafen: ${n.haefen[0]} (${n.v} Felder). Die Yacht springt dorthin.`; }
       case 'sprungLetzter': return `Die Yacht springt zurück nach ${sk.letzterHafen}.`;
-      case 'ausweichen': return `Du ziehst ${punkteText(S, 6)}. Danach weichst du 3 Felder um 90° nach Backbord oder Steuerbord aus (ohne Wind). Endet das auf Land oder Untiefe, setzt du im nächsten Zug aus.`;
+      case 'ausweichen': return `Du ziehst ${punkteText(S, 6)}. Danach weichst du 3 Felder um 90° nach Backbord oder Steuerbord aus (ohne Wind). Ziehe so, dass das Ausweichen auf Wasser endet.`;
       case 'streichen': { const z = naechstesZiel(sk); return z ? `${z.n} wird aus der Route gestrichen. Die 6 verfällt.` : 'Keine Etappe offen. Die 6 verfällt.'; }
       case 'merken': {
-        const wann = { '003': 'Beim Auslaufen aus dem nächsten Hafen zählt der Wurf doppelt.', '005': 'Im nächsten Hafen setzt du 1× aus.',
-          '036': 'Im nächsten Hafen setzt du 1× aus.', '039': 'Sobald du in Burg warst, ziehst du jeden Zug 1 Feld mehr.',
-          '043': 'Im nächsten Hafen ziehst du 2 neue Hafenkarten und kannst bis zu 2 Etappen tauschen.',
+        const wann = { '003': 'Beim Auslaufen aus dem nächsten Etappenhafen zählt der Wurf doppelt.', '005': 'Im nächsten Etappenhafen setzt du 1× aus.',
+          '036': 'Im nächsten Etappenhafen setzt du 1× aus.', '039': 'Sobald du in Burg warst, ziehst du jeden Zug 1 Feld mehr.',
+          '043': 'Im nächsten Etappenhafen ziehst du 2 neue Hafenkarten und kannst bis zu 2 Etappen tauschen.',
           '044': 'Beim nächsten Sturm, der dich trifft, musst du nicht in den Hafen.',
           '035': 'Sobald du im Grossen Belt bist, kannst du zu Zugbeginn 3 Felder nach Nord oder Süd vorrücken.',
           '042': sk.route.some(x => x.n === 'København') ? 'København ist schon Etappe: Die Karte verfällt.' : 'Wann du willst, nimmst du København als Etappe auf und streichst dafür einen offenen Hafen.' }[nr] || '';
@@ -222,6 +222,8 @@
     z.punkte = (z.spi && !z.nur) ? basis * 2 : basis;
     z.basis = basis;
     z.ziele = G.reichweite(S, S.aktiv, z.punkte, z.spi, { streng: !!S.streng, augen: z.nur ? 0 : z.augen, route: sk.route.map(x => x.n) });
+    // Strom und Fischerruten (Dans Entscheide 5, 6, 16): nur Ziele, nach denen die Versetzung bzw. das Ausweichen auf Wasser endet
+    if (z.nachher) z.ziele = z.ziele.filter(k => nachherSeiten(S, (k / C) | 0, k % C).length > 0);
   }
 
   function wuerfeln(S, vorgabe) {
@@ -264,6 +266,7 @@
     const sk = aktiv(S), z = S.zug;
     if (!G.befahrbar(r, c)) { melde(S, 'Dort ist Land oder eine Untiefe.'); return false; }
     if (besetztFuerYacht(S, r, c)) { melde(S, 'Auf diesem Feld liegt schon eine Yacht.'); return false; }
+    if (!sprung && z.nachher && z.ziele && !z.ziele.includes(r * C + c)) { melde(S, 'Dort endet die Versetzung nicht auf Wasser. Wähle einen gelben Punkt.'); return false; }
     if (!sprung && z.ziele && !z.ziele.includes(r * C + c)) melde(S, 'Ausserhalb der berechneten Reichweite gesetzt.');
     const dr = Math.sign(r - sk.pos.r), dc = Math.sign(c - sk.pos.c);
     for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
@@ -300,14 +303,32 @@
     if (!G.befahrbar(r, c) || (!G.hafenAuf(r, c) && G.besetzt(S, r, c, i))) return false;
     sk.pos = { r, c }; return true;
   }
+  /* Kurs nach einem Zug vom Zugstart nach (r, c), wie setze() ihn bestimmt. */
+  function kursNach(S, r, c) {
+    const z = S.zug, dr = Math.sign(r - z.start.r), dc = Math.sign(c - z.start.c);
+    for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) return h;
+    return aktiv(S).kurs;
+  }
+  /* Versetzung nach dem Ziehen auf (r, c): Liste der möglichen Varianten, deren Zielfeld befahrbar ist.
+     Strom: ['strom'] oder []; Ausweichen: 'backbord' und/oder 'steuerbord'. Sprünge, keine Richtungspfeile. */
+  function nachherSeiten(S, r, c, kurs) {
+    const n = S.zug.nachher;
+    if (!n) return [];
+    if (n.typ === 'strom') return G.befahrbar(r + DR[n.h] * 2, c + DC[n.h] * 2) ? ['strom'] : [];
+    const k = kurs != null ? kurs : kursNach(S, r, c);
+    return [['backbord', -2], ['steuerbord', 2]].filter(([, d]) => { const h = (k + d + 8) % 8; return G.befahrbar(r + DR[h] * 3, c + DC[h] * 3); }).map(x => x[0]);
+  }
   /* Nach dem Ziehen: Stromversetzung oder Ausweichen (Karten 009/014/023/032 und 017). */
   function nachDemZiehen(S, seite) {
     const sk = aktiv(S), z = S.zug, n = z.nachher;
     if (!n) return true;
     let h, weit, was;
+    if (!z.driftVon) z.driftVon = { ...sk.pos };
     if (n.typ === 'strom') { h = n.h; weit = 2; was = `Der Strom versetzt ${esc(sk.name)} 2 Felder nach ${RICHTUNG[h]}`; }
     else {
-      if (seite !== 'backbord' && seite !== 'steuerbord') { z.phase = 'ausweichen'; S.zoom = true; return false; }
+      const moeglich = nachherSeiten(S, sk.pos.r, sk.pos.c, sk.kurs);
+      if (moeglich.length === 1) seite = moeglich[0];   // nur eine Seite frei: kein Entscheid nötig
+      else if (moeglich.length === 2 && seite !== 'backbord' && seite !== 'steuerbord') { z.phase = 'ausweichen'; S.zoom = true; return false; }
       h = (sk.kurs + (seite === 'backbord' ? -2 : 2) + 8) % 8; weit = 3; was = `${esc(sk.name)} weicht 3 Felder nach ${seite === 'backbord' ? 'Backbord' : 'Steuerbord'} aus (${RICHTUNG[h]})`;
     }
     z.nachher = null;
@@ -341,6 +362,11 @@
     }
     if (w.typ === 'strom' || w.typ === 'ausweichen') {   // Fragen 5 und 6: erst 6 Felder ziehen, dann versetzen bzw. ausweichen
       z.nachher = w.typ === 'strom' ? { typ: 'strom', h: w.h } : { typ: 'ausweichen' };
+      rechne(S);
+      if (!z.ziele.length) {   // kein Ziel, nach dem die Versetzung auf Wasser endet: aussetzen
+        z.nachher = null; log(S, `${esc(sk.name)} findet kein Ziel, nach dem ${w.typ === 'strom' ? 'die Versetzung' : 'das Ausweichen'} auf Wasser endet, und setzt aus.`);
+        return nichts(`Kein Ziel, nach dem ${w.typ === 'strom' ? 'die Versetzung' : 'das Ausweichen'} auf Wasser endet. Du setzt aus.`);
+      }
       return ziehen();
     }
     if (w.typ.startsWith('sprung')) {
@@ -467,11 +493,10 @@
     // Ohne Ziehen geht der Zug nur zu Ende, wenn kein Feld erreichbar ist (liegen bleiben ist dann erlaubt).
     if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.gezogen && !(z.ziele && z.ziele.length === 0)) return;
     if (z.phase !== 'windkarte') {
-      // Frage 16 (Vorschlag, Dan entscheidet noch): Im Etappenhafen endet der Zug, keine Versetzung mehr.
-      if (z.nachher && z.erreichtJetzt != null) { log(S, `${esc(sk.name)} ist im Etappenhafen, die Versetzung entfällt.`); z.nachher = null; }
+      // Dans Entscheid 16: Die Versetzung folgt auch, wenn der Zug einen Etappenhafen erreicht hat (die Etappe bleibt erreicht).
       if (z.nachher && !nachDemZiehen(S)) return;
       const bewegt = z.sprung || sk.pos.r !== z.start.r || sk.pos.c !== z.start.c;
-      const h = G.hafenAuf(sk.pos.r, sk.pos.c);
+      const h = G.hafenAuf(sk.pos.r, sk.pos.c) || (z.driftVon ? G.hafenAuf(z.driftVon.r, z.driftVon.c) : null);
       if (z.gezogen) log(S, `${esc(sk.name)} ${h ? 'läuft <b>' + esc(h.n) + '</b> an' : 'segelt weiter'}.`);
       if (h && bewegt) ankunft(S, S.aktiv, h.n);
       if (z.bonusAlt && (z.phase === 'ziehen' || z.phase === 'gesetzt')) { if (sk.bonusNaechster) lasse(sk, sk.bonusNaechster.nr); sk.bonusNaechster = null; }
@@ -490,7 +515,7 @@
     S.karteOffen = null;
     if (z.nochmal && z.phase !== 'windkarte') {
       Object.assign(z, { nochmal: false, phase: 'start', augen: 0, bonus: 0, nur: 0, karte: null, wirkung: null, gezogen: false, sprung: false, sauna: false, bonusAlt: 0,
-        start: { ...sk.pos }, startKurs: sk.kurs, erreichtJetzt: null, ziele: null, zieleVorher: null, windkarte: null, notiz: null });
+        start: { ...sk.pos }, startKurs: sk.kurs, erreichtJetzt: null, ziele: null, zieleVorher: null, windkarte: null, notiz: null, nachher: null, driftVon: null });
       log(S, `${esc(sk.name)} würfelt noch einmal.`);
       return;
     }

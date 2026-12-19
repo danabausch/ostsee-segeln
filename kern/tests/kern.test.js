@@ -151,6 +151,55 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
     ok(!ohneR.includes(ziel) && mitR.includes(ziel) || (G.hafenAuf(31, 26) || G.hafenAuf(31, 27)) == null && !ohneR.includes(ziel), 'streng: Fährhafen-Ausnahme Rødby (gerade nur mit Rødby auf der Route)'); }
 }
 
+// Strom und Fischerruten (Dans Entscheide 5, 6, 16): nur Ziele, nach denen die Versetzung auf Wasser endet
+{ const roh = (X) => G.reichweite(X, 0, 6, false, { augen: 6, route: X.skipper[0].route.map(x => x.n) });
+  let X = P.neuePartie({ seed: 5 }); X.karteStapel = ['009'].concat(X.karteStapel.filter(x => x !== '009'));
+  X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); const alleZiele = roh(X); X = P.anwenden(X, { typ: 'karte', von: 'plan' });
+  ok(X.zug.ziele.length > 0 && X.zug.ziele.every(k => G.befahrbar(feld(k).r + 2, feld(k).c)), 'Strom an der Küste: alle Ziele enden nach der Versetzung auf Wasser');
+  ok(alleZiele.some(k => !G.befahrbar(feld(k).r + 2, feld(k).c)) && X.zug.ziele.length < alleZiele.length, 'Strom an der Küste: Ziele mit Versetzung auf Land fallen weg');
+  const schlecht = alleZiele.find(k => !G.befahrbar(feld(k).r + 2, feld(k).c));
+  const Y = P.anwenden(X, Object.assign({ typ: 'setzen', von: 'plan' }, feld(schlecht))); ok(!Y.zug.gezogen, 'Strom: Setzen auf ein Feld mit Versetzung auf Land wird abgelehnt'); }
+{ // Strom in den Etappenhafen: die Versetzung folgt trotzdem, die Etappe bleibt erreicht
+  let gefunden = null;
+  for (const h of G.HAFEN) {
+    if (h.n === 'Kiel' || !G.befahrbar(h.r + 2, h.c) || gefunden) continue;
+    for (let dr = -3; dr <= 3 && !gefunden; dr++) for (let dc = -3; dc <= 3 && !gefunden; dc++) {
+      const r = h.r + dr, c = h.c + dc; if (!G.befahrbar(r, c) || G.hafenAuf(r, c)) continue;
+      let X = P.neuePartie({ seed: 5 }); X.skipper[0].pos = { r, c }; X.skipper[1].pos = { r: 36, c: 15 };
+      X.skipper[0].route[0] = { n: h.n, erreicht: false }; X.karteStapel = ['009'].concat(X.karteStapel.filter(x => x !== '009'));
+      X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); X = P.anwenden(X, { typ: 'karte', von: 'plan' });
+      if (X.zug.ziele && X.zug.ziele.includes(h.r * G.C + h.c)) gefunden = { X, h };
+    } }
+  ok(gefunden, 'Strom: Etappenhafen als Ziel gefunden');
+  if (gefunden) { let { X, h } = gefunden;
+    X = P.anwenden(X, { typ: 'setzen', von: 'plan', r: h.r, c: h.c }); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+    const sk = X.skipper[0];
+    ok(sk.pos.r === h.r + 2 && sk.pos.c === h.c && sk.route[0].erreicht && sk.letzterHafen === h.n, `Strom in den Etappenhafen ${h.n}: Versetzung folgt, Etappe erreicht`); } }
+{ // Kein Ziel möglich: aussetzen. Mit 6 Feldern kommt das auf dem Plan nicht vor, deshalb mit vorgegebener Reichweite:
+  // Das einzige erreichbare Feld liegt so, dass der Strom (009, Süd) auf Land versetzt.
+  let land = null; for (let r = 0; r < G.R - 2 && !land; r++) for (let c = 0; c < G.C && !land; c++) if (G.befahrbar(r, c) && !G.hafenAuf(r, c) && !G.befahrbar(r + 2, c)) land = r * G.C + c;
+  const echt = G.reichweite; G.reichweite = () => [land];
+  let X = P.neuePartie({ seed: 5 }), vor = { ...X.skipper[0].pos }; X.karteStapel = ['009'].concat(X.karteStapel.filter(x => x !== '009'));
+  X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); X = P.anwenden(X, { typ: 'karte', von: 'plan' });
+  G.reichweite = echt;
+  ok(X.zug.phase === 'nichts' && !X.zug.nachher, 'Strom ohne gültiges Ziel: aussetzen');
+  X = P.anwenden(X, { typ: 'fertig', von: 'plan' }); ok(X.aktiv === 1 && X.skipper[0].pos.r === vor.r && X.skipper[0].pos.c === vor.c, 'Strom ohne gültiges Ziel: Yacht bleibt liegen, Zug geht weiter'); }
+{ // Fischerruten an der Küste
+  const seiten = (r, c, k) => [-2, 2].filter(d => { const h = (k + d + 8) % 8; return G.befahrbar(r + G.DR[h] * 3, c + G.DC[h] * 3); }).length;
+  const kurs = (s, r, c) => { const dr = Math.sign(r - s.r), dc = Math.sign(c - s.c); for (let h = 0; h < 8; h++) if (G.DR[h] === dr && G.DC[h] === dc) return h; };
+  let X = P.neuePartie({ seed: 5 }); X.karteStapel = ['017'].concat(X.karteStapel.filter(x => x !== '017'));
+  X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); const s0 = X.skipper[0].pos;
+  const alleZiele = G.reichweite(X, 0, 6, false, { augen: 6, route: X.skipper[0].route.map(x => x.n) });
+  X = P.anwenden(X, { typ: 'karte', von: 'plan' });
+  ok(X.zug.ziele.length > 0 && X.zug.ziele.every(k => seiten(feld(k).r, feld(k).c, kurs(s0, feld(k).r, feld(k).c)) > 0), 'Fischerruten an der Küste: jedes Ziel hat eine freie Ausweichseite');
+  ok(X.zug.ziele.length < alleZiele.length, 'Fischerruten an der Küste: Ziele ohne freie Seite fallen weg');
+  const eins = X.zug.ziele.find(k => seiten(feld(k).r, feld(k).c, kurs(s0, feld(k).r, feld(k).c)) === 1);
+  if (eins) { let Y = P.anwenden(X, Object.assign({ typ: 'setzen', von: 'plan' }, feld(eins))); const vor = Y.skipper[0].pos; Y = P.anwenden(Y, { typ: 'fertig', von: 'plan' });
+    ok(Y.aktiv === 1 && Math.max(Math.abs(Y.skipper[0].pos.r - vor.r), Math.abs(Y.skipper[0].pos.c - vor.c)) === 3 && Y.skipper[0].aussetzen === 0, 'Fischerruten: nur eine Seite frei, Ausweichen ohne Wahl'); }
+  else ok(true, 'Fischerruten: kein Ziel mit nur einer freien Seite in Kiel (übersprungen)');
+  const zwei = X.zug.ziele.find(k => seiten(feld(k).r, feld(k).c, kurs(s0, feld(k).r, feld(k).c)) === 2);
+  if (zwei) { let Y = P.anwenden(X, Object.assign({ typ: 'setzen', von: 'plan' }, feld(zwei))); Y = P.anwenden(Y, { typ: 'fertig', von: 'plan' }); ok(Y.zug.phase === 'ausweichen', 'Fischerruten: beide Seiten frei, Spieler wählt'); } }
+
 // Ganze Partien bis zum Sieg (Skipper ziehen gierig Richtung Ziel)
 function spieleBisSieg(seed) {
   let V = P.neuePartie({ seed, variante: 'schnell', streng: seed % 2 === 0 }), n = 0;
