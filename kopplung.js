@@ -165,7 +165,7 @@
           <video class="kopplung-video" playsinline muted hidden></video>
           <details class="kopplung-hand"><summary>Ohne Kamera: Code einfügen</summary><textarea rows="3" placeholder="S1~o~…"></textarea><button type="button" class="knopf knopf-hell" data-einfuegen>Übernehmen</button></details>
           <p class="kopplung-fehler" role="alert">${esc(fehler)}</p>
-          <div class="knoepfe">${antwortCode ? '<button type="button" class="knopf knopf-hell" data-neu>Nochmal scannen</button>' : '<button type="button" class="knopf knopf-gelb" data-scannen>Code scannen</button>'}</div>
+          <div class="knoepfe">${antwortCode ? '<button type="button" class="knopf knopf-hell" data-neu>Nochmal scannen</button>' : '<button type="button" class="knopf knopf-gelb" data-scannen>Code scannen</button>'}${OS.bewegungNoetig && OS.bewegungNoetig() ? '<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>' : ''}</div>
         </section></div>`;
     }
     let letzterZ = null;

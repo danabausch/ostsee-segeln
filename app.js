@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219181103';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219181333';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -707,52 +707,62 @@
      Ist der Skipper in der Phase start dran: Schütteln (ohne Tipp) klappert; nach ca. 1 s „Jetzt aufhören“;
      nach 0,5 s Ruhe wird gewürfelt (Augenzahl aus dem Kern). Kürzer geschüttelt zählt nicht. „Würfeln“ bleibt. */
   const SCHUETTELN_MIN = 1000, RUHE = 500;
-  const becher = { zustand: 'bereit', key: null, kurz: false, aus: false, an: false };
-  let schuettelStart = 0, letzterStoss = 0, letzterKlapper = 0, becherUhr = null;
+  const becher = { zustand: 'bereit', key: null, aus: false, an: false, augen: 4 };
+  let schuettelStart = 0, letzterStoss = 0, letzterKlapper = 0, becherUhr = null, zukurzUhr = null;
+  // Braucht dieses Gerät noch einen Tipp für den Bewegungssensor? (auch für kopplung.js: Knopf „Bewegung erlauben“)
+  const bewegungNoetig = () => MODUS === 'hand' && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function' && !becher.an && !becher.aus;
+  OS.bewegungNoetig = bewegungNoetig;
   const becherMoeglich = () => MODUS === 'hand' && typeof DeviceMotionEvent !== 'undefined' && !becher.aus;
   const becherDran = () => !!(S && S.zug && S.skipper[handNr] && S.aktiv === handNr && S.zug.phase === 'start');
   function becherHtml(spiZeile, extra, bergen) {
     const key = S.id + ':' + S.zugNr + ':' + S.zug.wurfNr;
-    if (becher.key !== key) Object.assign(becher, { key, zustand: 'bereit', kurz: false });
+    if (becher.key !== key) { Object.assign(becher, { key, zustand: 'bereit' }); if (S.zug.augen) becher.augen = S.zug.augen; }
     const T = {
-      bereit: ['Du bist am Zug', becher.kurz ? '<b>Zu kurz geschüttelt.</b> Schüttle etwas länger.' : `${spiZeile} Schüttle das iPhone, um zu würfeln.`],
+      bereit: ['Du bist dran', `${spiZeile} Schüttle das iPhone, um zu würfeln.`],
       schuetteln: ['Es klappert …', 'Weiter schütteln …'],
-      voll: ['Jetzt aufhören', 'Hör auf zu schütteln, dann fällt der Würfel.'],
-      leer: ['Gewürfelt', 'Der Würfel rollt auf dem iPad.']
+      genug: ['Jetzt aufhören', 'Hör auf zu schütteln, dann fällt der Würfel.'],
+      zukurz: ['Zu kurz geschüttelt', 'Schüttle etwas länger.']
     }[becher.zustand];
-    const ladung = becher.zustand === 'bereit' ? 0 : becher.zustand === 'schuetteln' ? Math.min(99, Math.round((performance.now() - schuettelStart) / SCHUETTELN_MIN * 100)) : 100;
+    const ladung = becher.zustand === 'bereit' ? 0 : becher.zustand === 'schuetteln' ? Math.min(99, Math.round((letzterStoss - schuettelStart) / SCHUETTELN_MIN * 100)) : becher.zustand === 'genug' ? 100 : 0;
     return `<section class="steuerstand becher-ansicht" data-becher="${becher.zustand}"><h2>${T[0]}</h2><p class="zeile">${T[1]}</p>${extra}
-      <div class="becher-feld"><div class="becher"><svg viewBox="0 0 124 146" aria-hidden="true"><path d="M20 22h84l-11 112a9 9 0 0 1-9 8H40a9 9 0 0 1-9-8Z" fill="#96DAFD"/><path d="M20 22h84l-2 16H22Z" fill="#fff" opacity=".55"/><rect x="13" y="12" width="98" height="14" rx="7" fill="#fff"/><path d="M33 66h58M36 102h52" stroke="#2C2CA0" stroke-width="4" stroke-linecap="round" stroke-dasharray="7 7"/></svg></div></div>
+      <div class="becher-feld"><div class="wuerfel becher-wuerfel">${augenHtml(becher.augen)}</div></div>
       <div class="becher-ladung" role="progressbar" aria-label="Geschüttelt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${ladung}" style="--ladung:${ladung}%"><i></i></div>
-      <div class="knoepfe">${bergen}<button type="button" class="knopf knopf-gelb" data-aktion="wuerfeln">Würfeln</button></div></section>`;
+      <div class="knoepfe">${bergen}<button type="button" class="knopf knopf-gelb" data-aktion="wuerfeln">Würfeln</button></div>
+      ${bewegungNoetig() ? '<button type="button" class="becher-erlauben" data-aktion="bewegung">Schütteln einschalten</button>' : ''}</section>`;
   }
-  // Erlaubnis einmal per Tipp (erster Tipp auf der Handseite, z. B. beim Koppeln oder Beitreten)
+  // Erlaubnis einmal per Tipp: Knopf „Bewegung erlauben“ beim Koppeln (kopplung.js), Notweg „Schütteln einschalten“
+  // im Steuerstand. Geräte ohne Erlaubnisabfrage (Android) hören sofort zu.
   async function sensorErlauben() {
     if (becher.an || becher.aus || MODUS !== 'hand' || typeof DeviceMotionEvent === 'undefined') return;
     ton.frei();
     try {
-      if (typeof DeviceMotionEvent.requestPermission === 'function' && await DeviceMotionEvent.requestPermission() !== 'granted') { becher.aus = true; zeichneHand(handNr); return; }
-    } catch (_) { becher.aus = true; zeichneHand(handNr); return; }   // ohne HTTPS oder abgelehnt: Tippen bleibt
-    becher.an = true; addEventListener('devicemotion', bewegung);
+      if (typeof DeviceMotionEvent.requestPermission === 'function' && await DeviceMotionEvent.requestPermission() !== 'granted') becher.aus = true;
+    } catch (_) { becher.aus = true; }   // ohne HTTPS oder abgelehnt: Tippen bleibt
+    if (!becher.aus) { becher.an = true; addEventListener('devicemotion', bewegung); }
+    document.querySelectorAll('[data-aktion="bewegung"]').forEach(b => b.remove());
+    zeichneHand(handNr);
   }
-  if (MODUS === 'hand') addEventListener('click', sensorErlauben, { capture: true });
+  if (MODUS === 'hand' && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission !== 'function') { becher.an = true; addEventListener('devicemotion', bewegung); }
   function becherDom() { return document.querySelector('#phone-' + handNr + ' .becher-ansicht'); }
   function becherSetzen(z) { becher.zustand = z; zeichneHand(handNr); }
   function bewegung(e) {
     if (!becherDran() || becher.aus) return;   // nicht dran: Schütteln zählt nicht
     const l = e.acceleration, a = e.accelerationIncludingGravity;
     const stoss = l && l.x != null ? Math.hypot(l.x, l.y, l.z) : a && a.x != null ? Math.abs(Math.hypot(a.x, a.y, a.z) - 9.81) : 0;
-    if (stoss < 8 || becher.zustand === 'leer') return;
+    if (stoss < 8) return;
     const t = performance.now();
-    if (becher.zustand === 'bereit') {
-      schuettelStart = t; becher.kurz = false; becherSetzen('schuetteln');
+    if (becher.zustand === 'bereit' || becher.zustand === 'zukurz') {
+      clearTimeout(zukurzUhr); schuettelStart = t; letzterStoss = t; becherSetzen('schuetteln');
       clearInterval(becherUhr); becherUhr = setInterval(becherTakt, 100);
     }
     letzterStoss = t;
     if (t - letzterKlapper > 110) {
       letzterKlapper = t; ton.klapper();
-      const b = becherDom() && becherDom().querySelector('.becher');
-      if (b) { b.classList.add('rappelt'); clearTimeout(b._uhr); b._uhr = setTimeout(() => b.classList.remove('rappelt'), 200); }
+      const b = becherDom() && becherDom().querySelector('.becher-wuerfel');
+      if (b) {
+        becher.augen = 1 + (Math.random() * 6 | 0); b.innerHTML = augenHtml(becher.augen);   // nur Optik, gewürfelt wird im Kern
+        b.classList.add('rappelt'); clearTimeout(b._uhr); b._uhr = setTimeout(() => b.classList.remove('rappelt'), 200);
+      }
     }
   }
   function becherTakt() {
@@ -762,12 +772,12 @@
     if (becher.zustand === 'schuetteln') {
       const n = Math.min(100, Math.round((letzterStoss - schuettelStart) / SCHUETTELN_MIN * 100));
       if (lad) { lad.style.setProperty('--ladung', n + '%'); lad.setAttribute('aria-valuenow', n); }
-      if (letzterStoss - schuettelStart >= SCHUETTELN_MIN) becherSetzen('voll');
+      if (letzterStoss - schuettelStart >= SCHUETTELN_MIN) becherSetzen('genug');
     }
     if (t - letzterStoss >= RUHE) {   // aufgehört
       clearInterval(becherUhr);
-      if (becher.zustand === 'voll') { becherSetzen('leer'); handAktion(handNr, { typ: 'wuerfeln', vorgabe: vorgabe() }); }
-      else { becher.kurz = true; becherSetzen('bereit'); }
+      if (becher.zustand === 'genug') handAktion(handNr, { typ: 'wuerfeln', vorgabe: vorgabe() });
+      else { becherSetzen('zukurz'); clearTimeout(zukurzUhr); zukurzUhr = setTimeout(() => { if (becher.zustand === 'zukurz') becherSetzen('bereit'); }, 1500); }
     }
   }
   const letzterWurf = {};
@@ -1011,6 +1021,7 @@
     else if (a === 'ausweichen') senden({ typ: 'ausweichen', seite: b.dataset.wert });
     else if (a === 'warten') senden({ typ: 'warten' });
     else if (a === 'wegsegeln') senden({ typ: 'wegsegeln' });
+    else if (a === 'bewegung') sensorErlauben();
     else if (a === 'sturm-hafen') senden({ typ: 'sturm_hafen', skipper: +b.dataset.wer, hafen: b.dataset.hafen });
     else if (a === 'bergen') senden({ typ: 'spi_bergen', skipper: +b.dataset.wer });
     else if (a === 'angebot-ende') senden({ typ: 'angebot_ende', skipper: +b.dataset.wer });
