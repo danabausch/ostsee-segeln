@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219202216';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219203528';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -233,22 +233,31 @@
     if (d > z.punkte + M.bonus || (d > z.punkte && !G.SF())) return 'Keine Punkte mehr.';
     return 'Hier geht es nicht weiter.';
   }
-  // Linie bis zur Zelle (r, c) verlängern oder kürzen
-  function kursNach(r, c) {
-    const M = P.fahrtModell(S), z = S.zug;
-    const pfad = kurs.pfad, idx = pfad.findIndex(p => p.r === r && p.c === c);
-    if (r === z.lauf.r && c === z.lauf.c) { pfad.length = 0; kurs.halt = ''; return; }
-    if (idx >= 0) { pfad.length = idx + 1; kurs.halt = ''; return; }
+  // Linie dem Finger nachführen (Plan-Koordinaten bx, by). Richtung vom letzten Linienpunkt zum Finger, eingerastet
+  // auf die 8 Kurse: Ein Schritt kommt erst, wenn der Finger ~0,8 Felder weg ist. So wird eine Diagonale nicht zu
+  // „gerade + Ecke“, wenn der Finger ein Nachbarfeld streift. Zurück zu einem früheren Punkt kürzt die Linie.
+  function kursNach(bx, by) {
+    const M = P.fahrtModell(S), z = S.zug, pfad = kurs.pfad;
+    const zx = c => (B.cell.x0 + (c + 0.5) * B.cell.w) * BW, zy = r => (B.cell.y0 + (r + 0.5) * B.cell.h) * BH;
+    const abstand = (r, c) => Math.hypot((bx - zx(c)) / CW, (by - zy(r)) / CH);
+    // Kürzen: Finger nahe an einem früheren Punkt (oder an der Yacht)
+    for (let k = pfad.length - 2; k >= -1; k--) {
+      const p = k < 0 ? z.lauf : pfad[k];
+      if (abstand(p.r, p.c) < 0.4) { pfad.length = k + 1; kurs.halt = ''; return; }
+    }
     for (let n = 0; n < 12; n++) {
       const l = pfad.length ? pfad[pfad.length - 1].l : z.lauf;
-      if (l.r === r && l.c === c) break;
-      const h = DR.findIndex((x, k) => x === Math.sign(r - l.r) && DC[k] === Math.sign(c - l.c));
+      const dx = (bx - zx(l.c)) / CW, dy = (by - zy(l.r)) / CH;
+      if (Math.hypot(dx, dy) < 0.8) break;
+      const h = ((Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) % 8) + 8) % 8;   // 0 = Nord, im Uhrzeigersinn
+      if (kurs.halt && pfad.length && kurs.haltH === h) break;   // schon gemeldet
       const neu = M.weiter(l, h);
       // Über die Punkte hinaus nur, solange die VTG-Zusatzpunkte (Entscheid 19) das Ende noch erlauben können
-      if (!neu || neu.d - neu.L > z.punkte) { kurs.halt = neu ? 'Keine Punkte mehr.' : haltGrund(M, l, h); break; }
+      if (!neu || neu.d - neu.L > z.punkte) { kurs.halt = neu ? 'Keine Punkte mehr.' : haltGrund(M, l, h); kurs.haltH = h; break; }
       kurs.halt = '';
       pfad.push({ r: neu.r, c: neu.c, l: neu, ok: endeErlaubt(M, neu) });
-      if (G.hafenAuf(neu.r, neu.c) && aktiv().route.some(x => x.n === G.hafenAuf(neu.r, neu.c).n && !x.erreicht)) { kurs.halt = 'Etappenhafen: Hier endet die Fahrt.'; break; }
+      const hf = G.hafenAuf(neu.r, neu.c);
+      if (hf && aktiv().route.some(x => x.n === hf.n && !x.erreicht)) { kurs.halt = 'Etappenhafen: Hier endet die Fahrt.'; kurs.haltH = -1; break; }
     }
   }
   function endeErlaubt(M, l) {
@@ -283,22 +292,22 @@
   function kursZeichnen() { const g = $('#kurs-ebene', ipad); if (g) g.innerHTML = kursSvg(); }
   // Lang tippen auf die Linie: Ring füllt sich, nach ½ s fährt die Yacht bis dorthin
   let halten = null;
-  function haltenStart(j, e) {
+  function haltenStart(j) {
     const p = kurs.pfad[j], m = mitte(p.r, p.c), R0 = CW * 0.75, U = 2 * Math.PI * R0;
     const g = $('#kurs-ebene', ipad);
     g.insertAdjacentHTML('beforeend', `<circle class="kurs-halten" cx="${m.x}" cy="${m.y}" r="${R0}" fill="none" stroke="#FFD42A" stroke-width="${CW * 0.22}" stroke-linecap="round" stroke-dasharray="${U}" stroke-dashoffset="${U}" transform="rotate(-90 ${m.x} ${m.y})"/>`);
     const ring = g.lastElementChild, t0 = performance.now();
-    halten = { j, x: e.clientX, y: e.clientY, id: e.pointerId, uhr: 0 };
+    // Der Ring ist nur Anzeige (Animationsframes); ausgelöst wird über eine Uhr, damit es auch ohne Frames sicher fährt
+    halten = { j, uhr: 0, fertig: 0 };
     const tick = t => {
       if (!halten) return;
-      const f = Math.min(1, (t - t0) / HALTEN_MS); ring.setAttribute('stroke-dashoffset', String(U * (1 - f)));
-      if (f < 1) { halten.uhr = requestAnimationFrame(tick); return; }
-      const bis = halten.j; halten = null;
-      kursFahren(bis);
+      ring.setAttribute('stroke-dashoffset', String(U * (1 - Math.min(1, (t - t0) / HALTEN_MS))));
+      halten.uhr = requestAnimationFrame(tick);
     };
     halten.uhr = requestAnimationFrame(tick);
+    halten.fertig = setTimeout(() => { if (!halten) return; const bis = halten.j; cancelAnimationFrame(halten.uhr); halten = null; kursFahren(bis); }, HALTEN_MS);
   }
-  function haltenAbbrechen() { if (!halten) return; cancelAnimationFrame(halten.uhr); halten = null; kursZeichnen(); }
+  function haltenAbbrechen() { if (!halten) return; cancelAnimationFrame(halten.uhr); clearTimeout(halten.fertig); halten = null; kursZeichnen(); }
   function kursFahren(bis) {
     const teil = kurs.pfad.slice(0, bis + 1), rest = kurs.pfad.slice(bis + 1), ende = teil[teil.length - 1];
     if (!ende.ok) { melde('Dort kann die Fahrt nicht enden.'); kursZeichnen(); return; }
@@ -308,43 +317,47 @@
   }
 
   function bindePlan() {
-    let start = null, ziehtKurs = null;
-    // FR-04: Kurslinie hat Vorrang vor dem Verschieben der Karte
+    let start = null, geste = null;
+    // FR-04: Kurslinie hat Vorrang vor dem Verschieben der Karte.
+    // Finger auf der Yacht: neue Linie ziehen. Auf dem Linienende: halten fährt, ziehen verlängert.
+    // Auf einem anderen Linienpunkt: halten fährt bis dorthin. Trefferzone grosszügig (mind. 30 px am Bildschirm),
+    // Zittern bis 14 px bricht nichts ab. Ein pointercancel von iOS (langer Druck) bricht das Halten NICHT ab,
+    // nur ein früheres Loslassen oder echtes Ziehen.
+    const TOL = 14;
     ipad.addEventListener('pointerdown', e => {
-      if (!linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay')) return;
+      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay')) return;
       kursPruefen();
-      const z = S.zug, f = zelleBei(e);
-      const nah = (r, c) => Math.hypot((B.cell.x0 + (c + 0.5) * B.cell.w) * BW - f.bx, (B.cell.y0 + (r + 0.5) * B.cell.h) * BH - f.by) < Math.max(CW * 0.9, 22 / (kamera.s || 1));
-      const ende = kurs && kurs.pfad.length ? kurs.pfad[kurs.pfad.length - 1] : null;
-      if (nah(z.lauf.r, z.lauf.c) || (ende && nah(ende.r, ende.c) && !halten)) {
-        if (!kurs) kurs = { basis: JSON.stringify(z.lauf) + S.zugNr, pfad: [], halt: '' };
-        if (nah(z.lauf.r, z.lauf.c) && !(ende && nah(ende.r, ende.c))) { kurs.pfad = []; kurs.halt = ''; }
-        ziehtKurs = { id: e.pointerId, x: e.clientX, y: e.clientY, bewegt: false, ende: ende && nah(ende.r, ende.c) ? kurs.pfad.length - 1 : -1 };
-        e.stopImmediatePropagation(); try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* */ }
-        kursZeichnen(); return;
-      }
-      const j = kurs ? kurs.pfad.findIndex(p => nah(p.r, p.c)) : -1;
-      if (j >= 0) { e.stopImmediatePropagation(); try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* */ } haltenStart(j, e); }
+      const z = S.zug, f = zelleBei(e), fac = planEl.getBoundingClientRect().width / BW;
+      const R0 = Math.max(30, CW * fac * 0.9);   // Trefferradius in Bildschirm-px
+      const weit = (r, c) => Math.hypot(((B.cell.x0 + (c + 0.5) * B.cell.w) * BW - f.bx) * fac, ((B.cell.y0 + (r + 0.5) * B.cell.h) * BH - f.by) * fac);
+      let j = -1, dj = 1e9;
+      if (kurs) kurs.pfad.forEach((p, k) => { const d = weit(p.r, p.c); if (d < R0 && d <= dj) { dj = d; j = k; } });   // bei Gleichstand der spätere Punkt
+      const dy = weit(z.lauf.r, z.lauf.c), aufYacht = dy < R0 && dy < dj;
+      if (!aufYacht && j < 0) return;
+      e.stopImmediatePropagation(); try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* */ }
+      const amEnde = j >= 0 && j === kurs.pfad.length - 1;
+      if (aufYacht) { kurs = { basis: JSON.stringify(z.lauf) + S.zugNr, pfad: [], halt: '' }; kursZeichnen(); }
+      geste = { id: e.pointerId, x: e.clientX, y: e.clientY, bewegt: false, zeichnen: aufYacht || amEnde, los: false };
+      if (j >= 0) haltenStart(j);
     }, true);
     ipad.addEventListener('pointermove', e => {
-      if (halten && e.pointerId === halten.id) { if (Math.hypot(e.clientX - halten.x, e.clientY - halten.y) > 12) haltenAbbrechen(); e.stopImmediatePropagation(); return; }
-      if (!ziehtKurs || e.pointerId !== ziehtKurs.id) return;
+      if (!geste || e.pointerId !== geste.id) return;
       e.stopImmediatePropagation();
-      if (Math.hypot(e.clientX - ziehtKurs.x, e.clientY - ziehtKurs.y) > 6) ziehtKurs.bewegt = true;
-      if (!ziehtKurs.bewegt) return;
-      const f = zelleBei(e); kursNach(f.r, f.c); kursZeichnen();
+      if (!geste.bewegt && Math.hypot(e.clientX - geste.x, e.clientY - geste.y) > TOL) { geste.bewegt = true; haltenAbbrechen(); }
+      if (!geste.bewegt || !geste.zeichnen || !kurs) return;
+      const f = zelleBei(e); kursNach(f.bx, f.by); kursZeichnen();
     }, true);
     const kursLos = e => {
-      if (halten && e.pointerId === halten.id) { haltenAbbrechen(); e.stopImmediatePropagation(); return; }
-      if (!ziehtKurs || e.pointerId !== ziehtKurs.id) return;
+      if (!geste || e.pointerId !== geste.id) return;
       e.stopImmediatePropagation();
-      const war = ziehtKurs; ziehtKurs = null;
-      // Nur angetippt (ohne Ziehen) am Linienende: lang tippen geht dort auch
-      if (!war.bewegt && war.ende >= 0) { kursZeichnen(); return; }
-      if (kurs && !kurs.pfad.length) { if (kurs.halt) melde(kurs.halt); kurs = null; }   // gar kein Schritt möglich: Grund als Meldung
-      kursZeichnen();
+      const war = geste; geste = null;
+      if (e.type === 'pointerup' && !war.bewegt) haltenAbbrechen();   // zu früh losgelassen: nicht fahren
+      if (war.bewegt && kurs && !kurs.pfad.length) { if (kurs.halt) melde(kurs.halt); kurs = null; }   // kein Schritt möglich: Grund als Meldung
+      if (!halten) kursZeichnen();
     };
     ipad.addEventListener('pointerup', kursLos, true); ipad.addEventListener('pointercancel', kursLos, true);
+    // Langer Druck: kein Kontextmenü (Bild sichern, Auswahl) über dem Plan, solange die Linie gilt
+    ipad.addEventListener('contextmenu', e => { if (linieAktiv() && !e.target.closest('.hud > *, .handkante')) e.preventDefault(); });
     ipad.addEventListener('pointerdown', e => {
       if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay')) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };

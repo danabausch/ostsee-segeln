@@ -825,3 +825,9 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
 .reich-schalter input:checked::after{opacity:1}
 .reich-schalter input:focus-visible{outline:3px solid var(--gelb);outline-offset:2px}
 .reich-schalter:has(input:checked){background:#EEF0FF}
+
+/* FR-04: Langes Tippen auf dem Plan darf kein iOS-Bildmenü und keine Textauswahl öffnen
+   (sonst pointercancel). Eingabefelder (Namen im Startbild) bleiben bearbeitbar. */
+.ipad{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.ipad img{-webkit-user-drag:none}
+.ipad input,.ipad textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
