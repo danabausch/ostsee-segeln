@@ -71,7 +71,6 @@ body.einzel-ipad .geraet-ipad{display:block}
   position:absolute;left:0;top:0;
   transform-origin:0 0;
   transition:transform .7s var(--ease);
-  will-change:transform;
 }
 .plan.ziehe{transition:none}
 .plan img.plan-bild{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
@@ -564,6 +563,82 @@ body.einzel .tisch,body.einzel .geraet{overflow:hidden;overflow:clip}
 /* Abnahme-Werkbank oben rechts: Kurzmeldungen darunter */
 body:has(.werkbank-hot) .meldung{top:64px}
 
+
+/* =========================================================
+   WINDROSE ALS SCHWEBENDES OVERLAY (iPad)
+   Markup (DEV):
+   <div class="windrose-overlay ecke-or" role="img" aria-label="Wind aus West">
+     <div class="windrose-scheibe">
+       <span class="wr-n">N</span><span class="wr-o">O</span><span class="wr-s">S</span><span class="wr-w">W</span>
+       <svg class="windrose-pfeil" viewBox="0 0 100 100" style="transform:rotate({grad}deg)">{Pfeil wie #windpfeil}</svg>
+     </div>
+   </div>
+   Ecken: .ecke-ol .ecke-or .ecke-ul .ecke-ur. Beim Ziehen: .zieht und inline style.translate = "dx dy".
+   Loslassen: Eckklasse setzen, .zieht und translate im selben Frame entfernen -> gleitet in die Ecke.
+   Nach jedem Eckwechsel kurz .rastet (300 ms) setzen: nur für reduzierte Bewegung (Einblenden statt Fahrt).
+   ========================================================= */
+.ipad{--rose:100px;--rose-rand:14px;--rose-oben:var(--rose-rand);--rose-unten:var(--rose-rand)}
+.ipad[data-hand="offen"]{--rose-unten:calc(var(--hand-h) + 12px)}
+.ipad[data-hand="zu"]{--rose-unten:calc(var(--hand-zu) + 12px)}
+.ipad[data-hand][data-hand-oben]{--rose-unten:var(--rose-rand)}
+.ipad[data-hand="offen"][data-hand-oben]{--rose-oben:calc(var(--hand-h) + 12px)}
+.ipad[data-hand="zu"][data-hand-oben]{--rose-oben:calc(var(--hand-zu) + 12px)}
+
+.windrose-overlay{
+  position:absolute;z-index:11;width:var(--rose);height:var(--rose);
+  left:calc(100% - var(--rose-rand) - var(--rose));top:var(--rose-oben);
+  border-radius:50%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;
+  transition:left .45s var(--ease), top .45s var(--ease), translate .45s var(--ease), scale .15s ease, box-shadow .15s ease;
+  box-shadow:0 0 0 3px #fff, 0 2px 6px rgba(0,0,0,.35);
+  pointer-events:auto;
+}
+.windrose-overlay.ecke-ol{left:var(--rose-rand);top:var(--rose-oben)}
+.windrose-overlay.ecke-or{left:calc(100% - var(--rose-rand) - var(--rose));top:var(--rose-oben)}
+.windrose-overlay.ecke-ul{left:var(--rose-rand);top:calc(100% - var(--rose-unten) - var(--rose))}
+.windrose-overlay.ecke-ur{left:calc(100% - var(--rose-rand) - var(--rose));top:calc(100% - var(--rose-unten) - var(--rose))}
+.windrose-overlay.zieht{cursor:grabbing;scale:1.08;transition:scale .15s ease, box-shadow .15s ease;
+  box-shadow:0 0 0 3px #fff, 0 10px 22px rgba(0,0,0,.4)}
+
+.windrose-scheibe{position:absolute;inset:0;border-radius:50%;background:var(--marine);overflow:hidden}
+.windrose-scheibe::before{content:"";position:absolute;inset:9px;border-radius:50%;border:1.5px solid rgba(255,255,255,.35)}
+.windrose-scheibe span{position:absolute;font:700 15px/1 var(--zahl);color:#fff;letter-spacing:.02em}
+.windrose-scheibe .wr-n{top:5px;left:50%;translate:-50% 0;color:var(--gelb)}
+.windrose-scheibe .wr-s{bottom:5px;left:50%;translate:-50% 0}
+.windrose-scheibe .wr-w{left:7px;top:50%;translate:0 -50%}
+.windrose-scheibe .wr-o{right:7px;top:50%;translate:0 -50%}
+.windrose-pfeil{position:absolute;inset:17px;width:calc(100% - 34px);height:calc(100% - 34px);
+  transition:transform 1.1s var(--ease);filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.45))}
+
+@media (prefers-reduced-motion: reduce){
+  .windrose-overlay{transition:none !important}
+  .windrose-overlay.rastet{animation:rose-einblenden .3s ease-out !important}
+}
+@keyframes rose-einblenden{from{opacity:.2}to{opacity:1}}
+
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none !important;transition:none !important}
 }
+
+/* =========================================================
+   HANDANSICHT AUF DEM ECHTEN iPHONE (?hand / ?geraet=iphone)
+   Kein skalierter 390×844-Kasten mehr: Das Logbuch füllt den echten
+   Bildschirm (position:fixed, inset 0), so bleibt es auch nach Sperren,
+   Hintergrund und Neuöffnen der Homescreen-App richtig hoch.
+   Safe Area oben (Uhr, Dynamic Island) und unten (Home-Indikator).
+   Wird es eng, scrollt das Logbuch; der Steuerstand mit Knopf bleibt ganz sichtbar.
+   ========================================================= */
+body.einzel-iphone .tisch{
+  position:fixed;inset:0;left:0;top:0;width:auto;height:auto;padding:0;
+  transform:none !important;display:block;
+}
+body.einzel-iphone .geraet{width:100%;height:100%;display:block}
+body.einzel-iphone .phone{width:100%;height:100%;border:0;border-radius:0;box-sizing:border-box}
+body.einzel-iphone .lb-kopf{padding-top:max(14px, calc(env(safe-area-inset-top, 0px) + 6px))}
+body.einzel-iphone .lb-blatt{flex:1 1 auto;align-content:start;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+body.einzel-iphone .kartenfach{flex:none}
+body.einzel-iphone .kartenfach:empty{display:none}
+body.einzel-iphone .phone > .steuerstand{
+  flex:0 0 auto;max-height:66%;
+  padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 14px);
+}
+body.einzel-iphone .phone > .steuerstand .knoepfe{position:sticky;bottom:0;background:var(--marine);padding-top:8px}

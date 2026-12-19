@@ -1,0 +1,135 @@
+/* FR-01 · iPhone als Würfelbecher. Gestaltung IMPECCABLE, Markup und Logik DEV.
+   Der Wurf läuft ganz in CSS. DEV setzt pro Wurf nur Variablen und eine Klasse:
+
+   iPad (in #ipad / .ipad):
+     <div class="wurfzone" aria-hidden="true">
+       <div class="wurf-schatten"></div>
+       <div class="wuerfel3d">  6× <div class="wuerfel-flaeche f1..f6"><i style="left:..%;top:..%"></i>…</div>  </div>
+     </div>
+     Auf .wurfzone (Pixel relativ zur iPad-Fläche, Winkel in deg):
+       --sx --sy   Start: ausserhalb der Tischkante des Skippers (unten: sy = Höhe + 90px; gegenüber: sy = -90px)
+       --zx --zy   Landepunkt in freiem Wasser
+       --rx --ry   Endwinkel: Grundwinkel der Augenzahl + volle Umdrehungen (siehe ZIEL im Mock-up)
+       --rz        leichte Schräglage in der Ebene, -20…20deg
+     Klassen auf .wurfzone:  .wirft  (1,5 s Fallen und Ausrollen)
+                             .liegt  (nach dem Wurf, liegt still)
+                             .weg    (nach 3 s: schrumpft und verschwindet über visibility)
+     Nie opacity am .wuerfel3d animieren: sonst zeichnen Safari und Chrome den Würfel flach.
+
+   iPhone (im .steuerstand der Hand):
+     <section class="steuerstand becher-ansicht" data-becher="bereit|schuetteln|voll|leer">
+       <h2>…</h2><p class="zeile">…</p>
+       <div class="becher-feld"><div class="becher">{SVG becher}</div></div>
+       <div class="becher-ladung" role="progressbar" aria-label="Geschüttelt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" style="--ladung:40%"><i></i></div>
+       <div class="knoepfe">…</div>
+       <button type="button" class="becher-tippen">Lieber tippen: sofort würfeln</button>
+     </section>
+     .becher bekommt .rappelt, solange geschüttelt wird (DEV setzt sie für ~200 ms je Stoss).
+*/
+
+/* =========================================================
+   iPAD · Würfel fällt auf den Plan
+   ========================================================= */
+.wurfzone{
+  --sx:50%; --sy:110%; --zx:50%; --zy:50%; --rx:720deg; --ry:360deg; --rz:0deg;
+  --kante:72px;                          /* Würfelgrösse */
+  position:absolute; inset:0; z-index:9; pointer-events:none; overflow:clip;
+  perspective:1000px; perspective-origin:50% 40%;
+}
+.wuerfel3d{
+  position:absolute; left:var(--zx); top:var(--zy);
+  width:var(--kante); height:var(--kante); margin:calc(var(--kante) / -2) 0 0 calc(var(--kante) / -2);
+  transform-style:preserve-3d;
+  transform:rotateZ(var(--rz)) translateZ(0) rotateX(var(--rx)) rotateY(var(--ry));   /* Ruhelage = Endlage */
+  visibility:hidden;
+}
+.wurfzone.wirft .wuerfel3d,.wurfzone.liegt .wuerfel3d{visibility:visible}
+.wurfzone.wirft .wuerfel3d{animation:wuerfel-fall 1.5s linear both}
+.wurfzone.weg .wuerfel3d{visibility:hidden;transform:rotateZ(var(--rz)) translateZ(0) rotateX(var(--rx)) rotateY(var(--ry)) scale(.2);
+  transition:transform .22s cubic-bezier(.5,0,.9,.4), visibility 0s .22s}
+
+/* Bahn: fällt aus der Höhe von der Tischkante, schlägt auf, springt kurz, rollt aus */
+@keyframes wuerfel-fall{
+  0%  {left:var(--sx); top:var(--sy);
+       transform:rotateZ(var(--rz)) translateZ(280px) rotateX(0deg) rotateY(0deg)}
+  45% {left:calc((var(--sx) + var(--zx)) / 2); top:calc(var(--zy) + 44px);
+       transform:rotateZ(var(--rz)) translateZ(0px) rotateX(calc(var(--rx) * .6)) rotateY(calc(var(--ry) * .6));
+       animation-timing-function:cubic-bezier(.3,0,.6,1)}
+  62% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .18); top:calc(var(--zy) + 14px);
+       transform:rotateZ(var(--rz)) translateZ(70px) rotateX(calc(var(--rx) * .85)) rotateY(calc(var(--ry) * .85))}
+  78% {left:var(--zx); top:var(--zy);
+       transform:rotateZ(var(--rz)) translateZ(0px) rotateX(calc(var(--rx) * .97)) rotateY(calc(var(--ry) * .97))}
+  88% {left:var(--zx); top:var(--zy);
+       transform:rotateZ(var(--rz)) translateZ(12px) rotateX(var(--rx)) rotateY(var(--ry))}
+  100%{left:var(--zx); top:var(--zy);
+       transform:rotateZ(var(--rz)) translateZ(0px) rotateX(var(--rx)) rotateY(var(--ry))}
+}
+
+/* Flächen: weisser Würfel, Augen in Tinte, Kanten leicht gerundet */
+.wuerfel-flaeche{
+  position:absolute; inset:0; background:#fff; border-radius:14px;
+  box-shadow:inset 0 0 0 1.5px rgba(14,42,71,.14), inset 0 -7px 12px rgba(14,42,71,.10);
+  backface-visibility:hidden; -webkit-backface-visibility:hidden;
+}
+.wuerfel-flaeche i{position:absolute; width:20%; height:20%; margin:-10% 0 0 -10%; border-radius:50%; background:var(--tinte)}
+.wuerfel-flaeche.f1{transform:translateZ(calc(var(--kante) / 2))}
+.wuerfel-flaeche.f6{transform:rotateY(180deg) translateZ(calc(var(--kante) / 2))}
+.wuerfel-flaeche.f3{transform:rotateY(90deg) translateZ(calc(var(--kante) / 2))}
+.wuerfel-flaeche.f4{transform:rotateY(-90deg) translateZ(calc(var(--kante) / 2))}
+.wuerfel-flaeche.f2{transform:rotateX(90deg) translateZ(calc(var(--kante) / 2))}
+.wuerfel-flaeche.f5{transform:rotateX(-90deg) translateZ(calc(var(--kante) / 2))}
+
+/* Schatten (flach, darf Deckkraft ändern): klein und dunkel am Boden, gross und blass in der Luft */
+.wurf-schatten{
+  position:absolute; left:var(--zx); top:var(--zy);
+  width:calc(var(--kante) * 1.3); height:calc(var(--kante) * 1.3);
+  margin:calc(var(--kante) * -.65) 0 0 calc(var(--kante) * -.65);
+  border-radius:50%; background:radial-gradient(rgba(14,24,40,.45), rgba(14,24,40,0) 68%);
+  visibility:hidden; transform:translate(6px, 10px);
+}
+.wurfzone.wirft .wurf-schatten,.wurfzone.liegt .wurf-schatten{visibility:visible}
+.wurfzone.wirft .wurf-schatten{animation:schatten-fall 1.5s linear both}
+.wurfzone.weg .wurf-schatten{visibility:hidden; transition:visibility 0s .22s}
+@keyframes schatten-fall{
+  0%  {left:var(--sx); top:var(--sy); opacity:0; transform:translate(40px, 60px) scale(1.9)}
+  45% {left:calc((var(--sx) + var(--zx)) / 2); top:calc(var(--zy) + 44px); opacity:1; transform:translate(6px, 10px) scale(1)}
+  62% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .18); top:calc(var(--zy) + 14px); opacity:.55; transform:translate(16px, 24px) scale(1.3)}
+  78%,100% {left:var(--zx); top:var(--zy); opacity:1; transform:translate(6px, 10px) scale(1)}
+}
+
+/* =========================================================
+   iPHONE · Becher-Ansicht im Steuerstand
+   ========================================================= */
+.becher-ansicht{gap:12px}
+.becher-ansicht .zeile b{color:#fff}
+.becher-feld{flex:1; min-height:150px; display:grid; place-items:center; position:relative}
+.becher{width:124px; height:146px; position:relative; transform-origin:50% 60%; transition:transform .45s var(--ease)}
+.becher svg{width:100%; height:100%; display:block; overflow:visible}
+.becher.rappelt{animation:becher-rappeln .12s linear infinite}
+@keyframes becher-rappeln{0%{transform:rotate(-7deg)}50%{transform:rotate(7deg) translateY(-4px)}100%{transform:rotate(-7deg)}}
+.becher-ansicht[data-becher="leer"] .becher{transform:rotate(180deg) translateY(12px)}
+/* voll geschüttelt: ruhiger Puls am Rand, bis umgedreht wird */
+.becher-ansicht[data-becher="voll"] .becher::after{
+  content:""; position:absolute; inset:-14px; border-radius:50%;
+  border:3px solid var(--gelb); animation:becher-bereit 1.4s ease-in-out infinite;
+}
+@keyframes becher-bereit{0%,100%{transform:scale(.92); opacity:.9}50%{transform:scale(1.05); opacity:.35}}
+
+.becher-ladung{height:10px; border-radius:5px; background:rgba(255,255,255,.16); overflow:hidden}
+.becher-ladung i{display:block; height:100%; width:var(--ladung,0%); background:var(--gelb); border-radius:5px; transition:width .15s linear}
+.becher-ansicht[data-becher="bereit"] .becher-ladung,.becher-ansicht[data-becher="leer"] .becher-ladung{visibility:hidden}
+
+.becher-tippen{
+  align-self:center; min-height:44px; padding:0 12px; border:0; background:none;
+  color:#D3DAFF; font:600 15px var(--ui); text-decoration:underline; text-underline-offset:3px; cursor:pointer;
+}
+.becher-tippen:hover{color:#fff}
+
+/* Handkante auf dem iPad (Hot-Seat): Becher kleiner, damit alles in die 296 px passt */
+.handkante .becher-feld{min-height:0}
+.handkante .becher{width:70px; height:82px}
+
+@media (prefers-reduced-motion: reduce){
+  .wurfzone.wirft .wuerfel3d,.wurfzone.wirft .wurf-schatten{animation:none}
+  .becher.rappelt,.becher-ansicht[data-becher="voll"] .becher::after{animation:none}
+}

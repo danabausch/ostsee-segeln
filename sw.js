@@ -3,7 +3,7 @@
    Strategie: zuerst das Netz (kurze Frist), sonst der Speicher. Zu Hause im WLAN kommt so immer der
    aktuelle Stand, im Zug ohne Verbindung zur Quelle alles aus dem Speicher. Jede erfolgreiche Antwort
    aktualisiert den Speicher. Die Dateiliste erzeugt werkzeuge/version.sh. */
-const VERSION = '20261219151512';
+const VERSION = '20261219161657';
 const SPEICHER = 'ostsee-segeln-' + VERSION;
 const DATEIEN = [
   './',
@@ -89,12 +89,14 @@ const DATEIEN = [
   'manifest.webmanifest',
   'offline.js',
   'pruef-erledigt.js',
+  'pruef-konflikte.js',
   'pruefen.css',
   'pruefen.js',
   'richtungen.js',
   'sonderfelder.js',
   'sturmgebiete.js',
-  'styles.css'
+  'styles.css',
+  'wuerfel.css'
 ];
 
 self.addEventListener('install', e => {
