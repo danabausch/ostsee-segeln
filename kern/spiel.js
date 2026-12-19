@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219224737';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219225125';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -212,6 +212,8 @@
   }
 
   /* ---------- Zugablauf ---------- */
+  // Wartefeld-Schalter (Dan, 2026-12-19): zurück ins offene Wasser mit der 1: ja; liegen bleiben ohne zu würfeln: nein
+  const WARTE = { zurueck: true, liegenOhneWurf: false };
   function rechne(S) {
     const sk = aktiv(S), z = S.zug;
     let basis;
@@ -231,7 +233,7 @@
     const dIn = S.streng && G.imDurchgang(sk.pos.r, sk.pos.c), dW = S.streng && G.wartefeld(sk.pos.r, sk.pos.c);
     z.linie = !(dIn && G.SF().rotFelder(dIn).length) && !(dW && (z.augen === 1 || z.warten) && !z.nur);
     // Wartefeld nach „Nochmal würfeln“: die 1 führt nur in die Durchfahrt, kein Wegsegeln mehr (Frage 25)
-    if (z.warten && S.streng) { const d = G.wartefeld(z.start.r, z.start.c); if (d) { const f = new Set(G.SF().durchFelder(d)); z.ziele = z.ziele.filter(k => f.has(k)); } }
+    if (z.warten && S.streng && !WARTE.zurueck) { const d = G.wartefeld(z.start.r, z.start.c); if (d) { const f = new Set(G.SF().durchFelder(d)); z.ziele = z.ziele.filter(k => f.has(k)); } }
     // Strom und Fischerruten (Dans Entscheide 5, 6, 16): nur Ziele, nach denen die Versetzung bzw. das Ausweichen auf Wasser endet
     if (z.nachher) z.ziele = z.ziele.filter(k => nachherSeiten(S, (k / C) | 0, k % C).length > 0);
   }
@@ -319,25 +321,20 @@
     // Fass-Sauna: Auslaufen aus dem Hafen nach der Karte zählt doppelt
     if (sk.sauna && G.hafenAuf(sk.pos.r, sk.pos.c)) { z.sauna = true; sk.sauna = false; lasse(sk, '003'); }
     log(S, `${esc(sk.name)} würfelt eine <b>${z.augen}</b>${z.spi ? ' unter Spi' : ''}${z.sauna ? ' (Fass-Sauna: doppelt)' : ''}.`);
-    // Stufe B, Wartefeld vor einer Durchfahrt (Dan, Frage 25, präzisiert 2026-12-19):
-    // - 1. Wurf eine 1: wie immer, 1 Feld (auch in die Durchfahrt).
-    // - 1. Wurf keine 1: Wahl „Wegsegeln“ (normaler Zug, 5 → Windkarte, 6 → Ereigniskarte) oder
-    //   „Nochmal würfeln“ (ab jetzt Warte-Würfe; der 1. Wurf zählt als 1 von 3 und bleibt ohne Folgen).
-    // - Ab dem 2. Wurf: nur eine 1 führt in die Durchfahrt, alles andere ohne Folgen; nach dem 3. Wurf ist Schluss.
+    // Stufe B, Wartefeld vor einer Durchfahrt (Dan, neue Regel 2026-12-19, ersetzt Frage 25):
+    // Vom Wartefeld kommt man nur mit einer 1 weg, bis zu 3 Würfe pro Zug. 5 und 6 zählen nicht (keine Karte).
+    // Mit der 1 genau 1 Feld: in die Durchfahrt oder (WARTE.zurueck) zurück ins offene Wasser.
+    // Ohne 1 nach dem 3. Wurf bleibt die Yacht stehen; der Zug ist zu Ende.
     const dWarte = S.streng && G.wartefeld(z.start.r, z.start.c);
     if (dWarte && G.SF().durchFelder(dWarte).length) {
-      if (!z.warten) {
-        if (z.augen !== 1) { z.phase = 'wartewahl'; S.zoom = false; return; }
-      } else {
-        z.warten++;
-        if (z.augen === 1) { log(S, `${esc(sk.name)} würfelt die 1 für die Durchfahrt ${esc(dWarte.name)}.`); rechne(S); z.phase = 'ziehen'; S.zoom = true; return; }
-        if (z.warten >= 3) {
-          log(S, `${esc(sk.name)} bleibt vor der Durchfahrt ${esc(dWarte.name)} (keine 1 in 3 Würfen).`);
-          z.phase = 'nichts'; z.notiz = 'Keine 1 in 3 Würfen: Die Yacht bleibt auf dem Wartefeld.'; S.zoom = false; return;
-        }
-        log(S, `${esc(sk.name)} wartet vor der Durchfahrt ${esc(dWarte.name)} (Wurf ${z.warten} von 3).`);
-        z.phase = 'warten'; S.zoom = false; return;
+      z.warten = (z.warten || 0) + 1;
+      if (z.augen === 1) { log(S, `${esc(sk.name)} würfelt die 1 und darf vom Wartefeld ${esc(dWarte.name)} weg.`); rechne(S); z.phase = 'ziehen'; S.zoom = true; return; }
+      if (z.warten >= 3) {
+        log(S, `${esc(sk.name)} bleibt auf dem Wartefeld ${esc(dWarte.name)} (keine 1 in 3 Würfen).`);
+        z.phase = 'nichts'; z.notiz = 'Keine 1 in 3 Würfen: Die Yacht bleibt auf dem Wartefeld.'; S.zoom = false; return;
       }
+      log(S, `${esc(sk.name)} wartet auf dem Wartefeld ${esc(dWarte.name)} (Wurf ${z.warten} von 3, keine 1).`);
+      z.phase = 'warten'; S.zoom = false; return;
     }
     nachDemWurf(S);
   }
@@ -757,12 +754,9 @@
       case 'zurueck': zugZurueck(S); break;
       case 'fertig': zugFertig(S); break;
       case 'belt': belt(S, a.richtung); break;
-      case 'warten':   // Wartefeld: nochmal würfeln (der 1. Wurf zählt als 1 von 3 und bleibt ohne Folgen)
-        if (S.zug.phase === 'wartewahl') { log(S, `${esc(aktiv(S).name)} versucht die Durchfahrt (Wurf 1 von 3).`); Object.assign(S.zug, { warten: 1, phase: 'start', augen: 0, ziele: null }); }
+      case 'warten': case 'wegsegeln':   // Wartefeld: nochmal würfeln (alte Spielstände in „wartewahl“: der Wurf zählt als 1 von 3)
+        if (S.zug.phase === 'wartewahl') Object.assign(S.zug, { warten: 1, phase: 'start', augen: 0, ziele: null });
         else if (S.zug.phase === 'warten' && S.zug.warten < 3) Object.assign(S.zug, { phase: 'start', augen: 0, ziele: null });
-        break;
-      case 'wegsegeln':   // Wartefeld, 1. Wurf: normaler Zug mit dieser Augenzahl (5 → Windkarte, 6 → Ereigniskarte)
-        if (S.zug.phase === 'wartewahl') { log(S, `${esc(aktiv(S).name)} segelt vom Wartefeld weg.`); nachDemWurf(S); }
         break;
       case 'ausweichen': if (S.zug.phase === 'ausweichen' && nachDemZiehen(S, a.seite)) { S.zug.phase = 'gesetzt'; zugFertig(S); } break;
       case 'sturm_hafen': sturmHafen(S, a.skipper, a.hafen); break;

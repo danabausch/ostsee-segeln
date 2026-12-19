@@ -254,22 +254,20 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   ok(asym === 0, 'Zugrichtungen symmetrisch');
 }
 
-// Wartefeld, Dans Frage 25 (präzisiert): 1. Wurf ohne 1 → Wahl; Wegsegeln = normaler Zug; Nochmal = Warte-Würfe ohne Folgen
+// Wartefeld, neue Regel (Dan, 2026-12-19, ersetzt Frage 25): nur mit einer 1 weg, bis zu 3 Würfe, 5 und 6 zählen nicht;
+// mit der 1 in die Durchfahrt oder zurück ins offene Wasser; kein Liegenbleiben ohne Würfeln.
 { const SF = ctx.SONDERFELDER, d = SF.durchfahrten.find(x => x.id === 'guldborgsund'), [wr, wc] = d.wartefelder[0];
   const blau = G.SF().durchFelder(G.wartefeld(wr, wc));
   const auf = () => { let X = P.neuePartie({ seed: 5, streng: true }); X.skipper[0].pos = { r: wr, c: wc }; X.skipper[1].pos = { r: 36, c: 15 }; X.skipper[0].spiMast = false;
     X.zug.start = { r: wr, c: wc }; return X; };
   let X = P.anwenden(auf(), { typ: 'wuerfeln', von: 'plan', vorgabe: 5 });
-  ok(X.zug.phase === 'wartewahl', 'Wartefeld: 1. Wurf 5 → Wahl Wegsegeln oder Nochmal');
-  let W = P.anwenden(X, { typ: 'wegsegeln', von: 'plan' });
-  ok(W.zug.phase === 'ziehen' && W.zug.punkte === 5 && !W.zug.ziele.some(k => blau.includes(k)), 'Wegsegeln mit 5: normaler Zug, nicht in die Durchfahrt');
-  W = P.anwenden(W, Object.assign({ typ: 'setzen', von: 'plan' }, feld(W.zug.ziele[0]))); W = P.anwenden(W, { typ: 'fertig', von: 'plan' });
-  ok(W.zug.phase === 'windkarte', 'Wegsegeln mit 5: Windkarte am Ende');
+  ok(X.zug.phase === 'warten' && X.zug.warten === 1 && !X.zug.windkarte, 'Wartefeld: 5 zählt nicht (Wurf 1 von 3, keine Windkarte)');
+  ok(P.anwenden(X, { typ: 'fertig', von: 'plan' }).zug.phase === 'warten', 'Wartefeld: kein Liegenbleiben ohne Würfeln');
   let N = P.anwenden(X, { typ: 'warten', von: 'plan' });
-  ok(N.zug.phase === 'start' && N.zug.warten === 1 && !N.zug.windkarte, 'Nochmal würfeln: die 5 bleibt ohne Folgen (Wurf 1 von 3)');
-  ok(P.anwenden(N, { typ: 'wegsegeln', von: 'plan' }).zug.phase === 'start', 'nach Nochmal kein Wegsegeln mehr');
+  ok(N.zug.phase === 'start' && N.zug.warten === 1, 'Nochmal würfeln (2 von 3)');
   let N2 = P.anwenden(N, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
-  ok(N2.zug.phase === 'ziehen' && N2.zug.ziele.length > 0 && N2.zug.ziele.every(k => blau.includes(k)), '1 im 2. Wurf: nur in die Durchfahrt');
+  ok(N2.zug.phase === 'ziehen' && N2.zug.ziele.some(k => blau.includes(k)) && N2.zug.ziele.some(k => !blau.includes(k)), '1 im 2. Wurf: in die Durchfahrt oder zurück ins offene Wasser');
+  ok(N2.zug.punkte === 1, 'mit der 1 genau 1 Feld');
   let N3 = P.anwenden(N, { typ: 'wuerfeln', von: 'plan', vorgabe: 4 });
   ok(N3.zug.phase === 'warten' && N3.zug.warten === 2, '4 im 2. Wurf: ohne Folgen, Wurf 2 von 3');
   N3 = P.anwenden(P.anwenden(N3, { typ: 'warten', von: 'plan' }), { typ: 'wuerfeln', von: 'plan', vorgabe: 6 });
@@ -277,11 +275,12 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   N3 = P.anwenden(N3, { typ: 'fertig', von: 'plan' }); ok(N3.aktiv === 1 && N3.skipper[0].pos.r === wr && N3.skipper[0].pos.c === wc, 'nach 3 Würfen bleibt die Yacht auf dem Wartefeld');
   let K = auf(); K.karteStapel = ['006'].concat(K.karteStapel.filter(x => x !== '006'));
   K = P.anwenden(K, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 });
-  ok(K.zug.phase === 'wartewahl' && !K.zug.karte, 'Wartefeld: 1. Wurf 6 → erst die Wahl, noch keine Karte');
-  ok(P.anwenden(K, { typ: 'wegsegeln', von: 'plan' }).zug.phase === 'karte', 'Wegsegeln mit 6: Ereigniskarte');
-  ok(!P.anwenden(K, { typ: 'warten', von: 'plan' }).zug.karte, 'Nochmal mit 6: keine Karte');
+  ok(K.zug.phase === 'warten' && !K.zug.karte && K.zug.phase !== 'kartenstapel', 'Wartefeld: 6 zählt nicht (keine Ereigniskarte)');
+  // alter Spielstand mitten in der früheren Wartewahl lädt und geht weiter
+  const alt = JSON.parse(JSON.stringify(auf())); Object.assign(alt.zug, { phase: 'wartewahl', augen: 5 });
+  ok(P.anwenden(alt, { typ: 'wegsegeln', von: 'plan' }).zug.phase === 'start' && P.anwenden(alt, { typ: 'warten', von: 'plan' }).zug.warten === 1, 'alter Spielstand in der Wartewahl: weiter als Wurf 1 von 3');
   let E = P.anwenden(auf(), { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
-  ok(E.zug.phase === 'ziehen' && E.zug.ziele.some(k => blau.includes(k)), 'Wartefeld: 1. Wurf 1 → wie bisher, auch in die Durchfahrt'); }
+  ok(E.zug.phase === 'ziehen' && E.zug.ziele.some(k => blau.includes(k)), 'Wartefeld: 1. Wurf 1 → auch in die Durchfahrt'); }
 
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }

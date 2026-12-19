@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219224737';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219225125';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -104,6 +104,7 @@
         <img class="plan-bild" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt="Spielplan Ostsee von Kiel bis Bornholm" draggable="false">
         <div id="hafenwuerfel"></div>
         <svg class="plan-ebene" id="ebene" aria-hidden="true"></svg>
+        <div id="hafenwahl"></div>
         ${S ? S.skipper.map((sk, i) => `<div class="yacht" id="yacht-${i}">${yachtSvg(sk.farbe)}</div>`).join('') : ''}
       </div>
       <div class="windrose-overlay ecke-${roseEcke}" id="windrose" role="img" aria-label="Wind aus West">
@@ -426,35 +427,105 @@
     const z = S && S.zug;
     if (!z || startOffen || z.phase === 'sieg') { el.hidden = true; return; }
     el.hidden = false;
-    const oben = S.sitz === 'gegen' && S.aktiv === 1;
+    const oben = S.sitz === 'gegen' && S.aktiv === 1, sk = aktiv();
     el.toggleAttribute('data-oben', oben);
     const zugPhase = (z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.sprung;
     if (zugPhase) kursPruefen();
     const linie = !!(zugPhase && kurs && kurs.pfad && kurs.pfad.length);
     const wuerfelDa = !!z.augen && z.phase !== 'start' && z.phase !== 'aussetzen';
+    const handys = !!(rtcPlan && rtcPlan.irgendwer());   // mit gekoppelten iPhones würfelt das iPhone
     let status = '', knoepfe = '';
-    const k = (aktion, text, gelb, aus) => `<button type="button" class="knopf ${gelb ? 'knopf-gelb' : 'knopf-hell'}" data-aktion="${aktion}"${aus ? ' disabled' : ''}>${text}</button>`;
-    if (z.phase === 'start') {
-      if (!(rtcPlan && rtcPlan.irgendwer())) knoepfe = k('wuerfeln', 'Würfeln', true);   // mit gekoppelten iPhones würfelt das iPhone
+    const k = (aktion, text, gelb, aus, extra) => `<button type="button" class="knopf ${gelb ? 'knopf-gelb' : 'knopf-hell'}" data-aktion="${aktion}"${extra || ''}${aus ? ' disabled' : ''}>${text}</button>`;
+    const titel = (b, t) => `<b>${b}</b>${t || ''}`;
+    // Hafenwahl auf dem Plan offen? (Sturm, Karte 022) Dann nur der Hinweis
+    const wahl = hafenWahlListe();
+    const dWarte = S.streng && G.wartefeld(z.start.r, z.start.c) && G.SF().durchFelder(G.wartefeld(z.start.r, z.start.c)).length;
+    if (wahl.length && z.phase !== 'windkarte') {
+      status = titel('Gleich weit', 'Tippe auf dem Plan den Hafen an.');
+    } else if (z.phase === 'start') {
+      const spi = !sk.spiMast && sk.spi.includes('sack');
+      if (P.kannBelt(S)) status = titel('Grosse Belt-Passage', 'Vor dem Würfeln 3 Felder nach Nord oder Süd?');
+      else if (dWarte) status = titel('Wartefeld', `Nur mit einer 1 weiter (Wurf ${(z.warten || 0) + 1} von 3).`);
+      else if (sk.angebot || nyhavnOffen(S.aktiv)) status = titel('Im Logbuch', 'Hafenkarten wählen');
+      knoepfe = (P.kannBelt(S) ? k('belt', 'Nord', false, false, ' data-wert="nord"') + k('belt', 'Süd', false, false, ' data-wert="sued"') : '')
+        + ((sk.angebot || nyhavnOffen(S.aktiv)) ? k('logbuch-oeffnen', 'Logbuch', false) : '')
+        + (spi ? k('spi-setzen', 'Spi setzen', false, false, ` data-wer="${S.aktiv}"`) : sk.spiMast ? k('bergen', 'Spi bergen', false, false, ` data-wer="${S.aktiv}"`) : '')
+        + (handys ? '' : k('wuerfeln', dWarte ? `Würfeln (${(z.warten || 0) + 1} von 3)` : 'Würfeln', true));
+    } else if (z.phase === 'warten' || z.phase === 'wartewahl') {
+      status = titel('Wartefeld', `Keine 1 (Wurf ${z.warten || 1} von 3).`);
+      if (!handys) knoepfe = k('warten-wuerfeln', `Nochmal würfeln (${(z.warten || 1) + 1} von 3)`, true);
     } else if (z.phase === 'kartenstapel') {
       status = 'Eine 6: Ereigniskarte ziehen'; knoepfe = k('kurs-zurueck', 'Zurück', false, true) + k('kurs-fahren', 'Fahren', true, true);
+    } else if (z.phase === 'karte') {
+      const kt = P.ereigniskarte(z.karte);
+      status = titel(esc(kt.titel), esc(P.wirkungText(S, z.wirkung)));
+      knoepfe = kartenKnoepfe(z.wirkung);
     } else if (z.phase === 'windstapel') {
       status = 'Eine 5: Windkarte ziehen';
+    } else if (z.phase === 'windkarte') {
+      const kw = P.windkarte(z.windkarte), offen = S.sturm && S.sturm.wahl && S.sturm.wahl.length;
+      const kutter = offen && S.sturm.wahl.find(w => w.art === 'kutterstag');
+      status = titel(esc(kw.titel), offen ? (kutter ? 'Kutterstag: gelben Punkt oder Hafen auf dem Plan antippen.' : 'Tippe auf dem Plan den Hafen an.') : `Wind jetzt aus ${RICHTUNG[S.wind]}.`);
+      knoepfe = k('fertig', 'Weiter', true, !!offen);
+    } else if (z.phase === 'ausweichen') {
+      status = titel('Ausweichen', '3 Felder quer zum Kurs.');
+      knoepfe = ausweichZiele().map(t => k('ausweichen', (t.seite === 'backbord' ? 'Backbord' : 'Steuerbord') + (t.ok ? '' : ' (aussetzen)'), t.ok, false, ` data-wert="${t.seite}"`)).join('');
+    } else if (z.phase === 'nichts') {
+      status = titel(z.karte ? esc(P.ereigniskarte(z.karte).titel) : 'Zug zu Ende', esc(z.notiz || ''));
+      knoepfe = k('fertig', 'Weiter', true);
+    } else if (z.phase === 'aussetzen') {
+      status = titel(esc(sk.name) + ' setzt aus', 'Diese Runde bleibt die Yacht liegen.');
+      knoepfe = k('fertig', 'Weiter', true);
+    } else if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && z.sprung) {   // Ereigniskarte hat die Yacht versetzt
+      status = titel('Yacht versetzt', esc(G.hafenAuf(sk.pos.r, sk.pos.c) ? 'Nach ' + G.hafenAuf(sk.pos.r, sk.pos.c).n + '.' : ''));
+      knoepfe = k('fertig', 'Weiter', true);
     } else if (zugPhase && !z.linie) {   // Sonderstart mit gelben Wahlpunkten
       status = z.gezogen ? 'Yacht gesetzt' : 'Gelben Punkt wählen';
-      knoepfe = k('zurueck', 'Zurück', false, !z.gezogen) + k('fertig', z.gezogen ? 'Fahren' : 'Liegen bleiben', true);
+      knoepfe = k('zurueck', 'Zurück', false, !z.gezogen) + k('fertig', z.gezogen ? 'Fahren' : (z.warten ? 'Weiter' : 'Liegen bleiben'), true);
     } else if (zugPhase) {
       if (linie) {
-        const e = kurs.pfad[kurs.pfad.length - 1], rest = Math.max(0, z.punkte - e.l.d), sk = aktiv();
+        const e = kurs.pfad[kurs.pfad.length - 1], rest = Math.max(0, z.punkte - e.l.d);
         const hf = G.hafenAuf(e.r, e.c), etappe = hf && sk.route.some(x => x.n === hf.n && !x.erreicht);
         status = etappe ? 'Etappenhafen ' + esc(hf.n) : (rest === 1 ? '1 Punkt' : rest + ' Punkte') + ' bleiben';
       } else status = !z.ziele || !z.ziele.length ? 'Kein Feld erreichbar' : `${z.punkte === 1 ? '1 Punkt' : z.punkte + ' Punkte'} · Kurs ziehen`;
-      knoepfe = k('kurs-zurueck', 'Zurück', false, !linie || faehrt) + k('kurs-fahren', linie ? 'Fahren' : 'Liegen bleiben', true, faehrt);
+      knoepfe = (sk.spiMast ? k('bergen', 'Spi bergen', false, faehrt, ` data-wer="${S.aktiv}"`) : '')
+        + k('kurs-zurueck', 'Zurück', false, !linie || faehrt) + k('kurs-fahren', linie ? 'Fahren' : 'Liegen bleiben', true, faehrt);
     }
     const stapel = el.querySelector('.kartenstapel');   // den laufenden Stapel nicht neu aufbauen (seine Animation)
     el.innerHTML = `${wuerfelDa ? '<div class="dock-wuerfel" aria-hidden="true"></div>' : ''}<p class="dock-status">${status}</p><div class="dock-knoepfe">${knoepfe}</div>`;
     if (stapel) el.insertBefore(stapel, el.querySelector('.dock-status'));
   }
+  const nyhavnOffen = i => { const h = nyhavnHtml(i); return !!h; };
+  /* Hafenwahl auf dem Plan (Dan): Sind mehrere Häfen gleich nah (Sturm, Karte 022), werden sie gelb pulsierend mit Namen
+     auf dem Plan gezeigt und sind antippbar; die Kamera holt alle ins Bild. Optik: .hafen-wahl (IMPECCABLE). */
+  function hafenWahlListe() {
+    const z = S && S.zug, out = [];
+    if (!z) return out;
+    if (z.phase === 'windkarte' && S.sturm && S.sturm.wahl) S.sturm.wahl.forEach(w => w.haefen.forEach(h => out.push({ hafen: h, wer: w.i, art: 'sturm' })));
+    if (z.phase === 'karte' && z.wirkung && z.wirkung.typ === 'sprungNaechster') {
+      const n = G.naechsteHaefen(aktiv().pos, !!S.streng);
+      if (n && n.haefen.length > 1) n.haefen.forEach(h => out.push({ hafen: h, art: 'karte' }));
+    }
+    return out;
+  }
+  let hafenWahlKamera = null;
+  function hafenWahlZeichnen() {
+    const box = $('#hafenwahl', ipad); if (!box) return;
+    const liste = S ? hafenWahlListe() : [];
+    box.innerHTML = liste.map(w => { const h = G.hafenNach(w.hafen), m = mitte(h.r, h.c);
+      return `<button type="button" class="hafen-wahl" style="left:${m.x}px;top:${m.y}px" data-name="${esc(w.hafen)}" data-aktion="hafen-waehlen" data-hafen="${esc(w.hafen)}"${w.wer != null ? ` data-wer="${w.wer}"` : ''}>${esc(w.hafen)}</button>`; }).join('');
+    // Kamera einmal pro Wahl auf alle Kandidaten
+    const schluessel = liste.map(w => w.hafen + (w.wer != null ? w.wer : '')).join(',');
+    if (liste.length && schluessel !== hafenWahlKamera) {
+      hafenWahlKamera = schluessel;
+      const ms = liste.map(w => { const h = G.hafenNach(w.hafen); return mitte(h.r, h.c); }).concat(S.skipper.filter((_, i) => liste.some(w => w.wer === i || w.wer == null && i === S.aktiv)).map(o => mitte(o.pos.r, o.pos.c)));
+      const x0 = Math.min(...ms.map(m => m.x)), x1 = Math.max(...ms.map(m => m.x)), y0 = Math.min(...ms.map(m => m.y)), y1 = Math.max(...ms.map(m => m.y));
+      const s = Math.max(Math.min(VW / BW, VH / BH), Math.min(3, (VW - 360) / Math.max(1, x1 - x0), (VH - 320) / Math.max(1, y1 - y0)));
+      eigeneKamera = true; setzeKamera({ s, tx: VW / 2 - (x0 + x1) / 2 * s, ty: VH / 2 - (y0 + y1) / 2 * s });
+    }
+    if (!liste.length) hafenWahlKamera = null;
+  }
+
 
 
   /* ---------- FR-05: Karten vom Stapel ziehen (iPad) ----------
@@ -562,7 +633,7 @@
        brechen Kurslinie, Halten und Verschieben ab; der Punkt zwischen den Fingern bleibt unter den Fingern.
        Zoom-Grenzen: ganzer Plan (passend) bis 5-fach. Safari: gesturestart/-change unterdrückt, sonst zoomt die Seite. */
     const finger = new Map(); let pinch = null;
-    const ausserhalb = e => e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff');
+    const ausserhalb = e => e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff, .hafen-wahl');
     const pinchLage = () => { const p = [...finger.values()], r = ipad.getBoundingClientRect(), sc = r.width / VW || 1;
       return { x: ((p[0].x + p[1].x) / 2 - r.left) / sc, y: ((p[0].y + p[1].y) / 2 - r.top) / sc, abst: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) / sc }; };
     ipad.addEventListener('pointerdown', e => {
@@ -602,7 +673,7 @@
     // nur ein früheres Loslassen oder echtes Ziehen.
     const TOL = 14;
     ipad.addEventListener('pointerdown', e => {
-      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff')) return;
+      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff, .hafen-wahl')) return;
       kursPruefen();
       const z = S.zug, f = zelleBei(e), fac = planEl.getBoundingClientRect().width / BW;
       const R0 = Math.max(30, CW * fac * 0.9);   // Trefferradius in Bildschirm-px
@@ -637,7 +708,7 @@
     // Langer Druck: kein Kontextmenü (Bild sichern, Auswahl) über dem Plan, solange die Linie gilt
     ipad.addEventListener('contextmenu', e => { if (linieAktiv() && !e.target.closest('.hud > *, .handkante')) e.preventDefault(); });
     ipad.addEventListener('pointerdown', e => {
-      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff')) return;
+      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff, .hafen-wahl')) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
       try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
     });
@@ -695,6 +766,7 @@
     });
     yachtKnoepfe();
     stapelZeichnen();
+    hafenWahlZeichnen();
     // Wind: Pfeil zeigt, wohin der Wind weht
     const ziel = (S.wind * 45 + 180) % 360;
     if (windWinkel === null) windWinkel = ziel;
@@ -949,7 +1021,8 @@
     const el = $('#windrose', ipad); if (!el || !S) return;
     const schluessel = S.id + ':' + S.zugNr + ':' + S.aktiv;
     if (schluessel !== roseZug) { roseZug = schluessel; roseHand = false; }
-    if (roseHand) return;
+    const dockEcke = HOT ? (S.sitz === 'gegen' && S.aktiv === 1 ? 'ol' : 'ur') : null;   // BUG-07: die Ecke des Kantendocks bleibt frei
+    if (roseHand && roseEcke !== dockEcke) return;   // von Hand gesetzt gilt, ausser sie liegt in der Dock-Ecke
     // Bildschirmlage der aktiven Yacht nach der (Ziel-)Kamera
     const m = mitte(aktiv().pos.r, aktiv().pos.c), x = kamera.tx + m.x * kamera.s, y = kamera.ty + m.y * kamera.s;
     // freie Fläche ohne Handkante (Hot-Seat: unten bzw. oben bei gegenüber)
@@ -957,7 +1030,6 @@
     const y0 = hkOben ? hk : 0, y1 = VH - (hkOben ? 0 : hk);
     const ecken = { ol: [0, y0], or: [VW, y0], ul: [0, y1], ur: [VW, y1] };
     let best = roseEcke, bd = -1;
-    const dockEcke = HOT ? (S.sitz === 'gegen' && S.aktiv === 1 ? 'ol' : 'ur') : null;   // BUG-07: die Ecke des Kantendocks bleibt frei
     if (best === dockEcke) best = null;
     for (const [e, [ex, ey]] of Object.entries(ecken)) { if (e === dockEcke) continue; const d = Math.hypot(ex - x, ey - y); if (!best || d > bd + 1) { bd = d; best = e; } }
     setzeRoseEcke(el, best);
@@ -983,6 +1055,7 @@
       const ecke = (my < ip.height / 2 ? 'o' : 'u') + (mx < ip.width / 2 ? 'l' : 'r');
       roseHand = true;
       setzeRoseEcke(el, ecke); el.classList.remove('zieht'); el.style.translate = '';
+      roseEinpassen();   // in die Ecke des Kantendocks gezogen: weicht in die nächste freie Ecke aus
     };
     el.addEventListener('pointerup', los); el.addEventListener('pointercancel', los);
   }
@@ -1091,9 +1164,9 @@
        „Plan frei“, Tipp auf den Plan und beim Skipperwechsel (Schlüssel = Zug). Keine Zeitschaltung.
        Ausnahme: Steht ein Entscheid an, den es nur in der Leiste gibt (Karte ausführen, Wartefeld, Ausweichen,
        Weiter nach der Windkarte, Aussetzen …), geht sie mit dieser Phase von selbst auf. */
-    const k = `${S.id}:${S.zugNr}`, entscheid = LEISTE_ENTSCHEID.includes(z.phase);
-    const manuell = handManuell && handManuell.k === k && (!entscheid || handManuell.phase === z.phase) ? handManuell.z : null;
-    const zustand = manuell || (entscheid ? 'offen' : 'versteckt');
+    const k = `${S.id}:${S.zugNr}`;
+    const manuell = handManuell && handManuell.k === k ? handManuell.z : null;   // gilt bis zum Skipperwechsel
+    const zustand = manuell || 'versteckt';   // Dan: die Leiste öffnet sich nie von selbst; Entscheide stehen im Kantendock
     if (griffZug !== k) { griffZug = k; griffStupsen(); }
     const oben = S.sitz === 'gegen' && i === 1;
     ipad.dataset.hand = zustand;
@@ -1957,6 +2030,9 @@
     // Hot-Seat
     else if (a === 'hand') leisteSetzen(handEl.dataset.zustand === 'offen' ? 'versteckt' : 'offen');
     else if (a === 'kurs-fahren') kursFahren();
+    else if (a === 'hafen-waehlen') { if (b.dataset.wer != null) senden({ typ: 'sturm_hafen', skipper: +b.dataset.wer, hafen: b.dataset.hafen }); else senden({ typ: 'karte', wahl: b.dataset.hafen }); }
+    else if (a === 'warten-wuerfeln') { senden({ typ: 'warten' }); senden({ typ: 'wuerfeln', vorgabe: vorgabe() }); }
+    else if (a === 'logbuch-oeffnen') leisteSetzen('offen');
     else if (a === 'diagnose') diagnoseZeigen();
     else if (a === 'logbuch-auf') { logbuchAuf[+b.dataset.wer] = S.zugNr; zeichneHand(+b.dataset.wer); }
     else if (a === 'spi-setzen') senden({ typ: 'spi_setzen', skipper: +b.dataset.wer });
