@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219203947';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219204126';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;

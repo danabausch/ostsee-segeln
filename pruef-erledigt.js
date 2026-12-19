@@ -14,7 +14,7 @@ window.KOMMENTARE_STAND = {
   "text": "Gehört zum Starthafen Kiel"
  },
  "37,14": {
-  "grafik": true,
+  "grafik": false,
   "spiel": true,
   "text": "Gehört zum Starthafen Kiel"
  },
