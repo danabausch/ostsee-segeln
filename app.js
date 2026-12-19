@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219183845';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219200415';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -858,10 +858,11 @@
     el.querySelector('.quer-hinweis').innerHTML = `Runde ${S.runde} · Wind aus <b>${RICHTUNG[S.wind]}</b>`;
     const erreicht = s => s.route.filter(x => x.erreicht).length;
     const andere = S.skipper.filter((_, j) => j !== i).map(o => `${esc(o.name)} ${erreicht(o)} von ${o.route.length}`).join(' · ');
-    const aside = el.querySelector('.quer-logbuch');
+    const aside = el.querySelector('.quer-logbuch'), routeY = scrollMerken(aside, '.route');
     aside.innerHTML = `<div class="quer-kopf"><span class="quer-wort">Logbuch</span><span><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)}</span></div>
       ${routeHtml(i, d)}
       <div class="quer-fuss"><b>${erreicht(sk)} von ${sk.route.length}</b><span>Häfen erreicht${andere ? ' · ' + andere : ''}</span></div>`;
+    scrollSetzen(aside, '.route', routeY);
     bindeRoute(i, aside);
     if (!querKam) querZeige(el, sk.pos.r, sk.pos.c, 2.5); else querKamera(el, querKam, false);
   }
@@ -910,8 +911,31 @@
     letzterWurf[i] = z.wurfNr;
     return r;
   }
+  /* Nicht neu zeichnen, solange ein Finger auf dem Handy liegt: Ein neuer Stand (Zug des anderen Skippers,
+     Verbindungsstatus, Becher) ersetzt sonst den Knopf zwischen Berühren und Loslassen (der Tipp geht verloren)
+     oder reisst die Route beim Ziehen weg. Nachgeholt wird kurz nach dem Loslassen (nach dem click).
+     Ein Finger, der 4 s ohne Ereignis liegt, gilt als verloren (iOS schickt nicht immer pointerup). */
+  const finger = new Set();
+  let fingerZeit = 0, wartet = null, wartUhr = null;
+  function nachholen() { clearTimeout(wartUhr); if (wartet == null) return; const i = wartet; wartet = null; zeichneHand(i); }
+  function fingerPruefen() {
+    if (finger.size && performance.now() - fingerZeit < 4000) { clearTimeout(wartUhr); wartUhr = setTimeout(fingerPruefen, 500); return; }
+    finger.clear(); nachholen();
+  }
+  if (MODUS === 'hand') {
+    const hoch = e => { finger.delete(e.pointerId); fingerZeit = performance.now(); if (!finger.size && wartet != null) { clearTimeout(wartUhr); wartUhr = setTimeout(nachholen, 80); } };
+    addEventListener('pointerdown', e => { finger.add(e.pointerId); fingerZeit = performance.now(); }, true);
+    addEventListener('pointermove', e => { if (finger.has(e.pointerId)) fingerZeit = performance.now(); }, true);
+    addEventListener('pointerup', hoch, true); addEventListener('pointercancel', hoch, true);
+    document.addEventListener('visibilitychange', () => { finger.clear(); nachholen(); });
+  }
+  // Scroll-Stand einer Liste über das Neuzeichnen retten (sonst springt das Logbuch bei jedem Stand nach oben)
+  const scrollMerken = (el, sel) => { const x = el.querySelector(sel); return x ? x.scrollTop : 0; };
+  const scrollSetzen = (el, sel, y) => { const x = el.querySelector(sel); if (x && y) x.scrollTop = y; };
+
   function renderPhone(i, neu) {
     const el = $('#phone-' + i); if (!el) return;
+    if (MODUS === 'hand' && finger.size) { wartet = i; fingerPruefen(); return; }
     if (!neu) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Warte auf den Spielplan …</span></div>'; return; }
     S = neu;
     if (!S.skipper[i]) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Dieser Skipper spielt in der Partie nicht mit.</span></div>'; return; }
@@ -921,6 +945,8 @@
     const d = G.distanzen(sk.pos);
     const alleDa = sk.route.every(x => x.erreicht);
     const dk = G.hafenDistanz(d, 'Kiel');
+    const blattY = scrollMerken(el, '.lb-blatt'), st = el.querySelector(':scope > .steuerstand');
+    const stY = st ? st.scrollTop : 0, stTitel = st && st.querySelector('h2') ? st.querySelector('h2').textContent : null;
     el.innerHTML = `
       <div class="lb-kopf">
         <span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>
@@ -938,6 +964,9 @@
       <div class="kartenfach">${sk.gehalten.length ? 'Kartenfach' + sk.gehalten.map(nr => `<button type="button" class="chip" data-zeige="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('') : ''}</div>
       ${steuerstand(i, rolltJetzt(i), false)}
       ${kartenblatt(i)}`;
+    scrollSetzen(el, '.lb-blatt', blattY);
+    const st2 = el.querySelector(':scope > .steuerstand');
+    if (st2 && stY && st2.querySelector('h2') && st2.querySelector('h2').textContent === stTitel) st2.scrollTop = stY;
     bindeRoute(i, el); bindeSpi(i, el);
   }
 
@@ -1084,12 +1113,15 @@
     const istHand = el === handEl;
     liste.querySelectorAll('[data-griff]').forEach(g => g.addEventListener('pointerdown', e => {
       e.preventDefault();
+      if (liste.querySelector('li.zieht')) return;   // schon ein Finger am Ziehen (zweiter Finger zählt nicht)
+      const id = e.pointerId; try { g.setPointerCapture(id); } catch (_) { /* */ }
       const route = S.skipper[i].route.slice(), anfang = +g.dataset.griff; let von = anfang;
       const li = g.closest('li'); li.classList.add('zieht'); const y0 = e.clientY;
       // Zeilenhöhe auf dem Bildschirm und Massstab der Darstellung direkt messen (Hochkant, quer, Handkante, skaliert)
       const hoehe = li.getBoundingClientRect().height || 44, sc = hoehe / (li.offsetHeight || hoehe);
       let versatz = 0;
       const move = ev => {
+        if (ev.pointerId !== id || !li.isConnected) return;
         const dy = ev.clientY - y0 - versatz * hoehe;
         li.style.transform = `translateY(${dy / sc}px)`;
         const schritt = Math.round(dy / hoehe), nach = von + schritt;
@@ -1100,12 +1132,15 @@
           li.style.transform = `translateY(${(ev.clientY - y0 - versatz * hoehe) / sc}px)`;
         }
       };
-      const up = () => {
-        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
-        if (von !== anfang) aktionFuer(i, { typ: 'route', skipper: i, von_zeile: anfang, nach_zeile: von });
+      // Loslassen schickt die neue Reihenfolge; Abbruch (iOS übernimmt die Geste) stellt die Liste zurück
+      const up = ev => {
+        if (ev.pointerId !== id) return;
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        li.classList.remove('zieht'); li.style.transform = '';
+        if (ev.type === 'pointerup' && von !== anfang && li.isConnected) aktionFuer(i, { typ: 'route', skipper: i, von_zeile: anfang, nach_zeile: von });
         else zeichneAlles();
       };
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     }));
   }
 
@@ -1118,12 +1153,13 @@
       let bewegt = false; b.classList.add('zieht');
       const move = ev => { const dx = ev.clientX - x0, dy = ev.clientY - y0; if (Math.hypot(dx, dy) > 6) bewegt = true; b.style.transform = `translate(${dx / sc}px, ${dy / sc}px)`; };
       const up = ev => {
-        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        if (ev.type === 'pointercancel') { b.classList.remove('zieht'); b.style.transform = ''; return; }
         const ring = $('#ring-' + i, el).getBoundingClientRect();
         const treffer = ev.clientX > ring.left - 20 && ev.clientX < ring.right + 20 && ev.clientY > ring.top - 20 && ev.clientY < ring.bottom + 20;
         if (!bewegt || treffer) aktionFuer(i, { typ: 'spi_setzen', skipper: i }); else { b.classList.remove('zieht'); b.style.transform = ''; }
       };
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     }));
   }
 
