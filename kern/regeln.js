@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219223834';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219224737';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -368,7 +368,8 @@
       for (let h = 0; h < 8; h++) {
         if (hr < 8 && durchquertVerboten(r, c, hr, h)) continue;
         if (!schrittOffen(r, c, h)) continue;
-        const nr = r + DR[h], nc = c + DC[h], n = nr * C + nc, frei = gleicherHafen(r, c, nr, nc);
+        // Frage 23: Die ganze Durchfahrt samt ihrem Hafen zählt als 1 Feld (vom Wartefeld hinein kostet 1, darin 0)
+        const nr = r + DR[h], nc = c + DC[h], n = nr * C + nc, dIn = imDurchgang(r, c), frei = gleicherHafen(r, c, nr, nc) || (!!dIn && dIn === imDurchgang(nr, nc));
         const t = n * 9 + (frei ? hr : h), w = dz[s] + (frei ? 0 : 1);
         if (w >= dz[t]) continue;
         dz[t] = w;

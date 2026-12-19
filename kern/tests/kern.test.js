@@ -545,6 +545,17 @@ function spieleBisSieg(seed) {
   G.HAFEN.forEach(h => { if (G.hafenDistanz(d, h.n) < 0) unerreichbar++; });
   ok(unerreichbar === 0, `BUG-04: ab Kiel ist jeder Hafen über erlaubte Schritte erreichbar (${unerreichbar} nicht)`);
 }
+// BUG-04, Dans Fall Sturm Belte: Nicole auf dem Wartefeld h7 v13 (r28 c9) läuft Flensburg an (Durchfahrt samt Hafen = 1 Feld)
+{
+  const n = G.naechsteHaefen({ r: 28, c: 9 }, true);
+  ok(n && n.v === 1 && n.haefen.length === 1 && n.haefen[0] === 'Flensburg', 'BUG-04: ab r28 c9 nächster Hafen Flensburg (1) ' + JSON.stringify(n));
+  let V = P.neuePartie({ seed: 4, streng: true });
+  const id = P.WINDKARTEN.find(k => k.sturm === 'Belte').id;
+  V.windStapel = [id].concat(V.windStapel.filter(x => x !== id));
+  V.skipper[1].pos = { r: 28, c: 9 }; V.wind = 6;
+  V = P.anwenden(V, { typ: 'wuerfeln', von: 'plan', vorgabe: 5 }); V = P.anwenden(V, { typ: 'fertig', von: 'plan' });
+  ok(V.skipper[1].pos.r === G.hafenNach('Flensburg').r && V.skipper[1].pos.c === G.hafenNach('Flensburg').c, 'BUG-04: Sturm Belte holt Nicole vom Wartefeld nach Flensburg');
+}
 // BUG-02: quer ins VTG → kein Zugende; längs → erlaubt
 {
   const sf = G.SF(), V = P.neuePartie({ seed: 3, streng: true });
