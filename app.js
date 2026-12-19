@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219181458';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219181545';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -780,6 +780,110 @@
       else { becherSetzen('zukurz'); clearTimeout(zukurzUhr); zukurzUhr = setTimeout(() => { if (becher.zustand === 'zukurz') becherSetzen('bereit'); }, 1500); }
     }
   }
+  /* ---------- FR-02: iPhone quer (Optik IMPECCABLE, styles.css „FR-02 · iPHONE QUER“) ----------
+     Links der Spielplan (ein Finger verschiebt, zwei zoomen), beide Yachten live, nur die eigenen Häfen mit
+     Logbuch-Nummer; rechts die Logbuch-Stationen (Tipp: Plan fährt hin, Griff: Reihenfolge). Spi, Karten
+     und Zug bestätigen gibt es nur hochkant. */
+  const QUER = MODUS === 'hand' && window.matchMedia ? matchMedia('(orientation: landscape) and (max-height: 520px)') : null;
+  if (QUER) QUER.addEventListener('change', () => zeichneHand(handNr));
+  let querKam = null;   // { s, tx, ty } in Pixeln der .quer-plan-Fläche
+  const QUER_MAX = 8;
+  function querMasse(el) {
+    const plan = el.querySelector('.quer-plan'), W = plan.clientWidth || 1, H = plan.clientHeight || 1, a = B.bild.w / B.bild.h;
+    const PH = H, PW = H * a;   // Welt: der Plan in voller Höhe der Fläche (Grundmassstab 1)
+    return { plan, W, H, PW, PH };
+  }
+  const querMitte = (m, r, c) => ({ x: (B.cell.x0 + (c + 0.5) * B.cell.w) * m.PW, y: (B.cell.y0 + (r + 0.5) * B.cell.h) * m.PH });
+  function querKamera(el, k, gleiten) {
+    const m = querMasse(el), welt = el.querySelector('.quer-welt');
+    k.s = Math.max(Math.min(1, m.W / m.PW), Math.min(QUER_MAX, k.s));
+    k.tx = m.PW * k.s <= m.W ? (m.W - m.PW * k.s) / 2 : Math.min(0, Math.max(m.W - m.PW * k.s, k.tx));
+    k.ty = m.PH * k.s <= m.H ? (m.H - m.PH * k.s) / 2 : Math.min(0, Math.max(m.H - m.PH * k.s, k.ty));
+    querKam = k;
+    welt.classList.toggle('zieht', !gleiten);
+    welt.style.transform = `translate(${k.tx}px, ${k.ty}px) scale(${k.s})`;
+    welt.style.setProperty('--s', k.s.toFixed(3));
+  }
+  function querZeige(el, r, c, s) {
+    const m = querMasse(el), p = querMitte(m, r, c), z = Math.max(s || 0, querKam ? querKam.s : 2.5);
+    querKamera(el, { s: z, tx: m.W / 2 - p.x * z, ty: m.H / 2 - p.y * z }, true);
+  }
+  function renderQuer(i, el) {
+    const sk = S.skipper[i], d = G.distanzen(sk.pos);
+    if (!el.querySelector('.quer')) {
+      el.innerHTML = `<div class="quer">
+        <div class="quer-plan">
+          <div class="quer-welt"><img class="quer-karte" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt=""><div class="quer-marken" style="display:contents"></div></div>
+          <div class="quer-hinweis"></div>
+          <div class="quer-knoepfe">
+            <button type="button" class="rundknopf" data-aktion="quer-plus" aria-label="Vergrössern">+</button>
+            <button type="button" class="rundknopf" data-aktion="quer-minus" aria-label="Verkleinern">−</button>
+            <button type="button" class="rundknopf" data-aktion="quer-ich" aria-label="Zu meiner Yacht"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></button>
+          </div>
+        </div>
+        <aside class="quer-logbuch"></aside>
+      </div>`;
+      bindeQuer(i, el);
+      querKam = null;
+    }
+    const m = querMasse(el), welt = el.querySelector('.quer-welt');
+    welt.style.width = m.PW + 'px'; welt.style.height = m.PH + 'px';
+    const naechstes = naechstesZiel(sk);
+    const haefen = sk.route.map((x, j) => {
+      const h = G.hafenNach(x.n); if (!h || x.gestrichen) return '';
+      const p = querMitte(m, h.r, h.c), cls = x.erreicht ? ' erreicht' : naechstes === x ? ' naechstes' : '';
+      return `<span class="quer-hafen${cls}" style="left:${p.x}px;top:${p.y}px">${ROEM[j]}</span>`;
+    }).join('');
+    const yachten = S.skipper.map((o, j) => { const p = querMitte(m, o.pos.r, o.pos.c); return `<span class="quer-yacht${j === i ? ' eigen' : ''}" style="left:${p.x}px;top:${p.y}px;--farbe:${o.farbe}" title="${esc(o.name)}"></span>`; }).join('');
+    el.querySelector('.quer-marken').innerHTML = haefen + yachten;
+    el.querySelector('.quer-hinweis').innerHTML = `Runde ${S.runde} · Wind aus <b>${RICHTUNG[S.wind]}</b>`;
+    const erreicht = s => s.route.filter(x => x.erreicht).length;
+    const andere = S.skipper.filter((_, j) => j !== i).map(o => `${esc(o.name)} ${erreicht(o)} von ${o.route.length}`).join(' · ');
+    const aside = el.querySelector('.quer-logbuch');
+    aside.innerHTML = `<div class="quer-kopf"><span class="quer-wort">Logbuch</span><span><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)}</span></div>
+      ${routeHtml(i, d)}
+      <div class="quer-fuss"><b>${erreicht(sk)} von ${sk.route.length}</b><span>Häfen erreicht${andere ? ' · ' + andere : ''}</span></div>`;
+    bindeRoute(i, aside);
+    if (!querKam) querZeige(el, sk.pos.r, sk.pos.c, 2.5); else querKamera(el, querKam, false);
+  }
+  function bindeQuer(i, el) {
+    const plan = el.querySelector('.quer-plan'), zeiger = new Map();
+    let geste = null;
+    const lage = () => { const r = plan.getBoundingClientRect(), p = [...zeiger.values()];
+      const x = p.reduce((a, q) => a + q.x, 0) / p.length - r.left, y = p.reduce((a, q) => a + q.y, 0) / p.length - r.top;
+      const abst = p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; return { x, y, abst }; };
+    const neu = () => { geste = zeiger.size ? { start: lage(), k: { ...querKam } } : null; };
+    plan.addEventListener('pointerdown', e => {
+      if (e.target.closest('.quer-knoepfe')) return;
+      zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { plan.setPointerCapture(e.pointerId); } catch (_) { /* */ }
+      plan.classList.add('zieht'); neu();
+    });
+    plan.addEventListener('pointermove', e => {
+      if (!zeiger.has(e.pointerId) || !geste) return;
+      zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const jetzt = lage(), k0 = geste.k;
+      const s = geste.start.abst && jetzt.abst ? k0.s * jetzt.abst / geste.start.abst : k0.s;
+      // Punkt unter dem Schwerpunkt bleibt unter den Fingern
+      const wx = (geste.start.x - k0.tx) / k0.s, wy = (geste.start.y - k0.ty) / k0.s;
+      querKamera(el, { s, tx: jetzt.x - wx * s, ty: jetzt.y - wy * s }, false);
+    });
+    const los = e => { if (!zeiger.delete(e.pointerId)) return; if (!zeiger.size) plan.classList.remove('zieht'); neu(); };
+    plan.addEventListener('pointerup', los); plan.addEventListener('pointercancel', los);
+    // Tipp auf eine Station (nicht auf den Griff): Plan fährt zum Hafen
+    el.querySelector('.quer-logbuch').addEventListener('click', e => {
+      if (e.target.closest('[data-griff]')) return;
+      const li = e.target.closest('li[data-zeile]'); if (!li) return;
+      const x = S.skipper[i].route[+li.dataset.zeile], h = x && G.hafenNach(x.n);
+      if (h) querZeige(el, h.r, h.c, 3);
+    });
+    el.querySelector('.quer-knoepfe').addEventListener('click', e => {
+      const b = e.target.closest('[data-aktion]'); if (!b || !querKam) return;
+      const m = querMasse(el), f = b.dataset.aktion === 'quer-plus' ? 1.6 : b.dataset.aktion === 'quer-minus' ? 1 / 1.6 : 0;
+      if (f) { const s = querKam.s * f; querKamera(el, { s, tx: m.W / 2 - (m.W / 2 - querKam.tx) * s / querKam.s, ty: m.H / 2 - (m.H / 2 - querKam.ty) * s / querKam.s }, true); }
+      else { const sk = S.skipper[i]; querZeige(el, sk.pos.r, sk.pos.c, 3); }
+    });
+  }
+
   const letzterWurf = {};
   function rolltJetzt(i) {
     const z = S.zug, dran = i === S.aktiv;
@@ -792,6 +896,8 @@
     if (!neu) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Warte auf den Spielplan …</span></div>'; return; }
     S = neu;
     if (!S.skipper[i]) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Dieser Skipper spielt in der Partie nicht mit.</span></div>'; return; }
+    if (QUER && QUER.matches) return renderQuer(i, el);
+    if (el.querySelector('.quer')) el.innerHTML = '';
     const sk = S.skipper[i];
     const d = G.distanzen(sk.pos);
     const alleDa = sk.route.every(x => x.erreicht);
@@ -961,8 +1067,8 @@
       e.preventDefault();
       const route = S.skipper[i].route.slice(), anfang = +g.dataset.griff; let von = anfang;
       const li = g.closest('li'); li.classList.add('zieht'); const y0 = e.clientY;
-      const sc = istHand ? ipad.getBoundingClientRect().height / (ipad.clientHeight || 820) : el.getBoundingClientRect().height / 844;
-      const hoehe = 44 * sc;
+      // Zeilenhöhe auf dem Bildschirm und Massstab der Darstellung direkt messen (Hochkant, quer, Handkante, skaliert)
+      const hoehe = li.getBoundingClientRect().height || 44, sc = hoehe / (li.offsetHeight || hoehe);
       let versatz = 0;
       const move = ev => {
         const dy = ev.clientY - y0 - versatz * hoehe;
