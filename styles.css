@@ -961,7 +961,7 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
 .windrose-scheibe{background:var(--marine) url(assets/windrose-kompass.svg) center/72% no-repeat}
 .windrose-scheibe::before{display:none}
 .windrose-scheibe span{font:700 14px/1 var(--zahl);color:#fff;letter-spacing:0}
-.windrose-scheibe .wr-n{top:3px}
+.windrose-scheibe .wr-n{top:3px;color:#fff}
 .windrose-scheibe .wr-s{bottom:3px}
 .windrose-scheibe .wr-w{left:5px}
 .windrose-scheibe .wr-o{right:5px}

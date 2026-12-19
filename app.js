@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219210224';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219210440';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -680,9 +680,10 @@
       '--rx': rx + 'deg', '--ry': ry + 'deg', '--rz': zuf(-20, 20) + 'deg' }).forEach(([k, v]) => zone.style.setProperty(k, v));
     void zone.offsetWidth;
     zone.classList.add('wirft');
-    if (klackAn) { wurfUhren.push(setTimeout(() => ton.klack(1), 680), setTimeout(() => ton.klack(0.5), 1170)); }
-    wurfUhren.push(setTimeout(() => { zone.classList.remove('wirft'); zone.classList.add('liegt'); }, 1500));
-    wurfUhren.push(setTimeout(() => { zone.classList.remove('liegt'); zone.classList.add('weg'); }, 4500));
+    // Wurf 1,15 s mit drei leiser werdenden Aufschlägen (wuerfel.css: 40 %, 68 %, 82 %), dann 3 s liegen (IMPECCABLE)
+    if (klackAn) [[460, 1], [780, 0.55], [940, 0.28]].forEach(([ms, st]) => wurfUhren.push(setTimeout(() => ton.aufschlag(st), ms + (Math.random() * 16 - 8))));
+    wurfUhren.push(setTimeout(() => { zone.classList.remove('wirft'); zone.classList.add('liegt'); }, 1150));
+    wurfUhren.push(setTimeout(() => { zone.classList.remove('liegt'); zone.classList.add('weg'); }, 4150));
   }
 
   /* Geräusche ohne Dateien (WebAudio): „Klack“ am iPad, Klappern im Becher am iPhone.
@@ -698,9 +699,26 @@
       q.buffer = puffer; f.type = 'bandpass'; f.frequency.value = frequenz; f.Q.value = 1.2; g.gain.value = staerke;
       q.connect(f); f.connect(g); g.connect(c.destination); q.start();
     };
+    // Holzwürfel auf dem Tisch (Klang IMPECCABLE): heller Anschlag (Rauschen um 2,4 kHz) und hohler Körper
+    // (zwei kurze, leicht fallende Sinustöne). Tonhöhe je Aufschlag ±7 %.
+    const aufschlag = (staerke) => {
+      const c = holen(); if (!c || c.state !== 'running') return;
+      const t = c.currentTime, f = 1 + (Math.random() - 0.5) * 0.14;
+      const n = Math.floor(c.sampleRate * 0.018), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+      for (let k = 0; k < n; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / n, 3);
+      const q = c.createBufferSource(), bp = c.createBiquadFilter(), g1 = c.createGain();
+      q.buffer = b; bp.type = 'bandpass'; bp.frequency.value = 2400 * f; bp.Q.value = 2.5; g1.gain.value = 0.55 * staerke;
+      q.connect(bp); bp.connect(g1); g1.connect(c.destination); q.start(t);
+      [[520, 0.5, 0.07], [1270, 0.25, 0.04]].forEach(([hz, v, dauer]) => {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(hz * f, t); o.frequency.exponentialRampToValueAtTime(hz * f * 0.92, t + dauer);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * staerke, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + dauer);
+        o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dauer + 0.02);
+      });
+    };
     addEventListener('pointerdown', holen, { once: true, capture: true });
     return {
-      frei: holen,
+      frei: holen, aufschlag,
       klack: (s) => knall(0.9 * s, 0.06, 1800),
       klapper: () => { knall(0.5, 0.03, 3200); setTimeout(() => knall(0.35, 0.025, 2600), 45 + Math.random() * 40); }
     };
@@ -1586,7 +1604,7 @@
       handManuell = { k, z: jetzt === 'offen' ? 'zu' : 'offen' }; zeichneAlles();
     }
     else if (a === 'los') planAktion({ typ: 'los' });
-    else if (a === 'klack') { klackAn = !klackAn; localStorage.setItem('ostsee-klack', klackAn ? 'an' : 'aus'); if (klackAn) ton.klack(1); zeichneAlles(); }
+    else if (a === 'klack') { klackAn = !klackAn; localStorage.setItem('ostsee-klack', klackAn ? 'an' : 'aus'); if (klackAn) ton.aufschlag(1); zeichneAlles(); }
     else if (a === 'plan-ansehen') { siegVersteckt = true; zeichneAlles(); }
     else if (a === 'sieg-zeigen') { siegVersteckt = false; zeichneAlles(); }
     else if (a === 'neues-spiel') { startOffen = true; startWahl = null; zeichneAlles(); }

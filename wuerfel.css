@@ -11,7 +11,7 @@
        --zx --zy   Landepunkt in freiem Wasser
        --rx --ry   Endwinkel: Grundwinkel der Augenzahl + volle Umdrehungen (siehe ZIEL im Mock-up)
        --rz        leichte Schräglage in der Ebene, -20…20deg
-     Klassen auf .wurfzone:  .wirft  (1,5 s Fallen und Ausrollen)
+     Klassen auf .wurfzone:  .wirft  (1,15 s Fallen und drei Aufschläge; Aufschläge bei 0,46 / 0,78 / 0,94 s)
                              .liegt  (nach dem Wurf, liegt still)
                              .weg    (nach 3 s: schrumpft und verschwindet über visibility)
      Nie opacity am .wuerfel3d animieren: sonst zeichnen Safari und Chrome den Würfel flach.
@@ -49,23 +49,32 @@
   visibility:hidden;
 }
 .wurfzone.wirft .wuerfel3d,.wurfzone.liegt .wuerfel3d{visibility:visible}
-.wurfzone.wirft .wuerfel3d{animation:wuerfel-fall 1.5s linear both}
+.wurfzone.wirft .wuerfel3d{animation:wuerfel-fall 1.15s linear both}
 .wurfzone.weg .wuerfel3d{visibility:hidden;transform:rotateZ(var(--rz)) translateZ(0) rotateX(var(--rx)) rotateY(var(--ry)) scale(.2);
   transition:transform .22s cubic-bezier(.5,0,.9,.4), visibility 0s .22s}
 
-/* Bahn: fällt aus der Höhe von der Tischkante, schlägt auf, springt kurz, rollt aus */
+/* Bahn (1,15 s): fällt von der Tischkante, drei leiser werdende Aufschläge wie ein Würfel auf Holz.
+   Aufschläge bei 40 % / 68 % / 82 % = 0,46 s / 0,78 s / 0,94 s; Ruhe bei 1,15 s.
+   Die Zeiten für Ton und Klassen in app.js müssen dazu passen (siehe Kopfkommentar). */
 @keyframes wuerfel-fall{
   0%  {left:var(--sx); top:var(--sy);
-       transform:rotateZ(var(--rz)) translateZ(280px) rotateX(0deg) rotateY(0deg)}
-  45% {left:calc((var(--sx) + var(--zx)) / 2); top:calc(var(--zy) + 44px);
-       transform:rotateZ(var(--rz)) translateZ(0px) rotateX(calc(var(--rx) * .6)) rotateY(calc(var(--ry) * .6));
-       animation-timing-function:cubic-bezier(.3,0,.6,1)}
-  62% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .18); top:calc(var(--zy) + 14px);
-       transform:rotateZ(var(--rz)) translateZ(70px) rotateX(calc(var(--rx) * .85)) rotateY(calc(var(--ry) * .85))}
-  78% {left:var(--zx); top:var(--zy);
-       transform:rotateZ(var(--rz)) translateZ(0px) rotateX(calc(var(--rx) * .97)) rotateY(calc(var(--ry) * .97))}
-  88% {left:var(--zx); top:var(--zy);
-       transform:rotateZ(var(--rz)) translateZ(12px) rotateX(var(--rx)) rotateY(var(--ry))}
+       transform:rotateZ(var(--rz)) translateZ(280px) rotateX(0deg) rotateY(0deg);
+       animation-timing-function:cubic-bezier(.42,0,.9,.55)}
+  40% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .35); top:calc(var(--zy) + 30px);
+       transform:rotateZ(var(--rz)) translateZ(0px) rotateX(calc(var(--rx) * .62)) rotateY(calc(var(--ry) * .62));
+       animation-timing-function:cubic-bezier(.2,.6,.45,1)}
+  56% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .12); top:calc(var(--zy) + 10px);
+       transform:rotateZ(var(--rz)) translateZ(44px) rotateX(calc(var(--rx) * .85)) rotateY(calc(var(--ry) * .85));
+       animation-timing-function:cubic-bezier(.55,0,.85,.5)}
+  68% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .03); top:calc(var(--zy) + 3px);
+       transform:rotateZ(var(--rz)) translateZ(0px) rotateX(calc(var(--rx) * .96)) rotateY(calc(var(--ry) * .96));
+       animation-timing-function:cubic-bezier(.2,.6,.45,1)}
+  76% {left:var(--zx); top:var(--zy);
+       transform:rotateZ(var(--rz)) translateZ(9px) rotateX(calc(var(--rx) * .99)) rotateY(calc(var(--ry) * .99));
+       animation-timing-function:cubic-bezier(.55,0,.85,.5)}
+  82% {left:var(--zx); top:var(--zy);
+       transform:rotateZ(var(--rz)) translateZ(0px) rotateX(var(--rx)) rotateY(var(--ry));
+       animation-timing-function:cubic-bezier(.2,.7,.3,1)}
   100%{left:var(--zx); top:var(--zy);
        transform:rotateZ(var(--rz)) translateZ(0px) rotateX(var(--rx)) rotateY(var(--ry))}
 }
@@ -93,13 +102,16 @@
   visibility:hidden; transform:translate(6px, 10px);
 }
 .wurfzone.wirft .wurf-schatten,.wurfzone.liegt .wurf-schatten{visibility:visible}
-.wurfzone.wirft .wurf-schatten{animation:schatten-fall 1.5s linear both}
+.wurfzone.wirft .wurf-schatten{animation:schatten-fall 1.15s linear both}
 .wurfzone.weg .wurf-schatten{visibility:hidden; transition:visibility 0s .22s}
 @keyframes schatten-fall{
   0%  {left:var(--sx); top:var(--sy); opacity:0; transform:translate(40px, 60px) scale(1.9)}
-  45% {left:calc((var(--sx) + var(--zx)) / 2); top:calc(var(--zy) + 44px); opacity:1; transform:translate(6px, 10px) scale(1)}
-  62% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .18); top:calc(var(--zy) + 14px); opacity:.55; transform:translate(16px, 24px) scale(1.3)}
-  78%,100% {left:var(--zx); top:var(--zy); opacity:1; transform:translate(6px, 10px) scale(1)}
+  40% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .35); top:calc(var(--zy) + 30px); opacity:1; transform:translate(6px, 10px) scale(1)}
+  56% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .12); top:calc(var(--zy) + 10px); opacity:.6; transform:translate(14px, 22px) scale(1.25)}
+  68% {left:calc(var(--zx) + (var(--sx) - var(--zx)) * .03); top:calc(var(--zy) + 3px); opacity:1; transform:translate(6px, 10px) scale(1)}
+  76% {left:var(--zx); top:var(--zy); opacity:.85; transform:translate(8px, 12px) scale(1.06)}
+  82%,100% {left:var(--zx); top:var(--zy); opacity:1; transform:translate(6px, 10px) scale(1)}
+}
 }
 
 /* =========================================================
