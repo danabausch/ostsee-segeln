@@ -52,15 +52,15 @@ Der Spielstand wird bei jedem Schritt im Browser gespeichert. Neu laden oder Saf
 - Sonderfelder: rote Wartefelder, Brücken und Fähren (ungerade Zahl), gelbe Sperrzonen mit Pfeil, Verkehrstrennungsgebiete (+2 längs, quer nur rechtwinklig). Die gelben Punkte ignorieren sie. Bitte nach den Regeln selbst ziehen.
 - Ob der Spi zum gewählten Kurs passt. Zu Beginn des eigenen Zuges birgt die App den Spi nur, wenn gar kein Kurs mit Wind von hinten mehr geht. Sonst gibt es „Spi bergen“ im Steuerstand.
 
-## Strenge Regeln (Stufe B, nur mit `?streng`)
+## Strenge Regeln (Stufe B, Standard)
 
-Mit `index.html?streng` prüft eine **neue** Partie auch die Sonderfelder. Grundlage sind die Daten in `sonderfelder.js` (Vorschlag USER-INTERACTION, Fragen 17–24 an Dan):
+Jede **neue** Partie prüft auch die Sonderfelder (seit 2026-12-19 Standard; mit `index.html?locker` ohne diese Prüfung). Grundlage sind die Daten in `sonderfelder.js` und die Zugrichtungen in `richtungen.js`, nach Dans Entscheiden zu den Fragen 17–26:
 - **Rotes Wartefeld:** Wer es erreicht, hält dort. Für die Durchfahrt dahinter braucht es eine 1. Bis zu 3 Würfe pro Zug („Nochmal würfeln“), diese lösen keine Karten aus. Mit der 1 geht es in die Durchfahrt (sie zählt als 1 Feld), dann endet der Zug. Danach startet die Yacht auf einem roten Feld derselben Durchfahrt und zieht normal weiter.
 - **Brücken und Fähren:** nur mit ungeradem Wurf. Rødby, Fåborg und Helsingborg als Etappenziel auch mit gerader Zahl.
-- **Sperrzonen:** nur in Pfeilrichtung, das Feld mit dem X ist gesperrt, kein Zugende darin.
-- **Verkehrstrennung:** nur längs (Nordost/Südwest) oder rechtwinklig quer, längs einmal +2 (unter Spi +4), kein Zugende darin.
+- **Sperrzonen:** nur in der Pfeilachse, das Feld mit dem X ist gesperrt, kein Zugende darin.
+- **Verkehrstrennung:** im Gebiet nur diagonal, +2 (unter Spi +4) nur für Schritte längs im Gebiet (mindestens 2), kein Zugende darin.
 
-Die normale Partie ohne `?streng` bleibt unverändert.
+Eine laufende Partie behält ihre Einstellung. Die Zugrichtungen (weisse Linien) gelten in beiden Fällen.
 
 ## Entscheide für diese Version (noch von Dan zu bestätigen)
 

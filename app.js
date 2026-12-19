@@ -616,7 +616,8 @@
         <div class="startwurf"><button type="button" class="knopf knopf-weiss" data-aktion="startwurf" data-wer="${i}" ${gewuerfelt ? 'disabled' : ''}>${gewuerfelt ? 'Gewürfelt' : 'Würfeln'}</button>${ergebnis}</div></div>`;
     };
     const hinweis = beide ? `<b>${esc(w.namen[beginnt] || 'Skipper ' + (beginnt + 1))} beginnt.</b> Jeder zieht ${n} Hafenkarten, Start in Kiel, Wind aus West.` : 'Beide würfeln. Der höhere Wurf beginnt.';
-    const streng = q.has('streng') ? ' Strenge Regeln: Wartefelder, Durchfahrten, Brücken und Fähren, Sperrzonen und Verkehrstrennung werden geprüft.' : '';
+    // Strenge Regeln (Stufe B) sind Standard (Entscheid COORDINATOR 2026-12-19); ?locker spielt ohne Sonderfelder-Prüfung
+    const streng = q.has('locker') ? ' Ohne Prüfung der Sonderfelder (?locker).' : ' Mit Sonderfeldern: Wartefelder, Durchfahrten, Brücken und Fähren, Sperrzonen und Verkehrstrennung werden geprüft.';
     return `<section class="start" data-sitz="${w.sitz}" aria-label="Neues Spiel">
       <div class="start-kopf"><h1>Neues Spiel<span>Ostsee-Segeln · ab Kiel, alle Etappen, zurück nach Kiel</span></h1>
         <div class="wahl"><span>Variante</span><div class="segment">${seg('variante', 'normal', 'Normal<small>10 Häfen · 2 Spi</small>')}${seg('variante', 'schnell', 'Schnell<small>8 Häfen · 3 Spi</small>')}</div></div>
@@ -639,7 +640,7 @@
       return { name: (w.namen[i] || '').trim() || `Skipper ${i + 1}`, farbe: f.farbe, farbname: f.farbname };
     });
     startOffen = false; startWahl = null; siegVersteckt = false; wechsel = null; handManuell = null; fachKarte = null;
-    planAktion({ typ: 'neu', optionen: { skipper, variante: w.variante, sitz: w.sitz, beginnt, streng: q.has('streng') } });
+    planAktion({ typ: 'neu', optionen: { skipper, variante: w.variante, sitz: w.sitz, beginnt, streng: !q.has('locker') } });
   }
 
   /* =========================================================
