@@ -163,7 +163,7 @@
     // Regelklärung 10: Zu Beginn des eigenen Zuges prüfen, ob noch ein Kurs unter Spi geht
     // (Wind genau oder 45° von hinten, erstes Feld befahrbar). Sonst bergen, das Plättchen verfällt.
     if (sk.spiMast && S.wind != null) {
-      const geht = [4, 3, 5].some(o => { const h = (S.wind + o) % 8; return G.befahrbar(sk.pos.r + DR[h], sk.pos.c + DC[h]); });
+      const geht = [4, 3, 5].some(o => { const h = (S.wind + o) % 8; return G.schrittOffen(sk.pos.r, sk.pos.c, h); });
       if (!geht) { spiVerbrauchen(sk); log(S, `${esc(sk.name)}: Kein Kurs unter Spi mehr möglich. Der Spi wird geborgen, das Plättchen verfällt.`); melde(S, `${sk.name}: Spi geborgen, kein Kurs mit Wind von hinten.`); }
     }
     S.zugNr = (S.zugNr || 0) + 1;

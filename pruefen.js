@@ -39,37 +39,8 @@
   }
   // Zugrichtungen: Grundregel „weisse Linie zwischen zwei Feldern = darf gezogen werden“, auch über Ecken.
   // Standard: beide Felder befahrbar. Dan kann pro Feld einzelne Richtungen aus- oder einschalten.
-  // Darf man das Feld in Richtung h verlassen? Weisse Linien, Sperrzone (X zu, sonst nur Pfeilachse),
-  // Verkehrstrennung (nur längs NO/SW oder quer NW/SO), Dans Spezialfelder.
-  // Feld im Verkehrstrennungsgebiet oder direkt daneben (8 Nachbarn)
-  const nahVtg = (r, c) => { const sf = G.SF && G.SF(); if (!sf) return false;
-    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (sf.vtg(r + dr, c + dc)) return true; return false; };
-  function ausfahrt(r, c, h) {
-    // Weisse Linien: im Verkehrstrennungsgebiet und daneben übermalt das Band die Linien → dort nicht anwenden
-    if (!nahVtg(r, c) && !nahVtg(r + G.DR[h], c + G.DC[h]) && ((window.RICHTUNGEN_GESPERRT || {})[r + ',' + c] || []).includes(h)) return false;
-    const sp = (window.RICHTUNGEN_SPEZIAL || {})[r + ',' + c]; if (sp && !sp.includes(h)) return false;
-    const sf = G.SF && G.SF();
-    if (sf) {
-      const z = sf.zone(r, c); if (z && (z.gesperrt || !z.richtungen.includes(h))) return false;
-      // Verkehrstrennung (Dans Logik aus der Kadetrinne, 2026-12-19): innerhalb des Gebiets nur diagonal
-      // (längs NO/SW, quer NW/SO); senkrecht/waagrecht nur über den Rand hinaus (ein- und ausfahren).
-      // Die angrenzenden Felder sind nach allen Seiten offen. Dazu gelten die Regeln der Anleitung.
-      const v = sf.vtg(r, c); if (v && h % 2 === 0 && sf.vtg(r + G.DR[h], c + G.DC[h])) return false;
-    }
-    return true;
-  }
-  // Offen, wenn beide Felder befahrbar sind und die Regeln beider Felder den Schritt erlauben (Ein- und Ausfahrt)
-  // Anleitung: In eine schwierige Durchfahrt (dunkelblau) läuft man nur über die roten Wartefelder ein;
-  // ausgelaufen wird, indem man die Yacht auf ein rotes Feld setzt. Dunkelblau grenzt also nur an
-  // Dunkelblau, Rot und Gelb (Hafen in der Durchfahrt), nie direkt an offenes Wasser.
-  const durchfahrtOk = (a, b) => (a === 'F') === (b === 'F') || ['F', 'R', 'H'].includes(a === 'F' ? b : a);
-  const offenStandard = (r, c, h) => {
-    const nr = r + G.DR[h], nc = c + G.DC[h], D = window.RICHTUNGEN_DAN || {};
-    if (!G.befahrbar(r, c) || !G.befahrbar(nr, nc)) return false;
-    const da = D[r + ',' + c], db = D[nr + ',' + nc];
-    if (da || db) return (!da || da.includes(h)) && (!db || db.includes((h + 4) % 8));   // Dans Angabe geht vor
-    return durchfahrtOk(G.feld(r, c), G.feld(nr, nc)) && ausfahrt(r, c, h) && ausfahrt(nr, nc, (h + 4) % 8);
-  };
+  // Die Regeln selbst stehen im Kern (G.schrittOffen), dieselben wie in der Zugberechnung.
+  const offenStandard = (r, c, h) => G.schrittOffen(r, c, h);
   const offen = (r, c, h) => { const a = angaben[r + ',' + c]; return a && a.richtungen ? !!a.richtungen[h] : offenStandard(r, c, h); };
   function schalteRichtung(r, c, h) {
     const k = r + ',' + c, alt = angaben[k] || {}, neu = [0, 1, 2, 3, 4, 5, 6, 7].map(i => offen(r, c, i));
@@ -120,7 +91,8 @@
     planEl.parentElement.appendChild(leiste);
     leiste.addEventListener('click', klick);
     if (localStorage.getItem('ostsee-pruefen-unten') === '1') document.body.classList.add('pruef-unten');
-    if (localStorage.getItem('ostsee-pruefen-plan') === 'neu') { const img = planEl.querySelector('.plan-bild') || document.querySelector('.plan-bild'); if (img) img.src = 'assets/spielplan.svg?v=' + Date.now(); }
+    { const wahl = localStorage.getItem('ostsee-pruefen-plan'), img = planEl.querySelector('.plan-bild') || document.querySelector('.plan-bild');   // zuletzt in der Prüfansicht gewähltes Planbild
+      if (img && wahl) img.src = 'assets/' + (wahl === 'neu' ? 'spielplan.svg' : 'spielplan.jpg') + '?v=' + Date.now(); }
     // Ein Knopf blendet die ganze Leiste aus und ein, damit die Karte frei liegt
     const schalter = document.createElement('button');
     schalter.type = 'button'; schalter.className = 'pruef-schalter';

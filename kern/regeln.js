@@ -148,6 +148,55 @@
     return SFI;
   }
   function imDurchgang(r, c) { const sf = SF(); return sf ? sf.durch(r, c) : null; }
+
+  /* ---------- Zugrichtungen (Daten: richtungen.js, abgenommen von Dan 2026-12-19) ----------
+     Die einzige Quelle für „Darf man von (r,c) in Richtung h ziehen?“: die Zugberechnung (Stufe A und
+     ?streng) und die Pfeile der Prüfansicht verwenden beide schrittOffen().
+     1. Offen zwischen zwei befahrbaren Feldern, ausser RICHTUNGEN_GESPERRT sperrt (keine weisse Linie,
+        auch über Ecken); im Verkehrstrennungsgebiet und direkt daneben gilt die Linienregel nicht.
+     2. RICHTUNGEN_DAN geht vor: Angabe bei einem Feld entscheidet allein, bei beiden müssen beide erlauben.
+     3. Durchfahrt: F grenzt nur an F, R oder H (ins Dunkelblaue nur über Rot).
+     4. Sperrzone: X-Feld zu, sonst nur die Pfeilachse (ein- und ausfahren).
+     5. Verkehrstrennung: im Gebiet nur diagonal, gerade Schritte nur über den Rand hinaus.
+     6. RICHTUNGEN_SPEZIAL: erlaubte Richtungen der Spezialfelder bei Stralsund.
+     Wegabhängig (in der Suche): RICHTUNGEN_KEIN_DURCHQUEREN, siehe durchquertVerboten(). */
+  const nahVtg = (r, c) => { const sf = SF(); if (!sf) return false;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (sf.vtg(r + dr, c + dc)) return true; return false; };
+  // Darf man das Feld (r,c) in Richtung h verlassen?
+  function ausfahrt(r, c, h) {
+    if (!nahVtg(r, c) && !nahVtg(r + DR[h], c + DC[h]) && ((window.RICHTUNGEN_GESPERRT || {})[r + ',' + c] || []).includes(h)) return false;
+    const sp = (window.RICHTUNGEN_SPEZIAL || {})[r + ',' + c]; if (sp && !sp.includes(h)) return false;
+    const sf = SF();
+    if (sf) {
+      const z = sf.zone(r, c); if (z && (z.gesperrt || !z.richtungen.includes(h))) return false;
+      if (sf.vtg(r, c) && h % 2 === 0 && sf.vtg(r + DR[h], c + DC[h])) return false;
+    }
+    return true;
+  }
+  const durchfahrtOk = (a, b) => (a === 'F') === (b === 'F') || ['F', 'R', 'H'].includes(a === 'F' ? b : a);
+  // Tabelle aller offenen Schritte (Bit h pro Feld), einmal berechnet; neu, falls richtungen.js später geladen wird.
+  let OFFEN = null, OFFEN_QUELLE;
+  function schrittOffen(r, c, h) {
+    if (OFFEN_QUELLE !== window.RICHTUNGEN_GESPERRT || !OFFEN) {
+      OFFEN_QUELLE = window.RICHTUNGEN_GESPERRT; OFFEN = new Uint8Array(R * C);
+      for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { let m = 0; for (let k = 0; k < 8; k++) if (schrittOffenRoh(i, j, k)) m |= 1 << k; OFFEN[i * C + j] = m; }
+    }
+    if (r < 0 || r >= R || c < 0 || c >= C) return false;
+    return !!(OFFEN[r * C + c] & (1 << h));
+  }
+  function schrittOffenRoh(r, c, h) {
+    const nr = r + DR[h], nc = c + DC[h], D = window.RICHTUNGEN_DAN || {};
+    if (!befahrbar(r, c) || !befahrbar(nr, nc)) return false;
+    const da = D[r + ',' + c], db = D[nr + ',' + nc];
+    if (da || db) return (!da || da.includes(h)) && (!db || db.includes((h + 4) % 8));   // Dans Angabe geht vor
+    return durchfahrtOk(feld(r, c), feld(nr, nc)) && ausfahrt(r, c, h) && ausfahrt(nr, nc, (h + 4) % 8);
+  }
+  // Kam die Yacht mit Kurs hRein in (r,c), darf sie das Feld nicht mit demselben Kurs in einer gesperrten Achse verlassen.
+  function durchquertVerboten(r, c, hRein, hRaus) {
+    if (hRein !== hRaus || hRein == null) return false;
+    const ax = (window.RICHTUNGEN_KEIN_DURCHQUEREN || {})[r + ',' + c];
+    return !!ax && ax.some(a => a.includes(hRaus));
+  }
   function wartefeld(r, c) { const sf = SF(), x = sf && sf.rot(r, c); return x ? x.d : null; }
 
   function reichweite(S, i, punkte, spi, opt) {
@@ -189,45 +238,44 @@
     const bonus = streng ? (spi ? 4 : 2) : 0;
     const vtg = (r, c) => streng ? sf.vtg(r, c) : null;
     const zone = (r, c) => streng ? sf.zone(r, c) : null;
-    // Darf der Schritt von (r,c) in Richtung h nach (nr,nc) gemacht werden?
+    // Darf der Schritt von (r,c) in Richtung h nach (nr,nc) gemacht werden? Zugrichtungen (schrittOffen) in
+    // beiden Stufen; in ?streng dazu Durchfahrt nur mit einer 1 vom Wartefeld und Brücke/Fähre.
     function schritt(r, c, h, nr, nc) {
-      if (!befahrbar(nr, nc)) return false;
+      if (!schrittOffen(r, c, h)) return false;
       if (!streng) return true;
-      const zn = zone(nr, nc), za = zone(r, c);
-      if (zn && zn.gesperrt) return false;
-      for (const z of [za, zn]) if (z && !z.gesperrt && !z.richtungen.includes(h)) return false;   // nur in Pfeilrichtung
-      const v = vtg(nr, nc) || vtg(r, c);
-      if (v && !v.laengs.concat(v.quer).includes(h)) return false;   // längs oder rechtwinklig quer
       if (imDurchgang(nr, nc)) return false;                  // Durchfahrt nur mit einer 1 vom Wartefeld
       if (sf.kante(r, c, nr, nc) && !ungerade && !faehre(r, c) && !faehre(nr, nc)) return false;   // Brücke/Fähre
       return true;
     }
     const laengsIm = (r, c, h, nr, nc) => { if (!streng) return false; const v = vtg(nr, nc) && vtg(r, c); return !!v && v.laengs.includes(h); };
     const haelt = (r, c) => streng && !!wartefeld(r, c);
-    // Zustand: Feld, Kurs, Bonus schon genommen (b). Grenze: punkte (b=0) bzw. punkte + bonus (b=1).
-    const grenze = b => punkte + (b ? bonus : 0), maxP = punkte + bonus;
-    const N = R * C * 16, dist = new Int16Array(N).fill(32000), best = new Int16Array(R * C).fill(32000);
+    // Zustand: Feld, Kurs, L = Schritte längs im Verkehrstrennungsgebiet (bis bonus gezählt).
+    // Dans Entscheid 19: Die Zusatzpunkte (+2, unter Spi +4) zahlen nur Schritte längs im Gebiet,
+    // und wer sie nutzt, fährt dort mindestens 2 Felder längs. Grenze also punkte + extra(L).
+    const LN = bonus + 1, extra = L => (L >= 2 ? Math.min(bonus, L) : 0), maxP = punkte + bonus;
+    const N = R * C * 8 * LN, dist = new Int16Array(N).fill(32000), best = new Int16Array(R * C).fill(32000);
     const eimer = Array.from({ length: maxP + 4 }, () => []);
-    const idx = (r, c, h, b) => ((((r * C + c) << 3) | h) << 1) | b;
+    const idx = (r, c, h, L) => ((r * C + c) * 8 + h) * LN + L;
     for (const h of legal) {
       const r = start.r + DR[h], c = start.c + DC[h];
       if (!schritt(start.r, start.c, h, r, c)) continue;
-      const b = laengsIm(start.r, start.c, h, r, c) ? 1 : 0;
-      if (1 <= grenze(b)) { dist[idx(r, c, h, b)] = 1; eimer[1].push(idx(r, c, h, b)); }
+      const L = laengsIm(start.r, start.c, h, r, c) ? Math.min(bonus, 1) : 0;
+      if (1 <= maxP) { dist[idx(r, c, h, L)] = 1; eimer[1].push(idx(r, c, h, L)); }
     }
     const wechsel = spi ? 2 : 1;
     for (let d = 1; d <= maxP; d++) {
       for (const s of eimer[d]) {
         if (dist[s] !== d) continue;
-        const b = s & 1, h = (s >> 1) & 7, cell = s >> 4, r = (cell / C) | 0, c = cell % C;
-        if (d < best[cell]) best[cell] = d;
+        const L = s % LN, h = ((s / LN) | 0) % 8, cell = (s / (LN * 8)) | 0, r = (cell / C) | 0, c = cell % C;
+        if (d <= punkte + extra(L) && d < best[cell]) best[cell] = d;
         if (haelt(r, c)) continue;   // Wartefeld: hier ist Schluss
         for (const h2 of legal) {
           const nr = r + DR[h2], nc = c + DC[h2];
+          if (durchquertVerboten(r, c, h, h2)) continue;
           if (!schritt(r, c, h2, nr, nc)) continue;
-          const nb = b || (laengsIm(r, c, h2, nr, nc) ? 1 : 0);
-          const nd = d + 1 + (h2 !== h ? wechsel : 0); if (nd > grenze(nb)) continue;
-          const t = idx(nr, nc, h2, nb); if (nd < dist[t]) { dist[t] = nd; eimer[nd].push(t); }
+          const nL = Math.min(bonus, L + (laengsIm(r, c, h2, nr, nc) ? 1 : 0));
+          const nd = d + 1 + (h2 !== h ? wechsel : 0); if (nd > maxP) continue;
+          const t = idx(nr, nc, h2, nL); if (nd < dist[t]) { dist[t] = nd; eimer[nd].push(t); }
         }
       }
     }
@@ -242,12 +290,21 @@
     return ziele;
   }
 
-  /* Felder bis zu jedem Feld, ohne Wind (Regelklärung 5). -1 = unerreichbar. */
+  /* Felder bis zu jedem Feld, ohne Wind (Regelklärung 5), nach den Zugrichtungen. -1 = unerreichbar.
+     Breitensuche über (Feld, Kurs), wegen RICHTUNGEN_KEIN_DURCHQUEREN. */
   function distanzen(von) {
-    const d = new Int16Array(R * C).fill(-1), q = [von.r * C + von.c]; d[q[0]] = 0;
+    const d = new Int16Array(R * C).fill(-1), seen = new Uint8Array(R * C * 9), q = [];
+    const s0 = (von.r * C + von.c) * 9 + 8; seen[s0] = 1; q.push(s0); d[von.r * C + von.c] = 0;
+    const dz = new Int16Array(R * C * 9); dz[s0] = 0;
     for (let i = 0; i < q.length; i++) {
-      const cell = q[i], r = (cell / C) | 0, c = cell % C;
-      for (let h = 0; h < 8; h++) { const nr = r + DR[h], nc = c + DC[h]; if (befahrbar(nr, nc) && d[nr * C + nc] < 0) { d[nr * C + nc] = d[cell] + 1; q.push(nr * C + nc); } }
+      const s = q[i], cell = (s / 9) | 0, hr = s % 9, r = (cell / C) | 0, c = cell % C;
+      for (let h = 0; h < 8; h++) {
+        if (hr < 8 && durchquertVerboten(r, c, hr, h)) continue;
+        if (!schrittOffen(r, c, h)) continue;
+        const n = (r + DR[h]) * C + c + DC[h], t = n * 9 + h;
+        if (seen[t]) continue; seen[t] = 1; dz[t] = dz[s] + 1; q.push(t);
+        if (d[n] < 0) d[n] = dz[t];
+      }
     }
     return d;
   }
@@ -293,7 +350,7 @@
     B, R, C, RICHTUNG, KURZ, DR, DC, HAFEN,
     feld, befahrbar, hafenNach, hafenAuf, imHafen, besetzt,
     reichweite, distanzen, hafenDistanz, naechsterHafen, naechsteHaefen,
-    FELDER_VON_HAFEN, HAFEN_VON_FELD, wartefeld, imDurchgang, SF,
+    FELDER_VON_HAFEN, HAFEN_VON_FELD, wartefeld, imDurchgang, SF, schrittOffen, durchquertVerboten,
     STURM_VON_KARTE, sturmgebiet, ortsgebiet, imSturm
   };
 })(window.OS = window.OS || {});

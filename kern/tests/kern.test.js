@@ -2,7 +2,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const app = path.join(__dirname, '../../');
 const ctx = { console, queueMicrotask, JSON, Math, Date }; ctx.window = ctx; vm.createContext(ctx);
-for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), ctx, { filename: f });
+for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'richtungen.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), ctx, { filename: f });
 const { OS } = ctx, G = OS.regeln, P = OS.spiel;
 let fehler = 0;
 const ok = (c, m) => { if (!c) { console.log('FEHLER', m); fehler++; } else console.log('ok', m); };
@@ -212,6 +212,35 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   const D = P.anwenden(X, { typ: 'wuerfeln', von: 1, vorgabe: 3 }); ok(D.zug.los && D.zug.phase === 'ziehen' && !D.karteOffen, 'Würfeln vom Handy beginnt den Zug, Karte weg');
   const E = P.anwenden(X, { typ: 'spi_setzen', von: 0, skipper: 0 }); ok(!E.zug.los, 'Aktion des anderen Skippers beginnt den Zug nicht'); }
 
+// Zugrichtungen (richtungen.js, von Dan abgenommen): eine Quelle für Zugberechnung und Prüfansicht
+{ const k = (r, c) => r * G.C + c, offen = (r, c) => [0, 1, 2, 3, 4, 5, 6, 7].filter(h => G.schrittOffen(r, c, h));
+  let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 };
+  // Gerätetest 19.12.: westlich von Ærø mit 3 Punkten keine Ziele über die Insel hinweg
+  X.wind = 6; X.skipper[0].pos = { r: 28, c: 15 };
+  const aero = G.reichweite(X, 0, 3, false);
+  ok(![k(27, 16), k(26, 17), k(27, 17)].some(x => aero.includes(x)), 'Ærø: keine Ziele über Land (Gerätetest)');
+  // Langeland: von West nach Ost nicht quer über die Insel
+  const dl = G.distanzen({ r: 27, c: 24 });
+  ok(dl[k(27, 28)] >= 5, `Langeland quer über Land geht nicht (Umweg ${dl[k(27, 28)]} Felder)`);
+  // Flensburger Förde: dunkelblau grenzt nur an dunkelblau, rot oder Hafen
+  let fWasser = 0; for (let r = 0; r < G.R; r++) for (let c = 0; c < G.C; c++) if (G.feld(r, c) === 'F') offen(r, c).forEach(h => { if (!'FRH'.includes(G.feld(r + G.DR[h], c + G.DC[h]))) fWasser++; });
+  ok(fWasser === 0 && !offen(27, 11).some(h => G.feld(27 + G.DR[h], 11 + G.DC[h]) === 'F'), 'Flensburger Förde: nicht direkt aus dem Wasser');
+  // Kadetrinne: im Gebiet nur diagonal
+  const sf = G.SF(), kad = sf.D.vtg.find(v => v.id === 'kadetrinne');
+  ok(kad.felder.every(([r, c]) => [0, 2, 4, 6].every(h => !(sf.vtg(r + G.DR[h], c + G.DC[h]) && G.schrittOffen(r, c, h)))) && kad.felder.some(([r, c]) => [1, 3, 5, 7].some(h => G.schrittOffen(r, c, h))), 'Kadetrinne: innen nur diagonal');
+  // h20 v30 (r11 c22): anfahren aus Norden ja, Nord–Süd durchqueren nein
+  X.wind = 2; X.skipper[0].pos = { r: 10, c: 22 }; X.skipper[0].kurs = 4;
+  const nord = G.reichweite(X, 0, 2, false);
+  ok(nord.includes(k(11, 22)) && !nord.includes(k(12, 22)), 'r11 c22: anfahren aus Norden erlaubt, nach Süden durchqueren verboten');
+  X.skipper[0].pos = { r: 12, c: 22 }; const sued = G.reichweite(X, 0, 2, false);
+  ok(sued.includes(k(11, 22)) && !sued.includes(k(10, 22)), 'r11 c22: von Süden nach Norden durchqueren verboten');
+  // h47 v10 (r31 c49): nur nach Osten verlassen
+  ok(JSON.stringify(offen(31, 49)) === '[2]', 'r31 c49: nur nach Osten');
+  // Prüfansicht und Zugberechnung: Schritte symmetrisch (was hin geht, geht zurück)
+  let asym = 0; for (let r = 0; r < G.R; r++) for (let c = 0; c < G.C; c++) for (let h = 0; h < 8; h++) if (G.schrittOffen(r, c, h) !== G.schrittOffen(r + G.DR[h], c + G.DC[h], (h + 4) % 8)) asym++;
+  ok(asym === 0, 'Zugrichtungen symmetrisch');
+}
+
 // Ganze Partien bis zum Sieg (Skipper ziehen gierig Richtung Ziel)
 function spieleBisSieg(seed) {
   let V = P.neuePartie({ seed, variante: 'schnell', streng: seed % 2 === 0 }), n = 0;
@@ -226,8 +255,9 @@ function spieleBisSieg(seed) {
     else if (z.phase === 'ziehen' && z.ziele && z.ziele.length) {
       const zielName = (P.naechstesZiel(sk) || { n: 'Kiel' }).n;
       let best = null, bd = 1e9;
+      const vomZiel = G.distanzen(G.hafenNach(zielName));   // eine Suche pro Zug (Richtungen sind symmetrisch)
       for (const k of z.ziele) {
-        const f = feld(k), d = G.hafenDistanz(G.distanzen(f), zielName);
+        const f = feld(k), d = vomZiel[k];
         if (d >= 0 && d < bd) { bd = d; best = f; }
       }
       a = Object.assign({ typ: 'setzen' }, best || feld(z.ziele[0]));
