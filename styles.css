@@ -621,6 +621,11 @@ body:has(.werkbank-hot) .meldung{top:64px}
 
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none !important;transition:none !important}
+  /* BUG-06: Ist „Würfelwurf zeigen“ an, fliegt und gleitet der Würfel trotzdem (Dan). Nur die Würfelzone, alles
+     andere bleibt ruhig. Muss hier mit !important stehen, sonst gewinnt die Regel oben. */
+  .ipad[data-wurf="zeigen"] .wurfzone.wirft .wuerfel3d{animation:wuerfel-fall 1.15s linear both !important}
+  .ipad[data-wurf="zeigen"] .wurfzone.wirft .wurf-schatten{animation:schatten-fall 1.15s linear both !important}
+  .ipad[data-wurf="zeigen"] .wurfzone.geparkt .wuerfel3d{transition:left .5s var(--ease), top .5s var(--ease), rotate .5s var(--ease) !important}
 }
 
 /* =========================================================

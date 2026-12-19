@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219230434';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219230700';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -928,10 +928,11 @@
     const [zx, zy] = landepunkt(), gegen = S.sitz === 'gegen' && S.aktiv === 1;
     const zuf = (a, b) => a + Math.random() * (b - a);
     const rx = WURF_ZIEL[n][0] + 360 * (2 + (Math.random() * 2 | 0)), ry = WURF_ZIEL[n][1] + 360 * (1 + (Math.random() * 2 | 0));
-    Object.entries({ '--sx': zx + zuf(-120, 120) + 'px', '--sy': (gegen ? -90 : VH + 90) + 'px', '--zx': zx + 'px', '--zy': zy + 'px',
+    // Start von unten links schräg ins Dock (Gegenüber gespiegelt), damit der Flug sichtbar lang ist
+    Object.entries({ '--sx': (gegen ? zx + zuf(160, 320) : zx - zuf(160, 320)) + 'px', '--sy': (gegen ? -90 : VH + 90) + 'px', '--zx': zx + 'px', '--zy': zy + 'px',
       '--rx': rx + 'deg', '--ry': ry + 'deg', '--rz': zuf(-20, 20) + 'deg' }).forEach(([k, v]) => zone.style.setProperty(k, v));
     void zone.offsetWidth;
-    if (!wurfZeigen) {   // Schalter aus: ohne Flug gleich liegen, dann wie immer an die Rose
+    if (!wurfZeigen) {   // Schalter aus: ohne Flug gleich im Dock liegen (landepunkt = Dock), dann geparkt
       zone.classList.add('liegt');
       diagWurf = { t0: performance.now(), augen: n, klassen: ['liegt (ohne Flug)'], animation: 'aus (Schalter)' };
       if (klackAn) wurfUhren.push(setTimeout(() => ton.aufschlag(0.8), 30));
