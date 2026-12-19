@@ -415,6 +415,30 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   const neu = P.aufwerten(alt);
   ok(neu.skipper[0].route[0].n === 'Kappeln' && neu.skipper[0].route[0].erreicht && !JSON.stringify(neu).includes('Maasholm'), 'alter Spielstand: Maasholm wird Kappeln, erreicht bleibt'); }
 
+// CR-11 (Dan): neuer Hafen Damp auf h10 v8 = r33 c12
+{ ok(G.hafenAuf(33, 12) && G.hafenAuf(33, 12).n === 'Damp' && G.feld(33, 12) === 'H', 'Damp r33 c12 ist Hafen');
+  ok(G.imSturm('Kieler Bucht', 33, 12), 'Damp liegt in der Kieler Bucht');
+  ok(!G.schrittOffen(32, 11, 3) && !G.schrittOffen(33, 12, 7), 'Damp: keine Verbindung zur Durchfahrt Schlei');
+  ok(G.schrittOffen(34, 12, 0) && G.schrittOffen(33, 12, 4), 'Damp: von h10 v7 nach Norden hinein (Dan 00:29)');
+  const k = 33 * G.C + 12, d = G.distanzen({ r: 36, c: 15 }, true); ok(d[k] > 0, `Damp ab Kiel erreichbar (${d[k]} Felder)`);
+  let T = P.neuePartie({ seed: 5, streng: true }); T.skipper[0].route[0] = { n: 'Damp', erreicht: false }; T.skipper[0].pos = { r: 33, c: 14 }; T.zug.start = { r: 33, c: 14 }; T.skipper[0].spiMast = false; T.skipper[1].pos = { r: 36, c: 15 }; T.wind = 0;
+  T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+  ok(T.zug.ziele.includes(k), 'Damp: mit 3 von r33 c14 erreichbar');
+  T = P.anwenden(T, { typ: 'setzen', von: 'plan', r: 33, c: 12 }); ok(T.skipper[0].route[0].erreicht, 'Damp als Etappenhafen erreicht'); }
+// CR-11 (Dan): „Neue Hafenkarten sowohl für Damp wie für Kappeln. Hafenkarte von Maasholm löschen.“
+{ let mitBeiden = true, nieMaasholm = true;
+  for (let seed = 1; seed <= 30; seed++) for (const streng of [false, true]) {
+    const S = P.neuePartie({ seed, streng }), stapel = S.skipper.flatMap(sk => sk.route.map(x => x.n)).concat(S.hafenStapel);
+    if (!stapel.includes('Kappeln') || !stapel.includes('Damp')) mitBeiden = false;
+    if (JSON.stringify(S).includes('Maasholm')) nieMaasholm = false; }
+  ok(mitBeiden, 'neue Partie: Kappeln und Damp sind im Hafenstapel (Etappen + Stapel)');
+  ok(nieMaasholm && !JSON.stringify(G.B.harbors).includes('Maasholm'), 'neue Partie: Maasholm kommt nicht vor');
+  ok(!JSON.stringify(P.KARTEN).includes('Maasholm') && !JSON.stringify(P.WINDKARTEN).includes('Maasholm') && !fs.readFileSync(app + 'kern/spiel.js', 'utf8').replace(/UMBENANNT = \{ Maasholm/, '').includes("'Maasholm'"), 'Ereignis- und Windkarten nennen Maasholm nicht');
+  // „Hilfe unter Seglern“ (043) und Nyhavn ziehen aus demselben Hafenstapel: Maasholm ist nie darin
+  let X = P.neuePartie({ seed: 9 }); const sk = X.skipper[0]; sk.gehalten.push('043');
+  const h = G.hafenNach(sk.route[0].n); X.zug.start = { ...sk.pos }; sk.pos = { r: h.r - 1, c: h.c };
+  ok(X.hafenStapel.every(n => n !== 'Maasholm' && G.hafenNach(n)), 'Hilfe unter Seglern / Nyhavn: Stapel enthält nur bestehende Häfen, kein Maasholm'); }
+
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }
     if (nr) X.karteStapel = [nr].concat(X.karteStapel.filter(x => x !== nr)); return P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: w }); };

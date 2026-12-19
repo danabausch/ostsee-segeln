@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220002700';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220003000';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -66,6 +66,8 @@
     // Hafenfeld Kappeln, h9 v10 = r31 c11 und h9 v9 = r32 c11 sind die Durchfahrt Schlei, h10 v10 = r31 c12 (früher
     // Maasholm) ist ihr rotes Wartefeld. Durchfahrt und Wartefeld in sonderfelder.js, Richtungen in richtungen.js.
     setze(33, 10, 'H'); setze(31, 11, 'F'); setze(32, 11, 'F'); setze(31, 12, 'R');
+    // CR-11 (Dan, Prüfansicht 00:26/00:27, „Neuer Hafen: Damp“): h10 v8 = r33 c12 ist das Hafenfeld von Damp.
+    setze(33, 12, 'H');
   })();
   const RICHTUNG = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
   const KURZ = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
