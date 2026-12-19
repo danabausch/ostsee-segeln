@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219200415';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219200651';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -743,6 +743,19 @@
     zeichneHand(handNr);
   }
   if (MODUS === 'hand' && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission !== 'function') { becher.an = true; addEventListener('devicemotion', bewegung); }
+  // Nach Neuladen (Safari, Home-Bildschirm-App) weiss die Seite nichts mehr von der Erlaubnis beim Koppeln.
+  // Kommen trotzdem Bewegungsdaten, gilt sie noch. Sonst holt der erste Tipp irgendwo sie still nach
+  // (war sie schon erteilt, fragt iOS nicht erneut); „Schütteln einschalten“ bleibt der sichtbare Notweg.
+  if (bewegungNoetig()) {
+    const probe = e => {
+      const a = e.accelerationIncludingGravity || e.acceleration;
+      if (!a || a.x == null || becher.an) return;
+      removeEventListener('devicemotion', probe);
+      becher.an = true; addEventListener('devicemotion', bewegung); zeichneHand(handNr);
+    };
+    addEventListener('devicemotion', probe);
+    addEventListener('click', () => { if (bewegungNoetig()) sensorErlauben(); }, { capture: true, once: true });
+  }
   function becherDom() { return document.querySelector('#phone-' + handNr + ' .becher-ansicht'); }
   function becherSetzen(z) { becher.zustand = z; zeichneHand(handNr); }
   function bewegung(e) {
@@ -1108,9 +1121,13 @@
 
   /* Route per Ziehen umsortieren (nur offene Häfen). Während des Ziehens wird nur
      die Anzeige umgestellt; beim Loslassen geht eine Absicht an den Plan. */
+  // Nächster Vorfahr (oder das Element selbst), der senkrecht scrollen kann
+  function scrollBox(x) {
+    for (; x && x !== document.body; x = x.parentElement) { const o = getComputedStyle(x).overflowY; if ((o === 'auto' || o === 'scroll') && x.scrollHeight > x.clientHeight) return x; }
+    return null;
+  }
   function bindeRoute(i, el) {
     const liste = $('#route-' + i, el); if (!liste) return;
-    const istHand = el === handEl;
     liste.querySelectorAll('[data-griff]').forEach(g => g.addEventListener('pointerdown', e => {
       e.preventDefault();
       if (liste.querySelector('li.zieht')) return;   // schon ein Finger am Ziehen (zweiter Finger zählt nicht)
@@ -1119,23 +1136,39 @@
       const li = g.closest('li'); li.classList.add('zieht'); const y0 = e.clientY;
       // Zeilenhöhe auf dem Bildschirm und Massstab der Darstellung direkt messen (Hochkant, quer, Handkante, skaliert)
       const hoehe = li.getBoundingClientRect().height || 44, sc = hoehe / (li.offsetHeight || hoehe);
-      let versatz = 0;
-      const move = ev => {
-        if (ev.pointerId !== id || !li.isConnected) return;
-        const dy = ev.clientY - y0 - versatz * hoehe;
+      // Scrollt die Liste (iPhone: .lb-blatt, quer: .route), zählt der Scrollweg mit; am Rand scrollt sie selbst weiter
+      const box = scrollBox(liste), s0 = box ? box.scrollTop : 0;
+      let versatz = 0, yJetzt = y0, uhr = 0;
+      const lage = () => {
+        const dy = yJetzt - y0 + (box ? box.scrollTop - s0 : 0) - versatz * hoehe;
         li.style.transform = `translateY(${dy / sc}px)`;
         const schritt = Math.round(dy / hoehe), nach = von + schritt;
         if (schritt !== 0 && nach >= 0 && nach < route.length && !route[nach].erreicht) {
           const [x] = route.splice(von, 1); route.splice(nach, 0, x);
           const nb = liste.children[nach + (schritt > 0 ? 1 : 0)]; liste.insertBefore(li, schritt > 0 ? nb : liste.children[nach]);
           versatz += schritt; von = nach;
-          li.style.transform = `translateY(${(ev.clientY - y0 - versatz * hoehe) / sc}px)`;
+          li.style.transform = `translateY(${(dy - schritt * hoehe) / sc}px)`;
         }
+      };
+      const randScroll = () => {
+        uhr = 0; if (!box || !li.isConnected || !li.classList.contains('zieht')) return;
+        const r = box.getBoundingClientRect(), rand = Math.min(48, r.height / 4);
+        const v = yJetzt < r.top + rand ? -Math.ceil((r.top + rand - yJetzt) / 6) : yJetzt > r.bottom - rand ? Math.ceil((yJetzt - r.bottom + rand) / 6) : 0;
+        if (!v) return;
+        const alt = box.scrollTop; box.scrollTop = alt + v;
+        if (box.scrollTop !== alt) lage();
+        uhr = requestAnimationFrame(randScroll);
+      };
+      const move = ev => {
+        if (ev.pointerId !== id || !li.isConnected) return;
+        yJetzt = ev.clientY; lage();
+        if (!uhr) uhr = requestAnimationFrame(randScroll);
       };
       // Loslassen schickt die neue Reihenfolge; Abbruch (iOS übernimmt die Geste) stellt die Liste zurück
       const up = ev => {
         if (ev.pointerId !== id) return;
         window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        cancelAnimationFrame(uhr); uhr = 0;
         li.classList.remove('zieht'); li.style.transform = '';
         if (ev.type === 'pointerup' && von !== anfang && li.isConnected) aktionFuer(i, { typ: 'route', skipper: i, von_zeile: anfang, nach_zeile: von });
         else zeichneAlles();
@@ -1146,10 +1179,9 @@
 
   /* Spi-Plättchen an den Mast ziehen (Tippen geht auch) */
   function bindeSpi(i, el) {
-    const istHand = el === handEl;
     el.querySelectorAll('button.spi').forEach(b => b.addEventListener('pointerdown', e => {
       e.preventDefault();
-      const x0 = e.clientX, y0 = e.clientY, sc = istHand ? ipad.getBoundingClientRect().height / (ipad.clientHeight || 820) : el.getBoundingClientRect().height / 844;
+      const x0 = e.clientX, y0 = e.clientY, sc = (b.getBoundingClientRect().width / (b.offsetWidth || 44)) || 1;   // Massstab direkt am Plättchen (iPhone 16 Pro: 874 statt 844 hoch)
       let bewegt = false; b.classList.add('zieht');
       const move = ev => { const dx = ev.clientX - x0, dy = ev.clientY - y0; if (Math.hypot(dx, dy) > 6) bewegt = true; b.style.transform = `translate(${dx / sc}px, ${dy / sc}px)`; };
       const up = ev => {

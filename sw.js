@@ -3,7 +3,7 @@
    Strategie: zuerst das Netz (kurze Frist), sonst der Speicher. Zu Hause im WLAN kommt so immer der
    aktuelle Stand, im Zug ohne Verbindung zur Quelle alles aus dem Speicher. Jede erfolgreiche Antwort
    aktualisiert den Speicher. Die Dateiliste erzeugt werkzeuge/version.sh. */
-const VERSION = '20261219200415';
+const VERSION = '20261219200651';
 const SPEICHER = 'ostsee-segeln-' + VERSION;
 const DATEIEN = [
   './',
@@ -100,7 +100,7 @@ const DATEIEN = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SPEICHER).then(c => c.addAll(DATEIEN)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SPEICHER).then(c => c.addAll(DATEIEN.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -111,7 +111,9 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith((async () => {
     const speicher = await caches.open(SPEICHER);
-    const netz = fetch(e.request).then(r => { if (r.ok) speicher.put(e.request, r.clone()); return r; });
+    const netz = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) speicher.put(e.request, r.clone()); return r; });
+    // cache:'no-cache' / 'reload': GitHub Pages liefert max-age=600; ohne das kämen bis 10 Min. alte Dateien
+    // aus dem HTTP-Cache des Browsers (Dans iPad blieb nach dem Veröffentlichen auf dem alten Stand).
     // Versionierte Dateien (?v=…): Gehört die Version zu diesem Speicher, passt der gespeicherte Stand.
     // Ist sie eine andere (neue Seite, alter Speicher), NICHT nach 1,5 s auf eine gespeicherte ältere Datei
     // ausweichen – sonst laufen neue und alte Dateien gemischt (Dans Gerätetest: neue app.js mit alter
