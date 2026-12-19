@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219231352';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219231447';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -126,6 +126,9 @@
     stapelEl = null;
     buehneEl = $('#buehne', ipad); meldungEl = $('#meldung', ipad); handEl = $('#handkante', ipad); ueberEl = $('#ueber', ipad);
     if (HOT) { bindeLeiste(); griffZug = null; }
+    // Dan: Nach Auf-/Zuklappen der Leiste gleitet das Dock (CSS-Transition); der Würfel muss danach auf den neuen Platz
+    const dockEl = $('#kantendock', ipad);
+    if (dockEl) dockEl.addEventListener('transitionend', e => { if (e.target === dockEl && wuerfelParkt) wuerfelParken(); });
     buehneEl.addEventListener('click', () => { if (fachKarte) { fachKarte = null; return zeichneAlles(); } planAktion({ typ: 'karte_schliessen' }); });
     windWinkel = null;
     yachtEls = S ? S.skipper.map((_, i) => $('#yacht-' + i, ipad)) : [];
@@ -887,7 +890,7 @@
     // FR-01: Bei jedem neuen Wurf fällt der 3D-Würfel auf den Plan (Augenzahl aus dem Kern)
     // (neue Partie oder erstes Zeichnen: kein Würfel; nur ein neuer Wurf derselben Partie)
     ipad.dataset.wurf = wurfZeigen ? 'zeigen' : 'aus';
-    if (wuerfelParkt) wuerfelParken();   // FR-06: kleiner Würfel an der Rose (auch nach Neuaufbau des iPads)
+    if (wuerfelParkt) { wuerfelParken(); clearTimeout(wuerfelNachUhr); wuerfelNachUhr = setTimeout(() => { if (wuerfelParkt) wuerfelParken(); }, 420); }   // FR-06; nach der Dock-Transition nochmals: kleiner Würfel an der Rose (auch nach Neuaufbau des iPads)
     if (!ipadWurf || ipadWurf.id !== S.id) { if (ipadWurf) { wuerfelParkt = false; const zn = $('#wurfzone', ipad); if (zn) zn.classList.remove('wirft', 'liegt', 'weg', 'geparkt'); } ipadWurf = { id: S.id, nr: z.wurfNr }; }
     else if (ipadWurf.nr !== z.wurfNr) { ipadWurf.nr = z.wurfNr; if (z.augen) wuerfelFaellt(z.augen); }
     if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
@@ -937,7 +940,7 @@
     return [VW / 2, (y0 + y1) / 2];
   }
   const parkplatz = () => dockPlatz();
-  let wuerfelParkt = false;
+  let wuerfelParkt = false, wuerfelNachUhr = null;
   function wuerfelParken(sofort) {
     const zone = $('#wurfzone', ipad); if (!zone || !wuerfelParkt) return;
     const p = parkplatz();
