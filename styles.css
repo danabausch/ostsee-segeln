@@ -657,9 +657,9 @@ body.einzel-iphone .phone > .steuerstand .knoepfe{position:sticky;bottom:0;backg
    ========================================================= */
 .app-stand{
   position:fixed;z-index:200;pointer-events:none;
-  left:50%;translate:-50% 0;top:max(2px, env(safe-area-inset-top, 0px));
-  padding:1px 7px;border-radius:6px;
-  background:rgba(255,255,255,.62);color:rgba(14,42,71,.72);
+  left:50%;translate:-50% 0;top:calc(env(safe-area-inset-top, 0px) + 4px);
+  padding:2px 8px;border-radius:6px;
+  background:#fff;color:var(--tinte-2);box-shadow:0 1px 3px rgba(0,0,0,.22);
   font:500 11px/1.35 var(--ui);font-variant-numeric:tabular-nums;letter-spacing:.02em;white-space:nowrap;
 }
 body:has(.ipad[data-hand-oben]) .app-stand:not(.warnung){top:auto;bottom:max(2px, env(safe-area-inset-bottom, 0px))}
@@ -766,4 +766,13 @@ body.einzel-iphone:has(.quer) .app-stand:not(.warnung){
   top:auto;bottom:max(4px, env(safe-area-inset-bottom, 0px));
   right:calc(min(300px, 40vw) + 8px);
   background:rgba(255,255,255,.62);color:rgba(14,42,71,.72);border-radius:6px;padding:1px 7px;
+}
+
+/* iPad als Homescreen-App (iPadOS 26): Der Plan beginnt erst unter der Statusleiste.
+   Darüber liegt ein ruhiger, deckender Streifen in Himmelblau (body-Hintergrund),
+   sonst verwischt iPadOS den Planrand unter der Statusleiste. app.js misst die
+   iPad-Fläche über clientWidth/clientHeight, die Einpassung bleibt also richtig. */
+body.einzel-ipad .tisch{top:env(safe-area-inset-top, 0px)}
+body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
+  height:calc(100vh - env(safe-area-inset-top, 0px));height:calc(100dvh - env(safe-area-inset-top, 0px));
 }
