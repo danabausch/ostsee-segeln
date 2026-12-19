@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219231447';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219232536';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -476,14 +476,15 @@
     } else if (z.phase === 'start') {
       const spi = !sk.spiMast && sk.spi.includes('sack');
       if (P.kannBelt(S)) status = titel('Grosse Belt-Passage', 'Vor dem Würfeln 3 Felder nach Nord oder Süd?');
-      else if (dWarte) status = titel('Wartefeld', `Nur mit einer 1 weiter (Wurf ${(z.warten || 0) + 1} von 3).`);
+      else if (dWarte) status = titel('Wartefeld', `Nur mit einer 1 weiter (Wurf ${(z.warten || 0) + 1} von 3).` + (handys ? ` Würfeln auf dem iPhone von ${esc(sk.name)}.` : ''));
       else if (sk.angebot || nyhavnOffen(S.aktiv)) status = titel('Im Logbuch', 'Hafenkarten wählen');
+      else if (handys) status = `Würfeln auf dem iPhone von ${esc(sk.name)}`;   // BUG-15: Dock bleibt sichtbar, gewürfelt wird am Handy
       knoepfe = (P.kannBelt(S) ? k('belt', 'Nord', false, false, ' data-wert="nord"') + k('belt', 'Süd', false, false, ' data-wert="sued"') : '')
         + ((sk.angebot || nyhavnOffen(S.aktiv)) ? k('logbuch-oeffnen', 'Logbuch', false) : '')
         + (spi ? k('spi-setzen', 'Spi setzen', false, false, ` data-wer="${S.aktiv}"`) : sk.spiMast ? k('bergen', 'Spi bergen', false, false, ` data-wer="${S.aktiv}"`) : '')
         + (handys ? '' : k('wuerfeln', dWarte ? `Würfeln (${(z.warten || 0) + 1} von 3)` : 'Würfeln', true));
     } else if (z.phase === 'warten' || z.phase === 'wartewahl') {
-      status = titel('Wartefeld', `Keine 1 (Wurf ${z.warten || 1} von 3).`);
+      status = titel('Wartefeld', `Keine 1 (Wurf ${z.warten || 1} von 3).` + (handys ? ` Nochmal würfeln auf dem iPhone von ${esc(sk.name)}.` : ''));
       if (!handys) knoepfe = k('warten-wuerfeln', `Nochmal würfeln (${(z.warten || 1) + 1} von 3)`, true);
     } else if (z.phase === 'kartenstapel') {
       status = 'Eine 6: Ereigniskarte ziehen'; knoepfe = k('kurs-zurueck', 'Zurück', false, true) + k('kurs-fahren', 'Fahren', true, true);
