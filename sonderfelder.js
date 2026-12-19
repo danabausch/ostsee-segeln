@@ -573,6 +573,18 @@ window.SONDERFELDER = {
    "art": "faehre",
    "a": [
     6,
+    37
+   ],
+   "b": [
+    5,
+    38
+   ],
+   "linie": "helsingoer"
+  },
+  {
+   "art": "faehre",
+   "a": [
+    6,
     38
    ],
    "b": [
@@ -1549,11 +1561,11 @@ window.SONDERFELDER = {
     ],
     [
      25.45,
-     14.8
+     14.5
     ],
     [
      29.2,
-     14.8
+     14.5
     ],
     [
      29.2,
