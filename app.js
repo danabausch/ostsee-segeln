@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219210635';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219210920';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -119,11 +119,12 @@
       <div class="wurfzone" id="wurfzone" aria-hidden="true"><div class="wurf-schatten"></div><div class="wuerfel3d">${[1, 2, 3, 4, 5, 6].map(n => `<div class="wuerfel-flaeche f${n}">${augenHtml(n)}</div>`).join('')}</div></div>
       <div class="hud" id="hud"></div>
       <div class="karten-buehne" id="buehne"><div class="kartenhalter" id="kartenhalter"></div></div>
-      ${HOT ? '<aside class="handkante" id="handkante" data-zustand="offen"></aside><div id="ueber"></div>' : ''}
+      ${HOT ? '<aside class="handkante" id="handkante" data-zustand="versteckt"></aside><button type="button" class="leisten-griff" data-aktion="leiste" aria-label="Logbuch einblenden"><i></i><small>LOGBUCH</small></button><div id="ueber"></div>' : ''}
       <div class="meldung" id="meldung" role="status" aria-live="polite"></div>`;
     planEl = $('#plan', ipad); ebeneEl = $('#ebene', ipad); windEl = $('#windrose .windrose-pfeil', ipad); hudEl = $('#hud', ipad);
     stapelEl = null;
     buehneEl = $('#buehne', ipad); meldungEl = $('#meldung', ipad); handEl = $('#handkante', ipad); ueberEl = $('#ueber', ipad);
+    if (HOT) { bindeLeiste(); griffZug = null; }
     buehneEl.addEventListener('click', () => { if (fachKarte) { fachKarte = null; return zeichneAlles(); } planAktion({ typ: 'karte_schliessen' }); });
     windWinkel = null;
     yachtEls = S ? S.skipper.map((_, i) => $('#yacht-' + i, ipad)) : [];
@@ -158,6 +159,8 @@
     planEl.style.setProperty('--k', (1 / Math.pow(s, 0.65)).toFixed(3));
     planEl.style.setProperty('--kehr', (1 / s).toFixed(4));   // Bildschirmgrösse unabhängig vom Zoom (Knöpfe an der Yacht)
   }
+  // FR-07: Höhe der Handleiste, die den Plan verdeckt (versteckt = 0)
+  const leisteHoehe = () => HOT && handEl && ipad.dataset.hand && ipad.dataset.hand !== 'versteckt' ? handEl.offsetHeight : 0;
   function kameraNachZustand() {
     const zoom = !!(S && S.zoom);
     // Hot-Seat: Liegt die aktive Yacht unter der offenen Handkante (z. B. in Kiel beim Start),
@@ -193,7 +196,7 @@
     if (zoom && S.zug.phase === 'ausweichen') {
       // Yacht und beide Ausweichziele über der Handkante einpassen
       const pts = [aktiv().pos].concat(ausweichZiele()).map(p => mitte(p.r, p.c));
-      const hk = HOT && handEl ? (handEl.offsetHeight || 90) : 0, obenHk = HOT && ipad.hasAttribute('data-hand-oben');
+      const hk = leisteHoehe(), obenHk = HOT && ipad.hasAttribute('data-hand-oben');
       const x0 = Math.min(...pts.map(p => p.x)) - 2 * CW, x1 = Math.max(...pts.map(p => p.x)) + 2 * CW;
       const y0 = Math.min(...pts.map(p => p.y)) - 2 * CH, y1 = Math.max(...pts.map(p => p.y)) + 2 * CH;
       const frei = VH - hk, s = Math.max(1, Math.min(44 / CW, (VW - 140) / (x1 - x0), frei / (y1 - y0)));
@@ -202,7 +205,7 @@
     if (zoom) {
       // Im Hot-Seat liegt unten die Handkante (zu): Yacht etwas höher zeigen
       const sk = aktiv(), m = mitte(sk.pos.r, sk.pos.c), s = Math.max(2, 44 / CW);
-      const hk = HOT && handEl ? (handEl.offsetHeight || 90) : 0, obenHk = HOT && ipad.hasAttribute('data-hand-oben');
+      const hk = leisteHoehe(), obenHk = HOT && ipad.hasAttribute('data-hand-oben');
       const frei = VH - hk;
       setzeKamera({ s, tx: VW / 2 - m.x * s, ty: (obenHk ? hk : 0) + frei / 2 - m.y * s });
     } else setzeKamera({ s: 1, tx: VW / 2 - MITTE_ORIGINAL * BW, ty: (VH - BH) / 2 });
@@ -341,7 +344,7 @@
       // Bildschirmposition: im sichtbaren Bereich bleiben (ohne Handkante, Seitenleiste)
       const sx = kamera.tx + x * kamera.s, sy = kamera.ty + y * kamera.s;
       let wert = 0;
-      if (sx < 120 || sx > VW - 260 || sy < 90 || sy > VH - (HOT && handEl ? handEl.offsetHeight : 0) - 90) wert -= 10;
+      if (sx < 120 || sx > VW - 260 || sy < 90 || sy > VH - leisteHoehe() - 90) wert -= 10;
       const hx = DC[h], hy = DR[h];
       if (dx * hx + dy * hy > 0.5) wert -= 1;   // nicht genau in Fahrtrichtung
       if (naechster && dx * (naechster.x - m.x) + dy * (naechster.y - m.y) > 0) wert -= 5;   // nicht über den Rest der Linie
@@ -379,14 +382,16 @@
       const links = (r.left - ip.left) / sc, rechts = (r.right - ip.left) / sc, my = (r.top + r.height / 2 - ip.top) / sc;
       const nachRechts = (links + rechts) / 2 < VW / 2;
       // nicht aus dem iPad ragen: oben mindestens 14 px, unten über der Leiste (IMPECCABLE)
-      const leisteU = HOT && handEl && !ipad.hasAttribute('data-hand-oben') ? handEl.getBoundingClientRect().height / sc : 0;
+      const leisteU = !ipad.hasAttribute('data-hand-oben') ? leisteHoehe() : 0;
       const y = Math.min(Math.max(14, my - g.h / 2), VH - leisteU - 14 - g.h);
       return { x: nachRechts ? rechts + STAPEL.abstand : links - STAPEL.abstand - g.w, y, w: g.w, h: g.h, dreh: gegen ? 180 : 0 };
     }
     // Ereignis: an der Tischkante des Skippers am Zug, rechts aus seiner Sicht, 16 px über der Leiste
+    const oben = gegen || (HOT && ipad.hasAttribute('data-hand-oben'));
+    // FR-07: Leiste versteckt → dort, wo „Würfeln“ stand: 18 px vom Rand, 60 px von der Kante (über der Griffzone)
+    if (HOT && ipad.dataset.hand === 'versteckt') return oben ? { x: STAPEL.abstand, y: 60, w: g.w, h: g.h, dreh: gegen ? 180 : 0 } : { x: VW - STAPEL.abstand - g.w, y: VH - 60 - g.h, w: g.w, h: g.h, dreh: 0 };
     const leiste = HOT && handEl ? handEl : $(gegen ? '.kante-oben' : '.kante-unten', ipad);
     const kante = leiste ? leiste.getBoundingClientRect().height / sc : 70;
-    const oben = gegen || (HOT && ipad.hasAttribute('data-hand-oben'));
     return oben ? { x: STAPEL.abstand, y: kante + STAPEL.ueberKante, w: g.w, h: g.h, dreh: gegen ? 180 : 0 }
       : { x: VW - STAPEL.abstand - g.w, y: VH - kante - STAPEL.ueberKante - g.h, w: g.w, h: g.h, dreh: 0 };
   }
@@ -457,7 +462,7 @@
     // nur ein früheres Loslassen oder echtes Ziehen.
     const TOL = 14;
     ipad.addEventListener('pointerdown', e => {
-      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel')) return;
+      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel, .leisten-griff, .kante-wuerfeln')) return;
       kursPruefen();
       const z = S.zug, f = zelleBei(e), fac = planEl.getBoundingClientRect().width / BW;
       const R0 = Math.max(30, CW * fac * 0.9);   // Trefferradius in Bildschirm-px
@@ -491,7 +496,7 @@
     // Langer Druck: kein Kontextmenü (Bild sichern, Auswahl) über dem Plan, solange die Linie gilt
     ipad.addEventListener('contextmenu', e => { if (linieAktiv() && !e.target.closest('.hud > *, .handkante')) e.preventDefault(); });
     ipad.addEventListener('pointerdown', e => {
-      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel')) return;
+      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel, .leisten-griff, .kante-wuerfeln')) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
       try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
     });
@@ -505,6 +510,7 @@
       if (!start) return;
       const war = start; start = null;
       if (war.bewegt || !S) return;
+      if (HOT && ipad.dataset.hand === 'offen' && !startOffen) { leisteSetzen('versteckt'); return; }   // FR-07: Tipp auf den Plan schliesst die Leiste
       const rect = planEl.getBoundingClientRect();
       const bx = (e.clientX - rect.left) / rect.width * BW, by = (e.clientY - rect.top) / rect.height * BH;
       const c = Math.floor((bx / BW - B.cell.x0) / B.cell.w), r = Math.floor((by / BH - B.cell.y0) / B.cell.h);
@@ -604,16 +610,16 @@
     const koppelnKnopf = rtcPlan ? `<button type="button" class="rundknopf" data-aktion="koppeln" aria-label="Handys koppeln" title="Handys koppeln"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button>` : '';
     const klackKnopf = `<button type="button" class="rundknopf" data-aktion="klack" aria-pressed="${klackAn}" aria-label="Würfelgeräusch ${klackAn ? 'an' : 'aus'}" title="Würfelgeräusch ${klackAn ? 'ausschalten' : 'einschalten'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/>${klackAn ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg></button>`;
     const neuKnopf = HOT ? `<button type="button" class="rundknopf" data-aktion="neues-spiel" aria-label="Neues Spiel" title="Neues Spiel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg></button>` : '';
-    hudEl.innerHTML = `
-      <div class="seitenleiste">
-        <button type="button" class="rundknopf" data-aktion="sitz" aria-pressed="${gegen}" aria-label="Sitzordnung: ${gegen ? 'gegenüber' : 'nebeneinander'}" title="Sitzordnung umschalten">
+    const menue = `<button type="button" class="rundknopf" data-aktion="sitz" aria-pressed="${gegen}" aria-label="Sitzordnung: ${gegen ? 'gegenüber' : 'nebeneinander'}" title="Sitzordnung umschalten">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${gegen ? '<path d="M8 3h8M8 21h8M4 8v8h16V8z"/>' : '<path d="M6 20h4M14 20h4M4 7v9h16V7z"/>'}</svg>
         </button>
         <button type="button" class="rundknopf" data-aktion="zoom" aria-pressed="${S.zoom}" aria-label="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}" title="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${S.zoom ? '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>' : '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>'}</svg>
         </button>${siegKnopf}${klackKnopf}${koppelnKnopf}${neuKnopf}
-        <label class="reich-schalter" title="Gilt für ${esc(sk.name)}"><input type="checkbox" data-aktion="reich" ${reichAn(sk) ? 'checked' : ''}><span>Erreichbare Felder zeigen</span></label>
-      </div>
+        <label class="reich-schalter" title="Gilt für ${esc(sk.name)}"><input type="checkbox" data-aktion="reich" ${reichAn(sk) ? 'checked' : ''}><span>Erreichbare Felder zeigen</span></label>`;
+    menueHtml = menue;   // FR-07: im Hot-Seat steht das Menü im Kopf der Handleiste, nicht mehr links auf dem Plan
+    hudEl.innerHTML = `
+      ${HOT ? '' : `<div class="seitenleiste">${menue}</div>`}
       <div class="kante kante-unten">${unten.map(i => marke(S.skipper[i], i)).join('')}${tafelUnten ? tafel : ''}</div>
       ${gegen ? `<div class="kante kante-oben">${oben.map(i => marke(S.skipper[i], i)).join('')}${!tafelUnten ? tafel : ''}</div>` : ''}`;
 
@@ -644,7 +650,7 @@
   const WURF_ZIEL = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] };
   // FR-06 (Dan): Der Würfel landet in der Mitte des gerade sichtbaren Spielplans (ohne Handkante); 4 s darf er Felder verdecken.
   function landepunkt() {
-    const hk = HOT && handEl && ipad.dataset.hand ? handEl.offsetHeight : 0, hkOben = HOT && ipad.hasAttribute('data-hand-oben');
+    const hk = leisteHoehe(), hkOben = HOT && ipad.hasAttribute('data-hand-oben');
     const y0 = hkOben ? hk : 0, y1 = VH - (hkOben ? 0 : hk);
     return [VW / 2, (y0 + y1) / 2];
   }
@@ -750,7 +756,7 @@
     // Bildschirmlage der aktiven Yacht nach der (Ziel-)Kamera
     const m = mitte(aktiv().pos.r, aktiv().pos.c), x = kamera.tx + m.x * kamera.s, y = kamera.ty + m.y * kamera.s;
     // freie Fläche ohne Handkante (Hot-Seat: unten bzw. oben bei gegenüber)
-    const hk = HOT && handEl && ipad.dataset.hand ? handEl.offsetHeight : 0, hkOben = HOT && ipad.hasAttribute('data-hand-oben');
+    const hk = leisteHoehe(), hkOben = HOT && ipad.hasAttribute('data-hand-oben');
     const y0 = hkOben ? hk : 0, y1 = VH - (hkOben ? 0 : hk);
     const ecken = { ol: [0, y0], or: [VW, y0], ul: [0, y1], ur: [VW, y1] };
     let best = roseEcke, bd = -1;
@@ -855,6 +861,7 @@
      HOT-SEAT: Handkante, Wechsel, Neues Spiel, Sieg
      ========================================================= */
   const CHEVRON = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 8l5 5 5-5"/></svg>';
+  let menueHtml = '';
   let handManuell = null;          // { k: Schlüssel der Zugphase, z: 'offen'|'zu' }
   let wechsel = null;              // { von, aus } während das Wechselschild steht
   let bekannt = null;              // { id, zugNr, aktiv } zuletzt gezeichneter Stand
@@ -878,9 +885,14 @@
 
     if (!S || zeigeStart) { ipad.removeAttribute('data-hand'); ipad.removeAttribute('data-hand-oben'); handEl.className = 'handkante weg'; handEl.innerHTML = ''; return; }
     const z = S.zug, i = S.aktiv;
-    const k = `${S.id}:${S.zugNr}:${z.phase}:${z.wurfNr}`;
-    const auto = (z.phase === 'ziehen' || z.phase === 'gesetzt' || z.phase === 'ausweichen') ? 'zu' : 'offen';
-    const zustand = handManuell && handManuell.k === k ? handManuell.z : auto;
+    /* FR-07: Die Handleiste ist versteckt. Auf geht sie per Wisch am Griff (oder Tipp darauf); zu mit Wisch nach unten,
+       „Plan frei“, Tipp auf den Plan und beim Skipperwechsel (Schlüssel = Zug). Keine Zeitschaltung.
+       Ausnahme: Steht ein Entscheid an, den es nur in der Leiste gibt (Karte ausführen, Wartefeld, Ausweichen,
+       Weiter nach der Windkarte, Aussetzen …), geht sie mit dieser Phase von selbst auf. */
+    const k = `${S.id}:${S.zugNr}`, entscheid = LEISTE_ENTSCHEID.includes(z.phase);
+    const manuell = handManuell && handManuell.k === k && (!entscheid || handManuell.phase === z.phase) ? handManuell.z : null;
+    const zustand = manuell || (entscheid ? 'offen' : 'versteckt');
+    if (griffZug !== k) { griffZug = k; griffStupsen(); }
     const oben = S.sitz === 'gegen' && i === 1;
     ipad.dataset.hand = zustand;
     if (oben) ipad.dataset.handOben = ''; else ipad.removeAttribute('data-hand-oben');
@@ -890,6 +902,63 @@
     handEl.setAttribute('aria-label', `Logbuch und Steuerstand von ${aktiv().name}`);
     handEl.innerHTML = handHtml(i, zustand);
     bindeRoute(i, handEl); bindeSpi(i, handEl);
+    // Griff und „Würfeln“ an der Tischkante (sichtbar nur bei versteckter Leiste, das regelt das CSS)
+    const griff = $('.leisten-griff', ipad);
+    if (griff) griff.toggleAttribute('data-oben', oben);
+    let kw = $('.kante-wuerfeln', ipad);
+    const kwZeigen = z.phase === 'start' && !wechsel && !(rtcPlan && rtcPlan.irgendwer());   // mit gekoppelten iPhones würfelt das iPhone
+    if (kwZeigen && !kw) { ipad.insertAdjacentHTML('beforeend', '<button type="button" class="knopf knopf-gelb kante-wuerfeln" data-aktion="wuerfeln">Würfeln</button>'); kw = $('.kante-wuerfeln', ipad); }
+    if (!kwZeigen && kw) kw.remove();
+    if (kw) kw.toggleAttribute('data-oben', oben);
+  }
+  const LEISTE_ENTSCHEID = ['karte', 'wartewahl', 'warten', 'ausweichen', 'windkarte', 'nichts', 'aussetzen'];
+  let griffZug = null;
+  function griffStupsen() {
+    const g = $('.leisten-griff', ipad); if (!g) return;
+    g.removeAttribute('data-stupst'); void g.offsetWidth; g.setAttribute('data-stupst', '');
+    clearTimeout(g._stups); g._stups = setTimeout(() => g.removeAttribute('data-stupst'), 3000);
+  }
+  function leisteSetzen(z) {
+    if (!S || !handEl) return;
+    handManuell = { k: `${S.id}:${S.zugNr}`, z, phase: S.zug.phase }; zeichneAlles();
+  }
+  /* Wisch am Griff (auf) und am Kopf der offenen Leiste (zu). Ab 20 px folgt die Leiste dem Finger,
+     nach einem Drittel ihrer Höhe geht sie ganz auf bzw. zu, sonst federt sie zurück. */
+  function bindeLeiste() {
+    const griff = $('.leisten-griff', ipad); if (!griff || !handEl) return;
+    let w = null;
+    const start = (e, auf) => {
+      w = { id: e.pointerId, y0: e.clientY, d: 0, auf, h: handEl.offsetHeight || 330, oben: handEl.classList.contains('oben') };
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) { /* */ }
+    };
+    const bewegen = e => {
+      if (!w || e.pointerId !== w.id) return;
+      const sc = ipad.getBoundingClientRect().height / VH || 1;
+      const roh = (e.clientY - w.y0) / sc * (w.oben ? 1 : -1);   // > 0 = in den Plan hinein
+      w.d = w.auf ? roh : -roh;
+      if (w.d < 20 && !handEl.classList.contains('zieht')) return;
+      handEl.classList.add('zieht');
+      const weg = w.auf ? Math.max(0, Math.min(w.h, w.d)) : Math.max(0, Math.min(w.h, w.d));
+      // versteckt: um weg hinein; offen: um weg hinaus
+      const y = w.auf ? -weg : weg;
+      handEl.style.translate = `0 ${w.oben ? -y : y}px`;
+    };
+    const ende = e => {
+      if (!w || e.pointerId !== w.id) return;
+      const war = w; w = null;
+      const gezogen = handEl.classList.contains('zieht');
+      handEl.classList.remove('zieht'); handEl.style.translate = '';
+      if (!gezogen) return;
+      griff._wisch = true; setTimeout(() => { griff._wisch = false; }, 400);   // kein zusätzlicher Klick
+      if (war.d > war.h / 3) leisteSetzen(war.auf ? 'offen' : 'versteckt');
+    };
+    griff.addEventListener('pointerdown', e => { e.stopPropagation(); start(e, true); });
+    griff.addEventListener('pointermove', bewegen); griff.addEventListener('pointerup', ende); griff.addEventListener('pointercancel', ende);
+    handEl.addEventListener('pointerdown', e => {
+      if (ipad.dataset.hand !== 'offen' || !e.target.closest('.hk-kopf') || e.target.closest('button, input, label, .chip')) return;
+      start(e, false);
+    });
+    handEl.addEventListener('pointermove', bewegen); handEl.addEventListener('pointerup', ende); handEl.addEventListener('pointercancel', ende);
   }
 
   function windHtml() {
@@ -901,7 +970,7 @@
     const sk = S.skipper[i], z = S.zug;
     const fach = sk.gehalten.length ? `<span class="hk-fach">${sk.gehalten.map(nr => `<button type="button" class="chip" data-fach="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('')}</span>` : '';
     const kopf = `<div class="hk-kopf"><span class="hk-marke" style="color:${sk.farbe}">Logbuch</span><span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>${fach}${windHtml()}
-      <button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}${zustand === 'offen' ? 'Plan frei' : 'Logbuch'}</button></div>`;
+      ${HOT ? `<div class="hk-menue">${menueHtml}</div>` : ''}<button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}${zustand === 'offen' ? 'Plan frei' : 'Logbuch'}</button></div>`;
     let gross = '', knoepfe = '';
     if (z.phase === 'ziehen' || z.phase === 'gesetzt') { gross = punkteGross(z); knoepfe = zugKnoepfe(); }
     else if (z.phase === 'ausweichen') {
@@ -1602,10 +1671,8 @@
     else if (a === 'ablegen') { zeigeKarte[wer] = null; senden({ typ: 'ablegen', skipper: +b.dataset.wer, nr: b.dataset.nr }); }
     else if (a === 'neu') senden({ typ: 'neu' });
     // Hot-Seat
-    else if (a === 'hand') {
-      const k = handEl.dataset.k, jetzt = handEl.dataset.zustand;
-      handManuell = { k, z: jetzt === 'offen' ? 'zu' : 'offen' }; zeichneAlles();
-    }
+    else if (a === 'hand') leisteSetzen(handEl.dataset.zustand === 'offen' ? 'versteckt' : 'offen');
+    else if (a === 'leiste') { if (!b._wisch) leisteSetzen('offen'); }
     else if (a === 'los') planAktion({ typ: 'los' });
     else if (a === 'klack') { klackAn = !klackAn; localStorage.setItem('ostsee-klack', klackAn ? 'an' : 'aus'); if (klackAn) ton.aufschlag(1); zeichneAlles(); }
     else if (a === 'plan-ansehen') { siegVersteckt = true; zeichneAlles(); }
