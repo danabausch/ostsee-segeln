@@ -128,24 +128,13 @@
 /* Während des Schüttelns tritt der Würfeln-Knopf zurück (bleibt aber bedienbar) */
 .becher-ansicht:is([data-becher="schuetteln"],[data-becher="genug"]) .knoepfe .knopf-gelb{background:rgba(255,255,255,.14); color:#fff}
 
-.becher-erlauben,.becher-tippen{
+.becher-erlauben{
   align-self:center; min-height:44px; padding:0 12px; border:0; background:none;
   color:#D3DAFF; font:600 15px var(--ui); text-decoration:underline; text-underline-offset:3px; cursor:pointer;
 }
-.becher-erlauben:hover,.becher-tippen:hover{color:#fff}
-
-/* FR-01-Becher: gilt nur, bis DEV auf FR-03 umgebaut hat; danach löschen (.becher, voll, leer, .becher-tippen) */
-.becher{width:124px; height:146px; position:relative; transform-origin:50% 60%; transition:transform .45s var(--ease)}
-.becher svg{width:100%; height:100%; display:block; overflow:visible}
-.becher.rappelt{animation:becher-rappeln .12s linear infinite}
-.becher-ansicht[data-becher="leer"] .becher{transform:rotate(180deg) translateY(12px)}
-.becher-ansicht[data-becher="voll"] .becher::after{
-  content:""; position:absolute; inset:-10px -16px; border-radius:50%; pointer-events:none;
-  border:3px solid var(--gelb); animation:becher-bereit 1.4s ease-in-out infinite;
-}
-.becher-ansicht[data-becher="leer"] .becher-ladung{visibility:hidden}
+.becher-erlauben:hover{color:#fff}
 
 @media (prefers-reduced-motion: reduce){
   .wurfzone.wirft .wuerfel3d,.wurfzone.wirft .wurf-schatten{animation:none}
-  .becher.rappelt,.becher-wuerfel.rappelt,.becher-ansicht[data-becher="voll"] .becher::after,.becher-ansicht[data-becher="genug"] .becher-wuerfel::after{animation:none}
+  .becher-wuerfel.rappelt,.becher-ansicht[data-becher="genug"] .becher-wuerfel::after{animation:none}
 }

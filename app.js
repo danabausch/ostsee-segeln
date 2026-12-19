@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219181333';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219181458';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -1114,7 +1114,7 @@
      version.sh schreibt denselben Stand in die ?v= der Tags in index.html und in app.js, kern/regeln.js,
      kern/spiel.js (OS_STAND). Weicht etwas ab, lief ein Teil aus einem alten Speicher. */
   (function stand() {
-    const STAND = (window.OS_STAND || {})['app.js'];
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219181458';   // Stand dieser Datei, setzt werkzeuge/version.sh
     const tags = [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
       .map(e => ((e.getAttribute('src') || e.getAttribute('href')).match(/[?&]v=(\d{14})\b/) || [])[1]).filter(Boolean);
     const teile = Object.assign({ 'kern/regeln.js': null, 'kern/spiel.js': null }, window.OS_STAND || {});
