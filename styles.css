@@ -109,6 +109,12 @@ body.einzel-ipad .geraet-ipad{display:block}
 }
 .rundknopf[aria-pressed="true"]{background:var(--marine);color:#fff}
 .rundknopf svg{width:24px;height:24px}
+/* Klack (Würfelgeräusch): kein Moduswechsel wie Sitz/Zoom, sondern ein Schalter.
+   An = normaler weisser Knopf mit Schallwellen; aus = gedämpft, Lautsprecher mit Kreuz.
+   Abgesetzt von Sitz/Zoom durch etwas Luft: Spielansicht oben, Einstellungen darunter. */
+.rundknopf[data-aktion="klack"]{margin-top:6px}
+.rundknopf[data-aktion="klack"][aria-pressed="true"]{background:#fff;color:var(--tinte)}
+.rundknopf[data-aktion="klack"][aria-pressed="false"]{background:rgba(255,255,255,.78);color:#6B8093;box-shadow:0 1px 3px rgba(0,0,0,.22)}
 
 .kante{position:absolute;left:0;right:0;display:flex;align-items:flex-end;justify-content:center;gap:12px;padding:0 76px;transition:transform .4s var(--ease)}
 .kante-unten{bottom:var(--rand,14px)}

@@ -34,7 +34,7 @@
   --sx:50%; --sy:110%; --zx:50%; --zy:50%; --rx:720deg; --ry:360deg; --rz:0deg;
   --kante:72px;                          /* Würfelgrösse */
   position:absolute; inset:0; z-index:9; pointer-events:none; overflow:clip;
-  perspective:1000px; perspective-origin:50% 40%;
+  perspective:1000px; perspective-origin:var(--zx) var(--zy);   /* Blick senkrecht auf den Landepunkt: liegt auch am Rand flach */
 }
 .wuerfel3d{
   position:absolute; left:var(--zx); top:var(--zy);
