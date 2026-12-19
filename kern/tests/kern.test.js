@@ -439,6 +439,15 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   const h = G.hafenNach(sk.route[0].n); X.zug.start = { ...sk.pos }; sk.pos = { r: h.r - 1, c: h.c };
   ok(X.hafenStapel.every(n => n !== 'Maasholm' && G.hafenNach(n)), 'Hilfe unter Seglern / Nyhavn: Stapel enthält nur bestehende Häfen, kein Maasholm'); }
 
+// CR-12 (Dan): neue Sperrzone h12 v9 = r32 c14, voll gesperrt (wie die Sperrzone Kieler Bucht)
+{ const z = G.SF().zone(32, 14); ok(z && z.gesperrt, 'h12 v9 ist Sperrzone (gesperrt)');
+  ok([0, 1, 2, 3, 4, 5, 6, 7].every(h => !G.schrittOffen(32, 14, h) && !G.schrittOffen(32 + [-1, -1, 0, 1, 1, 1, 0, -1][h], 14 + [0, 1, 1, 1, 0, -1, -1, -1][h], (h + 4) % 8)), 'Sperrzone h12 v9: kein Schritt hinein oder hinaus');
+  const d = G.distanzen({ r: 36, c: 15 }, true), eck = G.B.harbors.find(h => h.n.startsWith('Eck'));
+  ok(d[32 * G.C + 14] < 0 && d[33 * G.C + 12] === 4 && d[33 * G.C + 10] === 6 && d[eck.r * G.C + eck.c] === 5, 'Kiel → Damp 4, Kappeln 6, Eckenförde 5 (keine Umwege durch die Sperrzone)');
+  let T = P.neuePartie({ seed: 5, streng: true }); T.skipper[0].pos = { r: 33, c: 16 }; T.zug.start = { r: 33, c: 16 }; T.skipper[0].spiMast = false; T.skipper[1].pos = { r: 36, c: 15 }; T.wind = 0;
+  T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 4 });
+  ok(!T.zug.ziele.includes(32 * G.C + 14), 'Sperrzone h12 v9: kein Zugende'); }
+
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }
     if (nr) X.karteStapel = [nr].concat(X.karteStapel.filter(x => x !== nr)); return P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: w }); };

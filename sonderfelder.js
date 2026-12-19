@@ -739,6 +739,19 @@ window.SONDERFELDER = {
    "richtung": 0,
    "beideRichtungen": true,
    "gesperrt": false
+  },
+  {
+   "id": "schwansen-gesperrt",
+   "name": "Sperrzone vor Schwansen (Dan, CR-12)",
+   "felder": [
+    [
+     32,
+     14
+    ]
+   ],
+   "richtung": null,
+   "beideRichtungen": false,
+   "gesperrt": true
   }
  ],
  "vtg": [
