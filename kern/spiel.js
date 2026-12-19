@@ -567,7 +567,7 @@
   }
 
   /* ---------- Rechte ---------- */
-  const ZUG = new Set(['wuerfeln', 'karte', 'setzen', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten']);
+  const ZUG = new Set(['los', 'wuerfeln', 'karte', 'setzen', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten']);
   const EIGEN = new Set(['spi_setzen', 'spi_bergen', 'route', 'ablegen', 'tausch', 'angebot_ende', 'sturm_hafen', 'sturm_setzen', 'nyhavn']);
   function erlaubt(S, a) {
     if (a.von === 'plan') return true;
@@ -581,7 +581,12 @@
     if (a.typ === 'neu') return a.von === 'plan' ? neuePartie(a.optionen || { demo: a.demo, seed: a.seed }) : alt;
     if (!alt || !erlaubt(alt, a)) return alt;
     const S = JSON.parse(JSON.stringify(alt));
+    // Der Zug beginnt mit „Los“ oder mit der ersten Aktion des Skippers am Zug, egal von welchem Gerät:
+    // Dann verschwindet das Wechselschild, und eine liegende Karte aus dem vorigen Zug wird weggeräumt.
+    const beginnt = a.typ === 'los' || ZUG.has(a.typ) || ((a.typ === 'spi_setzen' || a.typ === 'spi_bergen') && a.skipper === S.aktiv);
+    if (beginnt && S.zug && !S.zug.los) { S.zug.los = true; if (S.karteOffen && S.zug.phase !== 'karte') S.karteOffen = null; }
     switch (a.typ) {
+      case 'los': break;
       case 'wuerfeln': wuerfeln(S, a.vorgabe); break;
       case 'karte': karteAusfuehren(S, a.wahl); break;
       case 'setzen':

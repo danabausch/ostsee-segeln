@@ -200,6 +200,18 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   const zwei = X.zug.ziele.find(k => seiten(feld(k).r, feld(k).c, kurs(s0, feld(k).r, feld(k).c)) === 2);
   if (zwei) { let Y = P.anwenden(X, Object.assign({ typ: 'setzen', von: 'plan' }, feld(zwei))); Y = P.anwenden(Y, { typ: 'fertig', von: 'plan' }); ok(Y.zug.phase === 'ausweichen', 'Fischerruten: beide Seiten frei, Spieler wählt'); } }
 
+// Wechselschild: Der Zug beginnt mit „Los“ oder mit einer Aktion vom Handy; eine liegende Karte wird weggeräumt
+{ let X = P.neuePartie({ seed: 5 }); X.karteStapel = ['009'].concat(X.karteStapel.filter(x => x !== '009'));
+  X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); X = P.anwenden(X, { typ: 'karte', von: 'plan' });
+  X = P.anwenden(X, Object.assign({ typ: 'setzen', von: 'plan' }, feld(X.zug.ziele[0]))); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+  X.karteOffen = { art: 'ereignis', nr: '009' };   // Karte aus dem vorigen Zug liegt noch
+  ok(X.aktiv === 1 && !X.zug.los, 'neuer Zug: noch nicht begonnen (Wechselschild)');
+  ok(P.anwenden(X, { typ: 'los', von: 0 }) === X, 'Los nur vom Skipper am Zug oder vom Plan');
+  const A = P.anwenden(X, { typ: 'los', von: 'plan' }); ok(A.zug.los && !A.karteOffen, 'Los auf dem iPad: Zug begonnen, Karte weg');
+  const B = P.anwenden(X, { typ: 'spi_setzen', von: 1, skipper: 1 }); ok(B.zug.los && !B.karteOffen, 'Spi ansagen vom Handy beginnt den Zug');
+  const D = P.anwenden(X, { typ: 'wuerfeln', von: 1, vorgabe: 3 }); ok(D.zug.los && D.zug.phase === 'ziehen' && !D.karteOffen, 'Würfeln vom Handy beginnt den Zug, Karte weg');
+  const E = P.anwenden(X, { typ: 'spi_setzen', von: 0, skipper: 0 }); ok(!E.zug.los, 'Aktion des anderen Skippers beginnt den Zug nicht'); }
+
 // Ganze Partien bis zum Sieg (Skipper ziehen gierig Richtung Ziel)
 function spieleBisSieg(seed) {
   let V = P.neuePartie({ seed, variante: 'schnell', streng: seed % 2 === 0 }), n = 0;

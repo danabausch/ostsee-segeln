@@ -32,6 +32,7 @@
 
   /* ---------- Modus: was ist dieses Fenster? ---------- */
   const q = new URLSearchParams(location.search);
+  const VEKTOR = q.has('vektor');   // nachgezeichneter Vektor-Plan (assets/spielplan.svg), bis Dan ihn abnimmt nur auf Wunsch
   const szene = q.get('szene');
   const geraet = q.get('geraet'), rolle = q.get('rolle');
   let handNr = +(q.get('skipper') || 0);
@@ -95,7 +96,7 @@
     const anzahl = S ? S.skipper.length : 0;
     ipad.innerHTML = `
       <div class="plan" id="plan">
-        <img class="plan-bild" src="assets/spielplan.jpg" alt="Spielplan Ostsee von Kiel bis Bornholm" draggable="false">
+        <img class="plan-bild" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt="Spielplan Ostsee von Kiel bis Bornholm" draggable="false">
         <div id="hafenwuerfel"></div>
         <svg class="plan-ebene" id="ebene" aria-hidden="true"></svg>
         <div class="windpfeil" id="windpfeil">
@@ -379,11 +380,10 @@
   let startWahl = null;            // Eingaben auf dem Startbildschirm (nur lokal)
 
   function renderHotseat() {
-    // Skipperwechsel erkennen
-    if (S && bekannt && bekannt.id === S.id && S.zugNr !== bekannt.zugNr && S.aktiv !== bekannt.aktiv) {
-      wechsel = { von: S.skipper[bekannt.aktiv].name, aus: S.zug.phase === 'aussetzen' };
-      fachKarte = null;
-    }
+    // Wechselschild aus dem Spielstand: neuer Zug, noch nicht begonnen (weder „Los“ noch eine Aktion, auch nicht vom Handy)
+    if (S && bekannt && bekannt.id === S.id && S.zugNr !== bekannt.zugNr && S.aktiv !== bekannt.aktiv) fachKarte = null;
+    wechsel = S && S.zug && !S.zug.los && S.zugNr > 1 && (S.zug.phase === 'start' || S.zug.phase === 'aussetzen')
+      ? { von: S.skipper[(S.aktiv + S.skipper.length - 1) % S.skipper.length].name, aus: S.zug.phase === 'aussetzen' } : null;
     if (S && bekannt && bekannt.id !== S.id) { wechsel = null; siegVersteckt = false; handManuell = null; }
     bekannt = S ? { id: S.id, zugNr: S.zugNr, aktiv: S.aktiv } : null;
 
@@ -791,7 +791,7 @@
       const k = handEl.dataset.k, jetzt = handEl.dataset.zustand;
       handManuell = { k, z: jetzt === 'offen' ? 'zu' : 'offen' }; zeichneAlles();
     }
-    else if (a === 'los') { wechsel = null; zeichneAlles(); }
+    else if (a === 'los') planAktion({ typ: 'los' });
     else if (a === 'plan-ansehen') { siegVersteckt = true; zeichneAlles(); }
     else if (a === 'sieg-zeigen') { siegVersteckt = false; zeichneAlles(); }
     else if (a === 'neues-spiel') { startOffen = true; startWahl = null; zeichneAlles(); }
@@ -886,7 +886,7 @@
   if (szene && planSitzung) {
     const A = a => planSitzung.aktion(a), Z = () => planSitzung.zustand();
     const ersterZug = vorgabeWurf => { A({ typ: 'wuerfeln', vorgabe: vorgabeWurf }); const zz = Z().zug.ziele, z = zz[zz.length >> 1]; A({ typ: 'setzen', r: (z / C) | 0, c: z % C }); };
-    if (szene === 'gegen') { A({ typ: 'sitz' }); ersterZug(1); A({ typ: 'fertig' }); if (HOT) { wechsel = null; zeichneAlles(); } }
+    if (szene === 'gegen') { A({ typ: 'sitz' }); ersterZug(1); A({ typ: 'fertig' }); A({ typ: 'los' }); }
     if (szene === 'karte' || szene === 'gegen') {
       // Karte 034 oben auf den Stapel legen (nur für die Szene)
       const S0 = Z(); S0.karteStapel = ['034'].concat(S0.karteStapel.filter(x => x !== '034'));
