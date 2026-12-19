@@ -831,3 +831,26 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
 .ipad{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .ipad img{-webkit-user-drag:none}
 .ipad input,.ipad textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+
+/* FR-04 · Knöpfe an der Yacht, wenn keine Punkte mehr übrig sind (#plan > .yacht-knoepfe).
+   Geometrie (left/top/transform/transform-origin) setzt JS inline; hier nur Karte, Anordnung, Pfeil. */
+.yacht-knoepfe{
+  z-index:6;display:grid;grid-template-columns:auto auto;gap:6px 8px;align-items:center;
+  padding:10px;border-radius:16px;background:#fff;color:var(--tinte);white-space:nowrap;
+  box-shadow:0 0 0 2px var(--tinte),0 8px 20px rgba(0,0,0,.3);
+}
+.yacht-knoepfe[hidden]{display:none}
+.yacht-knoepfe-text{grid-column:1 / -1;font:700 13px/1.2 var(--ui);letter-spacing:.06em;text-transform:uppercase;color:var(--tinte-2);padding:0 4px}
+.yacht-knoepfe .knopf{height:48px;padding:0 18px;font-size:16px;white-space:nowrap}
+.yacht-knoepfe .knopf-hell{background:#fff;color:var(--tinte);box-shadow:inset 0 0 0 2px var(--tinte)}
+.yacht-knoepfe .knopf-hell:hover{background:#EEF6FB}
+.yacht-knoepfe .knopf-gelb{box-shadow:inset 0 0 0 2px var(--tinte)}
+/* kleiner Pfeil zur Yacht: zeigt von der Karte zurück zur Yacht */
+.yacht-knoepfe::before{
+  content:"";position:absolute;width:14px;height:14px;background:#fff;
+  box-shadow:-2px 2px 0 0 var(--tinte);
+}
+.yacht-knoepfe[data-seite="rechts"]::before{left:-7px;top:50%;margin-top:-7px;transform:rotate(45deg)}
+.yacht-knoepfe[data-seite="links"]::before{right:-7px;top:50%;margin-top:-7px;transform:rotate(-135deg)}
+.yacht-knoepfe[data-seite="unten"]::before{top:-7px;left:50%;margin-left:-7px;transform:rotate(135deg)}
+.yacht-knoepfe[data-seite="oben"]::before{bottom:-7px;left:50%;margin-left:-7px;transform:rotate(-45deg)}

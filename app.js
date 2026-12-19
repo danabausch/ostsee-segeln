@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219204126';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219205408';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -105,6 +105,7 @@
         <div id="hafenwuerfel"></div>
         <svg class="plan-ebene" id="ebene" aria-hidden="true"></svg>
         ${S ? S.skipper.map((sk, i) => `<div class="yacht" id="yacht-${i}">${yachtSvg(sk.farbe)}</div>`).join('') : ''}
+        <div class="yacht-knoepfe" id="yacht-knoepfe" hidden></div>
       </div>
       <div class="windrose-overlay ecke-${roseEcke}" id="windrose" role="img" aria-label="Wind aus West">
         <div class="windrose-scheibe">
@@ -154,6 +155,7 @@
     planEl.classList.toggle('ziehe', !!sofort);
     planEl.style.transform = `translate(${k.tx}px, ${k.ty}px) scale(${s})`;
     planEl.style.setProperty('--k', (1 / Math.pow(s, 0.65)).toFixed(3));
+    planEl.style.setProperty('--kehr', (1 / s).toFixed(4));   // Bildschirmgrösse unabhängig vom Zoom (Knöpfe an der Yacht)
   }
   function kameraNachZustand() {
     const zoom = !!(S && S.zoom);
@@ -316,6 +318,47 @@
     kursPruefen(); kursZeichnen();
   }
 
+  /* FR-04 (Dan): Ist kein Punkt mehr übrig (oder verfallen sie im Etappenhafen, oder geht es nirgends mehr hin),
+     stehen „Zug beenden“ und „Zurück“ direkt an der Yacht. Der Zug endet nie von selbst.
+     Die Knöpfe liegen in der Plan-Ebene (wandern mit Kamera und Zoom) und behalten ihre Bildschirmgrösse
+     (--kehr = 1/Zoom). Seite: quer zum Kurs, weg vom Rest der Linie und innerhalb des sichtbaren Bereichs.
+     Optik: .yacht-knoepfe[data-seite=rechts|links|oben|unten] (IMPECCABLE). */
+  function yachtKnoepfe() {
+    const el = $('#yacht-knoepfe', ipad); if (!el) return;
+    const z = S && S.zug, sk = S && aktiv();
+    const zeigen = z && z.phase === 'gesetzt' && z.linie && z.gezogen && !z.sprung
+      && (!z.ziele || z.ziele.length === 0 || P.restPunkte(S) === 0) && !(OS.pruefen && OS.pruefen.an());
+    if (!zeigen) { el.hidden = true; el.innerHTML = ''; return; }
+    const m = mitte(sk.pos.r, sk.pos.c), abstand = CW * 0.75;
+    // Kandidaten: quer zum Kurs zuerst, dann gegen den Kurs (dort liegt die gefahrene Strecke, die ist schon weg)
+    const h = sk.kurs == null ? 0 : sk.kurs;
+    const seiten = [['rechts', 1, 0], ['links', -1, 0], ['unten', 0, 1], ['oben', 0, -1]];
+    kursPruefen();
+    const naechster = kurs && kurs.pfad.length ? mitte(kurs.pfad[0].r, kurs.pfad[0].c) : null;   // Rest der Linie
+    const punkte = seiten.map(([n, dx, dy]) => {
+      const x = m.x + dx * abstand, y = m.y + dy * abstand;
+      // Bildschirmposition: im sichtbaren Bereich bleiben (ohne Handkante, Seitenleiste)
+      const sx = kamera.tx + x * kamera.s, sy = kamera.ty + y * kamera.s;
+      let wert = 0;
+      if (sx < 120 || sx > VW - 260 || sy < 90 || sy > VH - (HOT && handEl ? handEl.offsetHeight : 0) - 90) wert -= 10;
+      const hx = DC[h], hy = DR[h];
+      if (dx * hx + dy * hy > 0.5) wert -= 1;   // nicht genau in Fahrtrichtung
+      if (naechster && dx * (naechster.x - m.x) + dy * (naechster.y - m.y) > 0) wert -= 5;   // nicht über den Rest der Linie
+      return { n, x, y, wert };
+    }).sort((a, b) => b.wert - a.wert);
+    const p = punkte[0];
+    el.hidden = false; el.dataset.seite = p.n;
+    el.style.position = 'absolute'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px';   // Lage (Geometrie); Aussehen im CSS
+    const ursprung = { rechts: '0 50%', links: '100% 50%', unten: '50% 0', oben: '50% 100%' }[p.n];
+    const schieben = { rechts: 'translate(0,-50%)', links: 'translate(-100%,-50%)', unten: 'translate(-50%,0)', oben: 'translate(-50%,-100%)' }[p.n];
+    const luft = { rechts: 'translate(14px,0)', links: 'translate(-14px,0)', unten: 'translate(0,14px)', oben: 'translate(0,-14px)' }[p.n];   // Abstand zur Yacht in Bildschirm-px
+    el.style.transformOrigin = ursprung; el.style.transform = `${schieben} scale(var(--kehr, 1)) ${luft}`;
+    const warum = !z.ziele ? 'Etappe erreicht' : P.restPunkte(S) === 0 ? 'Keine Punkte mehr' : 'Kein Weiterkommen';
+    el.innerHTML = `<span class="yacht-knoepfe-text">${warum}</span>
+      <button type="button" class="knopf knopf-hell" data-aktion="zurueck">Zurück</button>
+      <button type="button" class="knopf knopf-gelb" data-aktion="fertig">Zug beenden</button>`;
+  }
+
   function bindePlan() {
     let start = null, geste = null;
     // FR-04: Kurslinie hat Vorrang vor dem Verschieben der Karte.
@@ -325,7 +368,7 @@
     // nur ein früheres Loslassen oder echtes Ziehen.
     const TOL = 14;
     ipad.addEventListener('pointerdown', e => {
-      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay')) return;
+      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe')) return;
       kursPruefen();
       const z = S.zug, f = zelleBei(e), fac = planEl.getBoundingClientRect().width / BW;
       const R0 = Math.max(30, CW * fac * 0.9);   // Trefferradius in Bildschirm-px
@@ -359,7 +402,7 @@
     // Langer Druck: kein Kontextmenü (Bild sichern, Auswahl) über dem Plan, solange die Linie gilt
     ipad.addEventListener('contextmenu', e => { if (linieAktiv() && !e.target.closest('.hud > *, .handkante')) e.preventDefault(); });
     ipad.addEventListener('pointerdown', e => {
-      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay')) return;
+      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe')) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
       try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
     });
@@ -409,6 +452,7 @@
       el.firstElementChild.style.transform = `rotate(${s.kurs * 45}deg)`;
       el.classList.toggle('aktiv', i === S.aktiv);
     });
+    yachtKnoepfe();
     // Wind: Pfeil zeigt, wohin der Wind weht
     const ziel = (S.wind * 45 + 180) % 360;
     if (windWinkel === null) windWinkel = ziel;
