@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219183143';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219183802';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -786,10 +786,20 @@
      und Zug bestätigen gibt es nur hochkant. */
   const QUER = MODUS === 'hand' && window.matchMedia ? matchMedia('(orientation: landscape) and (max-height: 520px)') : null;
   if (QUER) QUER.addEventListener('change', () => zeichneHand(handNr));
+  // Fläche neu messen, wenn sich Fenster, Ausrichtung oder sichtbarer Bereich ändern (z. B. Safari-Leisten, schmaleres Logbuch)
+  const querNeuMessen = () => { const el = $('#phone-' + handNr), q = el && el.querySelector('.quer'); if (q && S) renderQuer(handNr, el); };
+  if (QUER) { addEventListener('resize', querNeuMessen); addEventListener('orientationchange', () => setTimeout(querNeuMessen, 300)); if (window.visualViewport) visualViewport.addEventListener('resize', querNeuMessen); }
   let querKam = null;   // { s, tx, ty } in Pixeln der .quer-plan-Fläche
   const QUER_MAX = 8;
   function querMasse(el) {
-    const plan = el.querySelector('.quer-plan'), W = plan.clientWidth || 1, H = plan.clientHeight || 1, a = B.bild.w / B.bild.h;
+    // Tatsächlich sichtbare Fläche von .quer-plan: getBoundingClientRect, beschnitten auf den sichtbaren Bereich
+    // (visualViewport: in Safari quer ist 100vh grösser als das Sichtbare), in CSS-Pixeln der Fläche.
+    const plan = el.querySelector('.quer-plan'), r = plan.getBoundingClientRect(), vv = window.visualViewport;
+    const sx = r.width / (plan.offsetWidth || r.width || 1), sy = r.height / (plan.offsetHeight || r.height || 1);
+    const sichtB = vv ? vv.offsetLeft + vv.width : innerWidth, sichtH = vv ? vv.offsetTop + vv.height : innerHeight;
+    const W = Math.max(1, (Math.min(r.right, sichtB) - Math.max(r.left, 0)) / (sx || 1));
+    const H = Math.max(1, (Math.min(r.bottom, sichtH) - Math.max(r.top, 0)) / (sy || 1));
+    const a = B.bild.w / B.bild.h;
     const PH = H, PW = H * a;   // Welt: der Plan in voller Höhe der Fläche (Grundmassstab 1)
     return { plan, W, H, PW, PH };
   }
