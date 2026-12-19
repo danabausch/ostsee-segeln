@@ -99,25 +99,29 @@
         <img class="plan-bild" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt="Spielplan Ostsee von Kiel bis Bornholm" draggable="false">
         <div id="hafenwuerfel"></div>
         <svg class="plan-ebene" id="ebene" aria-hidden="true"></svg>
-        <div class="windpfeil" id="windpfeil">
-          <svg viewBox="0 0 100 100" role="img" aria-label="Windpfeil"><g>
+        ${S ? S.skipper.map((sk, i) => `<div class="yacht" id="yacht-${i}">${yachtSvg(sk.farbe)}</div>`).join('') : ''}
+      </div>
+      <div class="windrose-overlay ecke-${roseEcke}" id="windrose" role="img" aria-label="Wind aus West">
+        <div class="windrose-scheibe">
+          <span class="wr-n">N</span><span class="wr-o">O</span><span class="wr-s">S</span><span class="wr-w">W</span>
+          <svg class="windrose-pfeil" viewBox="0 0 100 100" aria-hidden="true"><g>
             <path d="M50 4 L74 36 L58.5 33.5 L58.5 90 L41.5 90 L41.5 33.5 L26 36 Z" fill="#96DAFD" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>
             <path d="M41.5 81 L50 72 L58.5 81" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>
           </g></svg>
         </div>
-        ${S ? S.skipper.map((sk, i) => `<div class="yacht" id="yacht-${i}">${yachtSvg(sk.farbe)}</div>`).join('') : ''}
       </div>
       <div class="hud" id="hud"></div>
       <div class="karten-buehne" id="buehne"><div class="kartenhalter" id="kartenhalter"></div></div>
       ${HOT ? '<aside class="handkante" id="handkante" data-zustand="offen"></aside><div id="ueber"></div>' : ''}
       <div class="meldung" id="meldung" role="status" aria-live="polite"></div>`;
-    planEl = $('#plan', ipad); ebeneEl = $('#ebene', ipad); windEl = $('#windpfeil svg', ipad); hudEl = $('#hud', ipad);
+    planEl = $('#plan', ipad); ebeneEl = $('#ebene', ipad); windEl = $('#windrose .windrose-pfeil', ipad); hudEl = $('#hud', ipad);
     buehneEl = $('#buehne', ipad); meldungEl = $('#meldung', ipad); handEl = $('#handkante', ipad); ueberEl = $('#ueber', ipad);
     buehneEl.addEventListener('click', () => { if (fachKarte) { fachKarte = null; return zeichneAlles(); } planAktion({ typ: 'karte_schliessen' }); });
     windWinkel = null;
     yachtEls = S ? S.skipper.map((_, i) => $('#yacht-' + i, ipad)) : [];
     gebautFuer = anzahl;
     if (!ipad._gebunden) { bindePlan(); ipad._gebunden = true; }
+    bindeRose($('#windrose', ipad));
     if (OS.pruefen) {
       OS.pruefen.baue(planEl);
       OS.pruefen.verbinde({
@@ -157,9 +161,19 @@
     const versteckt = HOT && S && !zoom && handHoehe > 100 && !startOffen && S.zug.phase !== 'sieg' && (oben ? yMin < handHoehe + 30 : yMax > VH - handHoehe - 30);
     // Die Kamera bewegt sich nur, wenn sich dieser Schlüssel ändert: Eintritt in „ziehen“ (neuer Wurf),
     // in „ausweichen“, Sitzwechsel usw. In „gesetzt“ bleibt sie stehen, damit ein zweiter Tipp trifft.
-    const schluessel = zoom ? 'zoom:' + S.id + ':' + S.zugNr + ':' + S.zug.wurfNr + (S.zug.phase === 'ausweichen' ? ':ausweichen' : '') : versteckt ? 'hand:' + S.aktiv + ':' + S.zugNr : 'plan';
+    // Zugwechsel (Dans Wunsch): Zu Beginn jedes Zugs zeigt der Plan den Ausschnitt um die Yacht am Zug.
+    const zugBeginn = S && !zoom && !startOffen && (S.zug.phase === 'start' || S.zug.phase === 'aussetzen');
+    const schluessel = zoom ? 'zoom:' + S.id + ':' + S.zugNr + ':' + S.zug.wurfNr + (S.zug.phase === 'ausweichen' ? ':ausweichen' : '')
+      : zugBeginn ? 'zug:' + S.id + ':' + S.zugNr + ':' + S.aktiv + ':' + (HOT ? ipad.dataset.hand || '' : '')
+      : versteckt ? 'hand:' + S.aktiv + ':' + S.zugNr : 'plan';
     if (zoomZuletzt === schluessel && kameraFuer === planEl) return;
     eigeneKamera = false; zoomZuletzt = schluessel; kameraFuer = planEl;
+    if (zugBeginn) {
+      // Yacht (und Yachten in der Nähe) mittig in der freien Fläche über bzw. unter der Handkante
+      const m = mitte(aktiv().pos.r, aktiv().pos.c), frei = VH - handHoehe;
+      const s = Math.max(1.4, Math.min(3, 32 / CW));
+      return setzeKamera({ s, tx: VW / 2 - m.x * s, ty: (oben ? handHoehe : 0) + frei * 0.5 - m.y * s });
+    }
     if (versteckt) {
       // Vergrösserung so wählen, dass die Yacht trotz Plankante über (bzw. unter) dem Logbuch liegt
       const m = mitte(aktiv().pos.r, aktiv().pos.c), frei = VH - handHoehe;
@@ -187,7 +201,7 @@
   function bindePlan() {
     let start = null;
     ipad.addEventListener('pointerdown', e => {
-      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *')) return;
+      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay')) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
       try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
     });
@@ -219,13 +233,12 @@
     planEl.style.width = BW + 'px'; planEl.style.height = BH + 'px';
     ipad.style.setProperty('--rand', Math.max(14, (1 - 5136 / 5315) * BH + 8) + 'px');   // HUD über der Gradskala
     ebeneEl.setAttribute('viewBox', `0 0 ${BW} ${BH}`);
-    const wp = $('#windpfeil', ipad), wg = BH * 0.2;
-    Object.assign(wp.style, { left: KOMPASS.x * BW + 'px', top: KOMPASS.y * BH + 'px', width: wg + 'px', height: wg + 'px', margin: `${-wg / 2}px 0 0 ${-wg / 2}px` });
     if (!S) {   // noch keine Partie: nur der Plan und der Startbildschirm
       windEl.style.transform = 'rotate(90deg)';
       $('#hafenwuerfel', ipad).innerHTML = ''; ebeneEl.innerHTML = ''; hudEl.innerHTML = ''; buehneEl.classList.remove('offen');
       kameraNachZustand();
       if (HOT) renderHotseat();
+      roseEinpassen();
       if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
       return;
     }
@@ -243,6 +256,7 @@
     if (windWinkel === null) windWinkel = ziel;
     else { let d = ((ziel - windWinkel) % 360 + 540) % 360 - 180; if (d === -180 && z.windkarte != null && P.windkarte(z.windkarte).dreh > 0) d = 180; windWinkel += d; }
     windEl.style.transform = `rotate(${windWinkel}deg)`;
+    $('#windrose', ipad).setAttribute('aria-label', 'Wind aus ' + RICHTUNG[S.wind]);
     // Hafenwürfel
     const w = [];
     S.skipper.forEach((s, i) => s.route.forEach(x => {
@@ -319,7 +333,58 @@
     if (S.meldung && S.meldung.nr !== letzteMeldung) { if (letzteMeldung !== 0) melde(S.meldung.text); letzteMeldung = S.meldung.nr; }
     else if (letzteMeldung === 0) letzteMeldung = -1;   // erster Stand: alte Meldung nicht wiederholen
     if (HOT) { renderHotseat(); kameraNachZustand(); }
+    roseEinpassen();
     if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
+  }
+
+  /* Schwebende Windrose (Dans Wunsch, Optik IMPECCABLE in styles.css): sitzt in einer der 4 Ecken.
+     Bei jedem Zugwechsel rückt sie in die Ecke, die am weitesten von der aktiven Yacht entfernt ist
+     (die Abstände zur Handkante rechnet das CSS). Von Hand verschoben gilt bis zum nächsten Zugwechsel. */
+  let roseEcke = 'or', roseHand = false, roseZug = null;
+  function setzeRoseEcke(el, ecke) {
+    if (!el) return;
+    const alt = roseEcke; roseEcke = ecke;
+    el.classList.remove('ecke-ol', 'ecke-or', 'ecke-ul', 'ecke-ur'); el.classList.add('ecke-' + ecke);
+    if (alt !== ecke) { el.classList.add('rastet'); clearTimeout(el._rastet); el._rastet = setTimeout(() => el.classList.remove('rastet'), 300); }
+  }
+  function roseEinpassen() {
+    const el = $('#windrose', ipad); if (!el || !S) return;
+    const schluessel = S.id + ':' + S.zugNr + ':' + S.aktiv;
+    if (schluessel !== roseZug) { roseZug = schluessel; roseHand = false; }
+    if (roseHand) return;
+    // Bildschirmlage der aktiven Yacht nach der (Ziel-)Kamera
+    const m = mitte(aktiv().pos.r, aktiv().pos.c), x = kamera.tx + m.x * kamera.s, y = kamera.ty + m.y * kamera.s;
+    // freie Fläche ohne Handkante (Hot-Seat: unten bzw. oben bei gegenüber)
+    const hk = HOT && handEl && ipad.dataset.hand ? handEl.offsetHeight : 0, hkOben = HOT && ipad.hasAttribute('data-hand-oben');
+    const y0 = hkOben ? hk : 0, y1 = VH - (hkOben ? 0 : hk);
+    const ecken = { ol: [0, y0], or: [VW, y0], ul: [0, y1], ur: [VW, y1] };
+    let best = roseEcke, bd = -1;
+    for (const [e, [ex, ey]] of Object.entries(ecken)) { const d = Math.hypot(ex - x, ey - y); if (d > bd + 1) { bd = d; best = e; } }
+    setzeRoseEcke(el, best);
+  }
+  function bindeRose(el) {
+    if (!el) return;
+    let zug = null;
+    el.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      zug = { x: e.clientX, y: e.clientY, sc: ipad.getBoundingClientRect().width / VW };
+      el.classList.add('zieht');
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
+    });
+    el.addEventListener('pointermove', e => {
+      if (!zug) return;
+      el.style.translate = `${(e.clientX - zug.x) / zug.sc}px ${(e.clientY - zug.y) / zug.sc}px`;
+    });
+    const los = e => {
+      if (!zug) return;
+      e.stopPropagation(); zug = null;
+      const ip = ipad.getBoundingClientRect(), r = el.getBoundingClientRect();
+      const mx = r.left + r.width / 2 - ip.left, my = r.top + r.height / 2 - ip.top;
+      const ecke = (my < ip.height / 2 ? 'o' : 'u') + (mx < ip.width / 2 ? 'l' : 'r');
+      roseHand = true;
+      setzeRoseEcke(el, ecke); el.classList.remove('zieht'); el.style.translate = '';
+    };
+    el.addEventListener('pointerup', los); el.addEventListener('pointercancel', los);
   }
 
   /* 017 Ausweichen: die beiden Zielfelder 3 Felder quer zum Kurs (ok = befahrbar, sonst aussetzen) */
