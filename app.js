@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219225125';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219230434';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -365,22 +365,24 @@
     const sx = punkte.map(m => kamera.tx + m.x * kamera.s), sy = punkte.map(m => kamera.ty + m.y * kamera.s);
     if (Math.min(...sx) < 60 || Math.max(...sx) > VW - 60 || Math.min(...sy) < y0 + 60 || Math.max(...sy) > y1 - 60) {
       const mx = (Math.min(...punkte.map(m => m.x)) + Math.max(...punkte.map(m => m.x))) / 2, my = (Math.min(...punkte.map(m => m.y)) + Math.max(...punkte.map(m => m.y))) / 2;
-      eigeneKamera = true; setzeKamera({ s: kamera.s, tx: VW / 2 - mx * kamera.s, ty: (y0 + y1) / 2 - my * kamera.s });
+      eigeneKamera = true; setzeKamera({ s: kamera.s, tx: VW / 2 - mx * kamera.s, ty: (y0 + y1) / 2 - my * kamera.s }, wenigerBewegung());   // reduziert: springen
     }
-    const dauer = wenigerBewegung() || !el || !el.animate ? 0 : Math.min(3000, 170 * (punkte.length - 1));
+    // Absegeln ist Spielinformation (COORDINATOR): läuft immer, auch bei „Bewegung reduzieren“
+    const dauer = !el || !el.animate ? 0 : Math.min(3000, 170 * (punkte.length - 1));
+    diagSegeln = { t0: performance.now(), felder: punkte.length - 1, dauer, abgespielt: 'läuft', yacht: weg.i };
     let einmal = false;
-    const fertig = () => { if (einmal) return; einmal = true; setTimeout(() => {
+    const fertig = wie => { if (einmal) return; einmal = true; if (diagSegeln) diagSegeln.abgespielt = wie || 'ja'; setTimeout(() => {
       segelLaeuft = false; faehrt = false;
       if (el) { el.classList.remove('segelt'); el.getAnimations().forEach(x => x.cancel()); }
       const z = planSitzung ? planSitzung.zustand() : segelWartet; segelWartet = null;
       eigeneKamera = false; renderIpad(z || neu, true);
     }, 500); };
-    if (!dauer) return fertig();
+    if (!dauer) return fertig('nein (keine Animation möglich)');
     el.classList.add('segelt');
     // Kamera braucht ihren Übergang, erst dann losfahren. Sicherheitsuhr: läuft die Animation nicht (Seite im Hintergrund),
     // gibt sie den Stand trotzdem frei.
-    setTimeout(() => el.animate(punkte.map(m => ({ left: m.x + 'px', top: m.y + 'px' })), { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(fertig, fertig), 250);
-    setTimeout(fertig, 250 + dauer + 1500);
+    setTimeout(() => el.animate(punkte.map(m => ({ left: m.x + 'px', top: m.y + 'px' })), { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(() => fertig('ja'), () => fertig('abgebrochen')), 250);
+    setTimeout(() => fertig('nein (Sicherheitsuhr, Seite im Hintergrund?)'), 250 + dauer + 1500);
   }
 
   /* FR-04, Änderung Dan: Halten setzt einen Wegpunkt (gefahren wird nicht). „Fahren“ segelt den ganzen Kurs ab
@@ -866,7 +868,7 @@
   }
 
   /* ---------- Diagnose iPad (BUG-05/06): Knopf „i“ im Menü zeigt Ton, reduzierte Bewegung und den letzten Wurf ---------- */
-  let diagWurf = null, diagUhr = null;
+  let diagWurf = null, diagUhr = null, diagSegeln = null;
   function diagnoseZeigen() {
     let el = $('.diag-ipad', ipad);
     if (el) { el.remove(); clearInterval(diagUhr); return; }
@@ -880,6 +882,7 @@
         + `Bewegung reduzieren: ${wenigerBewegung() ? 'JA' : 'nein'} · Würfelwurf zeigen: ${wurfZeigen ? 'an' : 'aus'}\n`
         + `Würfelzone jetzt: ${zone ? zone.className : '–'}${zone && zone.dataset.augen ? ' · Augen ' + zone.dataset.augen : ''}\n`
         + (w ? `Letzter Wurf: ${w.augen} vor ${((performance.now() - w.t0) / 1000).toFixed(1)} s · Klassen ${w.klassen.join(' → ')}\n  Animation: ${w.animation || '–'}` : 'Noch kein Wurf seit dem Laden.')
+        + `\n${diagSegeln ? `Letztes Absegeln: ${diagSegeln.felder} Felder, ${diagSegeln.dauer} ms, vor ${((performance.now() - diagSegeln.t0) / 1000).toFixed(1)} s, abgespielt: ${diagSegeln.abgespielt}` : 'Noch kein Absegeln seit dem Laden.'}`
         + `\nGerät: ${navigator.userAgent.replace(/^Mozilla\/5.0 /, '').slice(0, 90)}`;
     };
     zeigen(); diagUhr = setInterval(() => { if (!el.isConnected) return clearInterval(diagUhr); zeigen(); }, 500);
