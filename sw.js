@@ -3,7 +3,7 @@
    Strategie: zuerst das Netz (kurze Frist), sonst der Speicher. Zu Hause im WLAN kommt so immer der
    aktuelle Stand, im Zug ohne Verbindung zur Quelle alles aus dem Speicher. Jede erfolgreiche Antwort
    aktualisiert den Speicher. Die Dateiliste erzeugt werkzeuge/version.sh. */
-const VERSION = '20261219200651';
+const VERSION = '20261219200920';
 const SPEICHER = 'ostsee-segeln-' + VERSION;
 const DATEIEN = [
   './',
@@ -99,8 +99,21 @@ const DATEIEN = [
   'wuerfel.css'
 ];
 
+// Bilder und Schriften ändern sich kaum: aus einem älteren Speicher übernehmen statt jedes Mal ~9 MB neu
+// zu laden (über Mobilfunk dauerte die Installation sonst lange, und solange blieb der alte Stand aktiv).
+// Code und Seiten kommen immer frisch vom Netz. Fehlt ein Bild, wird es beim ersten Gebrauch gespeichert.
+const BLEIBT = /^assets\/(karten\/|fonts\/|icon|spielplan\.jpg)/;
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SPEICHER).then(c => c.addAll(DATEIEN.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(SPEICHER);
+    await c.addAll(DATEIEN.filter(u => !BLEIBT.test(u)).map(u => new Request(u, { cache: 'reload' })));
+    await Promise.allSettled(DATEIEN.filter(u => BLEIBT.test(u)).map(async u => {
+      const alt = await caches.match(u);
+      if (alt) return c.put(u, alt);
+      return c.add(new Request(u, { cache: 'reload' }));
+    }));
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -109,9 +122,15 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  // Das Speichern der frischen Antwort hängt am Ereignis (waitUntil): iOS beendet den Worker sonst,
+  // bevor put() fertig ist, und beim nächsten Öffnen käme wieder der alte Stand.
+  let gesichert; e.waitUntil(new Promise(ok => { gesichert = ok; }));
   e.respondWith((async () => {
     const speicher = await caches.open(SPEICHER);
-    const netz = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) speicher.put(e.request, r.clone()); return r; });
+    const netz = fetch(e.request, { cache: 'no-cache' }).then(r => {
+      if (r.ok) speicher.put(e.request, r.clone()).then(gesichert, gesichert); else gesichert();
+      return r;
+    }, f => { gesichert(); throw f; });
     // cache:'no-cache' / 'reload': GitHub Pages liefert max-age=600; ohne das kämen bis 10 Min. alte Dateien
     // aus dem HTTP-Cache des Browsers (Dans iPad blieb nach dem Veröffentlichen auf dem alten Stand).
     // Versionierte Dateien (?v=…): Gehört die Version zu diesem Speicher, passt der gespeicherte Stand.
@@ -122,7 +141,9 @@ self.addEventListener('fetch', e => {
     if (v && v !== VERSION) {
       try { return await netz; } catch (_) { return (await speicher.match(e.request, { ignoreSearch: true })) || Response.error(); }
     }
-    const frist = new Promise(ok => setTimeout(ok, 1500));
+    // Die Seite selbst (index.html) entscheidet über den Stand: ihr länger Zeit geben (4 s), sonst bleibt
+    // über ein langsames Netz der alte Stand hängen. Übrige Dateien: 1,5 s, dann der Speicher.
+    const frist = new Promise(ok => setTimeout(ok, e.request.mode === 'navigate' ? 4000 : 1500));
     try {
       const r = await Promise.race([netz, frist]);
       if (r) return r;
