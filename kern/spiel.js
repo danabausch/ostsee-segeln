@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219171707';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219173907';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -140,7 +140,7 @@
       };
     });
     Object.assign(S, {
-      variante: schnell ? 'schnell' : 'normal', anzahlHaefen: anzahl, streng: !!opt.streng,
+      variante: schnell ? 'schnell' : 'normal', anzahlHaefen: anzahl, streng: !!opt.streng, locker: !opt.streng && !!opt.locker,
       runde: demo ? 6 : 1, aktiv: Math.min(skipper.length - 1, Math.max(0, opt.beginnt | 0)), sitz: opt.sitz === 'gegen' ? 'gegen' : 'neben', zoom: false,
       wind: 6, // Wind aus West
       windStapel: mischen(S, WINDKARTEN.map(k => k.id)), windAblage: [],

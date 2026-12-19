@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219171707';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219173907';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -53,7 +53,10 @@
       // Plan: Tabs desselben Browsers (BroadcastChannel) und gekoppelte Handys (WebRTC)
       rtcPlan = RTC ? OS.transport.webrtcPlan() : null;
       const t = rtcPlan ? OS.transport.mehrere([OS.transport.broadcast(), rtcPlan]) : OS.transport.broadcast();
-      planSitzung = OS.sitzung.plan(t, OS.sitzung.laden());
+      // Ältere Partien ohne strenge Regeln: beim Laden streng, ausser bewusst locker gestartet oder die Seite läuft mit ?locker
+      const gespeichert = OS.sitzung.laden();
+      if (gespeichert && !gespeichert.streng && !gespeichert.locker && !q.has('locker')) gespeichert.streng = true;
+      planSitzung = OS.sitzung.plan(t, gespeichert);
     }
   } else if (HAND_RTC) {
     rtcHand = OS.transport.webrtcHand({ id: q.get('id') });
@@ -648,7 +651,7 @@
       return { name: (w.namen[i] || '').trim() || `Skipper ${i + 1}`, farbe: f.farbe, farbname: f.farbname };
     });
     startOffen = false; startWahl = null; siegVersteckt = false; wechsel = null; handManuell = null; fachKarte = null;
-    planAktion({ typ: 'neu', optionen: { skipper, variante: w.variante, sitz: w.sitz, beginnt, streng: !q.has('locker') } });
+    planAktion({ typ: 'neu', optionen: { skipper, variante: w.variante, sitz: w.sitz, beginnt, streng: !q.has('locker'), locker: q.has('locker') } });
   }
 
   /* =========================================================
