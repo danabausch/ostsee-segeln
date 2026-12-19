@@ -1114,7 +1114,7 @@
      version.sh schreibt denselben Stand in die ?v= der Tags in index.html und in app.js, kern/regeln.js,
      kern/spiel.js (OS_STAND). Weicht etwas ab, lief ein Teil aus einem alten Speicher. */
   (function stand() {
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219181458';   // Stand dieser Datei, setzt werkzeuge/version.sh
+    const STAND = (window.OS_STAND || {})['app.js'];
     const tags = [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
       .map(e => ((e.getAttribute('src') || e.getAttribute('href')).match(/[?&]v=(\d{14})\b/) || [])[1]).filter(Boolean);
     const teile = Object.assign({ 'kern/regeln.js': null, 'kern/spiel.js': null }, window.OS_STAND || {});
