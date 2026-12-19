@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219232536';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219232758';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -756,7 +756,7 @@
       case 'belt': belt(S, a.richtung); break;
       case 'warten': case 'wegsegeln':   // Wartefeld: nochmal würfeln (alte Spielstände in „wartewahl“: der Wurf zählt als 1 von 3)
         if (S.zug.phase === 'wartewahl') Object.assign(S.zug, { warten: 1, phase: 'start', augen: 0, ziele: null });
-        else if (S.zug.phase === 'warten' && S.zug.warten < 3) Object.assign(S.zug, { phase: 'start', augen: 0, ziele: null });
+        else if (S.zug.phase === 'warten' && S.zug.warten < 3 && (a.nach == null || a.nach === S.zug.warten)) Object.assign(S.zug, { phase: 'start', augen: 0, ziele: null });   // nach: Wurfnummer, die das Gerät gesehen hat (iPad und iPhone tippen gleichzeitig → nur ein Wurf)
         break;
       case 'ausweichen': if (S.zug.phase === 'ausweichen' && nachDemZiehen(S, a.seite)) { S.zug.phase = 'gesetzt'; zugFertig(S); } break;
       case 'sturm_hafen': sturmHafen(S, a.skipper, a.hafen); break;

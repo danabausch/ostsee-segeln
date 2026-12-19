@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219232536';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219232758';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -476,16 +476,15 @@
     } else if (z.phase === 'start') {
       const spi = !sk.spiMast && sk.spi.includes('sack');
       if (P.kannBelt(S)) status = titel('Grosse Belt-Passage', 'Vor dem Würfeln 3 Felder nach Nord oder Süd?');
-      else if (dWarte) status = titel('Wartefeld', `Nur mit einer 1 weiter (Wurf ${(z.warten || 0) + 1} von 3).` + (handys ? ` Würfeln auf dem iPhone von ${esc(sk.name)}.` : ''));
+      else if (dWarte) status = titel('Wartefeld', `Nur mit einer 1 weiter (Wurf ${(z.warten || 0) + 1} von 3).`);
       else if (sk.angebot || nyhavnOffen(S.aktiv)) status = titel('Im Logbuch', 'Hafenkarten wählen');
-      else if (handys) status = `Würfeln auf dem iPhone von ${esc(sk.name)}`;   // BUG-15: Dock bleibt sichtbar, gewürfelt wird am Handy
       knoepfe = (P.kannBelt(S) ? k('belt', 'Nord', false, false, ' data-wert="nord"') + k('belt', 'Süd', false, false, ' data-wert="sued"') : '')
         + ((sk.angebot || nyhavnOffen(S.aktiv)) ? k('logbuch-oeffnen', 'Logbuch', false) : '')
         + (spi ? k('spi-setzen', 'Spi setzen', false, false, ` data-wer="${S.aktiv}"`) : sk.spiMast ? k('bergen', 'Spi bergen', false, false, ` data-wer="${S.aktiv}"`) : '')
-        + (handys ? '' : k('wuerfeln', dWarte ? `Würfeln (${(z.warten || 0) + 1} von 3)` : 'Würfeln', true));
+        + k('wuerfeln', dWarte ? `Würfeln (${(z.warten || 0) + 1} von 3)` : 'Würfeln', true);   // Dan (BUG-15): Würfeln auch mit iPhones am iPad
     } else if (z.phase === 'warten' || z.phase === 'wartewahl') {
-      status = titel('Wartefeld', `Keine 1 (Wurf ${z.warten || 1} von 3).` + (handys ? ` Nochmal würfeln auf dem iPhone von ${esc(sk.name)}.` : ''));
-      if (!handys) knoepfe = k('warten-wuerfeln', `Nochmal würfeln (${(z.warten || 1) + 1} von 3)`, true);
+      status = titel('Wartefeld', `Keine 1 (Wurf ${z.warten || 1} von 3).`);
+      knoepfe = k('warten-wuerfeln', `Nochmal würfeln (${(z.warten || 1) + 1} von 3)`, true, false, ` data-nach="${z.warten || 0}"`);
     } else if (z.phase === 'kartenstapel') {
       status = 'Eine 6: Ereigniskarte ziehen'; knoepfe = k('kurs-zurueck', 'Zurück', false, true) + k('kurs-fahren', 'Fahren', true, true);
     } else if (z.phase === 'karte') {
@@ -1129,7 +1128,7 @@
   const fertigText = z => z.gezogen || z.sprung ? 'Zug beenden' : 'Nicht ziehen, Zug beenden';
   // Wartefeld (Frage 25): nach dem 1. Wurf ohne 1 die Wahl, danach nur noch „Nochmal würfeln“
   const warteKnoepfe = z => (z.phase === 'wartewahl' ? `<button type="button" class="knopf knopf-hell" data-aktion="wegsegeln">Wegsegeln (${z.augen})</button>` : '')
-    + `<button type="button" class="knopf knopf-gelb" data-aktion="warten">Nochmal würfeln${z.phase === 'warten' ? ` (${z.warten + 1}/3)` : ''}</button>`;
+    + `<button type="button" class="knopf knopf-gelb" data-aktion="warten" data-nach="${z.warten || 0}">Nochmal würfeln${z.phase === 'warten' ? ` (${z.warten + 1}/3)` : ''}</button>`;
   function zugKnoepfe() {
     const z = S.zug;
     if (z.linie && !z.sprung) return segelnKnopf(z);   // FR-04: „Fahren“ = Zug beenden; „Zurück“ gibt es nur für die Linie an der Yacht
@@ -2048,7 +2047,7 @@
     else if (a === 'karte') senden({ typ: 'karte', wahl: b.dataset.wahl });
     else if (a === 'belt') senden({ typ: 'belt', richtung: b.dataset.wert });
     else if (a === 'ausweichen') senden({ typ: 'ausweichen', seite: b.dataset.wert });
-    else if (a === 'warten') senden({ typ: 'warten' });
+    else if (a === 'warten') senden({ typ: 'warten', nach: b.dataset.nach ? +b.dataset.nach : undefined });   // nur ein Wurf, auch wenn iPad und iPhone gleichzeitig tippen
     else if (a === 'wegsegeln') senden({ typ: 'wegsegeln' });
     else if (a === 'bewegung') sensorErlauben();
     else if (a === 'sturm-hafen') senden({ typ: 'sturm_hafen', skipper: +b.dataset.wer, hafen: b.dataset.hafen });
@@ -2065,7 +2064,7 @@
     else if (a === 'hand') leisteSetzen(handEl.dataset.zustand === 'offen' ? 'versteckt' : 'offen');
     else if (a === 'kurs-fahren') kursFahren();
     else if (a === 'hafen-waehlen') { if (b.dataset.wer != null) senden({ typ: 'sturm_hafen', skipper: +b.dataset.wer, hafen: b.dataset.hafen }); else senden({ typ: 'karte', wahl: b.dataset.hafen }); }
-    else if (a === 'warten-wuerfeln') { senden({ typ: 'warten' }); senden({ typ: 'wuerfeln', vorgabe: vorgabe() }); }
+    else if (a === 'warten-wuerfeln') { senden({ typ: 'warten', nach: b.dataset.nach ? +b.dataset.nach : undefined }); senden({ typ: 'wuerfeln', vorgabe: vorgabe() }); }
     else if (a === 'logbuch-oeffnen') leisteSetzen('offen');
     else if (a === 'diagnose') diagnoseZeigen();
     else if (a === 'logbuch-auf') { logbuchAuf[+b.dataset.wer] = S.zugNr; zeichneHand(+b.dataset.wer); }

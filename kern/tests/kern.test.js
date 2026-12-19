@@ -273,6 +273,11 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   N3 = P.anwenden(P.anwenden(N3, { typ: 'warten', von: 'plan' }), { typ: 'wuerfeln', von: 'plan', vorgabe: 6 });
   ok(N3.zug.phase === 'nichts' && !N3.zug.karte, '6 im 3. Wurf: ohne Karte, Zug zu Ende');
   N3 = P.anwenden(N3, { typ: 'fertig', von: 'plan' }); ok(N3.aktiv === 1 && N3.skipper[0].pos.r === wr && N3.skipper[0].pos.c === wc, 'nach 3 Würfen bleibt die Yacht auf dem Wartefeld');
+  // BUG-15: iPad und iPhone tippen gleichzeitig „Nochmal würfeln“ → nur ein weiterer Wurf
+  { let D = P.anwenden(P.anwenden(X, { typ: 'warten', von: 'plan', nach: 1 }), { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+    const D2 = P.anwenden(P.anwenden(D, { typ: 'warten', von: 'plan', nach: 1 }), { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+    ok(D.zug.warten === 2 && D2.zug.warten === 2 && D2.zug.phase === 'warten', 'Doppeltipp Nochmal würfeln: nur ein Wurf');
+    const W2 = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 }); ok(W2.zug.phase === 'warten' && W2.zug.warten === 1, 'zweiter Würfeln-Tipp ohne Nochmal wirkt nicht'); }
   let K = auf(); K.karteStapel = ['006'].concat(K.karteStapel.filter(x => x !== '006'));
   K = P.anwenden(K, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 });
   ok(K.zug.phase === 'warten' && !K.zug.karte && K.zug.phase !== 'kartenstapel', 'Wartefeld: 6 zählt nicht (keine Ereigniskarte)');
