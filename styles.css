@@ -707,8 +707,15 @@ body.einzel-iphone:not(:has(.phone > .steuerstand)) .app-stand:not(.warnung){col
    Marken und Yachten behalten ihre Bildschirmgrösse über --s (Zoomfaktor der Welt).
    Safe Area: Notch/Dynamic Island links oder rechts, Home-Indikator unten.
    ========================================================= */
+/* Breite des Logbuchs: Inhalt 27 % (220–260 px) plus Rand nur auf der Seite der Kamera-Insel.
+   iOS meldet die Safe Area quer links UND rechts; die Insel sitzt aber nur auf einer Seite.
+   DEV setzt data-insel="links|rechts" auf .quer (aus screen.orientation); ohne Angabe gilt beidseitig. */
+body{--quer-r:env(safe-area-inset-right, 0px);--quer-l:env(safe-area-inset-left, 0px)}
+body:has(.quer[data-insel="links"]){--quer-r:6px}
+body:has(.quer[data-insel="rechts"]){--quer-l:0px}
+body{--quer-lb:calc(clamp(220px, 27vw, 260px) + var(--quer-r))}
 .quer{
-  position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1fr) min(300px, 40%);
+  position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1fr) var(--quer-lb);
   background:var(--himmel);color:var(--tinte);
 }
 .quer-plan{position:relative;overflow:hidden;background:var(--see);touch-action:none;cursor:grab}
@@ -729,42 +736,47 @@ body.einzel-iphone:not(:has(.phone > .steuerstand)) .app-stand:not(.warnung){col
 .quer-yacht.eigen{width:22px;height:22px;outline:2px solid var(--farbe,#0000FE);outline-offset:2px}
 
 .quer-hinweis{
-  position:absolute;top:max(10px, env(safe-area-inset-top, 0px));left:max(10px, calc(env(safe-area-inset-left, 0px) + 4px));
+  position:absolute;top:max(12px, env(safe-area-inset-top, 0px));left:max(26px, calc(var(--quer-l) + 4px));
   background:#fff;border-radius:10px;padding:5px 11px;font:600 14px/1.3 var(--ui);box-shadow:0 1px 4px rgba(0,0,0,.25);
 }
 .quer-hinweis b{color:#C8103F}
 .quer-knoepfe{
   position:absolute;display:flex;flex-direction:column;gap:8px;
-  left:max(10px, calc(env(safe-area-inset-left, 0px) + 4px));bottom:max(10px, env(safe-area-inset-bottom, 0px));
+  left:max(26px, calc(var(--quer-l) + 4px));bottom:max(12px, env(safe-area-inset-bottom, 0px));
 }
 .quer-knoepfe .rundknopf{width:40px;height:40px;font:700 22px/1 var(--ui)}
 .quer-knoepfe .rundknopf svg{width:20px;height:20px}
 
 .quer-logbuch{
   display:flex;flex-direction:column;min-height:0;min-width:0;border-left:2px solid #fff;
-  padding-right:env(safe-area-inset-right, 0px);
+  padding-right:var(--quer-r);
 }
-.quer-kopf{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:max(10px, env(safe-area-inset-top, 0px)) 12px 6px 14px}
-.quer-wort{font:400 20px/1 var(--marke);color:#0000FE}
-.quer-kopf span:last-child{font-size:13px;color:var(--tinte-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quer-kopf{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:max(8px, env(safe-area-inset-top, 0px)) 8px 4px 10px}
+.quer-wort{font:400 17px/1 var(--marke);color:#0000FE}
+.quer-kopf span:last-child{font-size:12px;color:var(--tinte-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .quer-kopf b{color:var(--tinte)}
-.quer-logbuch .route{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-left:12px}
-.quer-logbuch .route li{height:36px;min-height:0;grid-template-columns:32px minmax(0,1fr) auto;padding-right:6px;cursor:pointer}
-.quer-logbuch .route .ort{font-size:16px}
+.quer-logbuch .route{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-left:8px}
+.quer-logbuch .route li{height:31px;min-height:0;grid-template-columns:28px minmax(0,1fr) auto;padding-right:0;cursor:pointer;border-bottom-width:1.5px}
+.quer-logbuch .route .nr{min-width:22px;height:19px;font-size:11.5px;line-height:19px}
+.quer-logbuch .route .ort{font-size:15px}
 .quer-logbuch .route .ort small{display:none}
-.quer-logbuch .route .meta{font-size:13px;gap:2px}
-.quer-logbuch .route .griff{width:36px;height:36px}
+.quer-logbuch .route .meta{font-size:12px;gap:0;white-space:nowrap}
+.quer-logbuch .route .meta svg{width:13px;height:13px}
+.quer-logbuch .route .griff{width:30px;height:31px;margin-right:0}
+.quer-logbuch .route .griff svg{width:14px;height:14px}
 .quer-logbuch .route li:active:not(.zieht){background:rgba(255,255,255,.7)}
 .quer-fuss{
-  background:var(--marine);color:#fff;display:flex;align-items:baseline;gap:10px;
-  padding:9px 14px max(9px, env(safe-area-inset-bottom, 0px));font-size:14px;
+  background:var(--marine);color:#fff;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:8px;
+  padding:6px 10px max(6px, env(safe-area-inset-bottom, 0px));font-size:12px;line-height:1.25;
 }
-.quer-fuss b{font:700 22px/1 var(--zahl);white-space:nowrap}
-.quer-fuss span{color:#D3DAFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Fuss läuft in Marine bis an den Bildschirmrand, Text bleibt ausserhalb der Insel */
+.quer-fuss{margin-right:calc(-1 * var(--quer-r));padding-right:calc(10px + var(--quer-r))}
+.quer-fuss b{font:700 19px/1 var(--zahl);white-space:nowrap}
+.quer-fuss span{color:#D3DAFF}
 /* Im Quermodus: Standanzeige unten rechts auf dem Plan, links vom Logbuch */
 body.einzel-iphone:has(.quer) .app-stand:not(.warnung){
   top:auto;bottom:max(4px, env(safe-area-inset-bottom, 0px));
-  right:calc(min(300px, 40vw) + 8px);
+  right:calc(var(--quer-lb) + 8px);
   background:rgba(255,255,255,.62);color:rgba(14,42,71,.72);border-radius:6px;padding:1px 7px;
 }
 
