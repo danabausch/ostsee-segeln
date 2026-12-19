@@ -1210,3 +1210,13 @@ button.chip-spi{cursor:pointer}
 .hafen-wahl:active::after{background:#fff}
 @keyframes hafen-wahl-puls{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
 @media (prefers-reduced-motion: reduce){.hafen-wahl::before{animation:none}}
+
+/* Querkarte iPhone: Bug in Fahrtrichtung (Dan-CR). JS setzt --kurs (0° = Nord) auf .quer-yacht.
+   Eine Spitze in Yachtfarbe mit weissem Rand sitzt aussen am Punkt und zeigt in die letzte Fahrtrichtung. */
+.quer-yacht[style*="--kurs"]::after{
+  content:"";position:absolute;left:50%;top:50%;width:0;height:0;
+  border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:9px solid var(--farbe,#0000FE);
+  transform:translate(-50%,-50%) rotate(var(--kurs)) translateY(-15px);
+  filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 1px 1px rgba(0,0,0,.4));
+}
+.quer-yacht.eigen[style*="--kurs"]::after{transform:translate(-50%,-50%) rotate(var(--kurs)) translateY(-18px)}

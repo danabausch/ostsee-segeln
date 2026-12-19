@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219230700';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219231140';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -270,7 +270,7 @@
     if (!fahrtEndeOk(S, M, l)) { melde(S, 'Dort kann die Fahrt nicht enden.'); return false; }
     z.fahrten.push({ pos: { ...sk.pos }, kurs: sk.kurs, lauf: z.lauf, ziele: z.ziele, erreichtJetzt: z.erreichtJetzt, spiGeborgen: !!z.spiGeborgen, phase: z.phase, spurN: (sk.spur || []).length });
     spurDazu(sk, 'fahrt', [[sk.pos.r, sk.pos.c]].concat(weg));
-    sk.pos = { r: l.r, c: l.c }; sk.kurs = l.h; z.lauf = l; z.gezogen = true; z.phase = 'gesetzt';
+    sk.pos = { r: l.r, c: l.c }; if (l.h != null) sk.kurs = l.h; z.lauf = l; z.gezogen = true; z.phase = 'gesetzt';   // Bug zeigt in die letzte Fahrtrichtung
     const hf = G.hafenAuf(l.r, l.c), j = hf ? sk.route.findIndex(x => x.n === hf.n && !x.erreicht) : -1;
     if (j >= 0) {   // Etappenhafen: die restlichen Punkte verfallen (Entscheid 5)
       sk.route[j].erreicht = true; z.erreichtJetzt = j;
@@ -386,7 +386,7 @@
     if (!sprung && z.nachher && z.ziele && !z.ziele.includes(r * C + c)) { melde(S, 'Dort endet die Versetzung nicht auf Wasser. Wähle einen gelben Punkt.'); return false; }
     if (!sprung && z.ziele && !z.ziele.includes(r * C + c)) melde(S, 'Ausserhalb der berechneten Reichweite gesetzt.');
     const dr = Math.sign(r - sk.pos.r), dc = Math.sign(c - sk.pos.c);
-    for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
+    if (!sprung) for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;   // Sprung (Karte): Ausrichtung bleibt
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
     if (sprung) spurDazu(sk, 'sprung', [[sk.pos.r, sk.pos.c], [r, c]]);
     else { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'gesetzt', [[z.start.r, z.start.c], [r, c]]); }   // Sonderstart mit gelbem Punkt: Weg unbekannt, gerade (gestrichelt)

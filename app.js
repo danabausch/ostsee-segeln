@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219230700';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219231140';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -368,12 +368,18 @@
       eigeneKamera = true; setzeKamera({ s: kamera.s, tx: VW / 2 - mx * kamera.s, ty: (y0 + y1) / 2 - my * kamera.s }, wenigerBewegung());   // reduziert: springen
     }
     // Absegeln ist Spielinformation (COORDINATOR): läuft immer, auch bei „Bewegung reduzieren“
-    const dauer = !el || !el.animate ? 0 : Math.min(3000, 170 * (punkte.length - 1));
+    // Dan: langsamer (≈350 ms pro Feld, höchstens ≈4 s), Bug dreht in jede Schrittrichtung, kurz und weich
+    const dauer = !el || !el.animate ? 0 : Math.min(4000, 350 * (punkte.length - 1));
     diagSegeln = { t0: performance.now(), felder: punkte.length - 1, dauer, abgespielt: 'läuft', yacht: weg.i };
     let einmal = false;
     const fertig = wie => { if (einmal) return; einmal = true; if (diagSegeln) diagSegeln.abgespielt = wie || 'ja'; setTimeout(() => {
       segelLaeuft = false; faehrt = false;
-      if (el) { el.classList.remove('segelt'); el.getAnimations().forEach(x => x.cancel()); }
+      if (el) {
+        const sv = el.firstElementChild, nk = (neu.skipper[weg.i] || {}).kurs;   // Endrichtung fest setzen, sonst dreht die Yacht nach dem Abbrechen nochmal
+        if (sv && nk != null) sv.style.transform = `rotate(${nk * 45}deg)`;
+        el.getAnimations({ subtree: true }).forEach(x => x.cancel());
+        requestAnimationFrame(() => el.classList.remove('segelt'));
+      }
       const z = planSitzung ? planSitzung.zustand() : segelWartet; segelWartet = null;
       eigeneKamera = false; renderIpad(z || neu, true);
     }, 500); };
@@ -381,7 +387,19 @@
     el.classList.add('segelt');
     // Kamera braucht ihren Übergang, erst dann losfahren. Sicherheitsuhr: läuft die Animation nicht (Seite im Hintergrund),
     // gibt sie den Stand trotzdem frei.
-    setTimeout(() => el.animate(punkte.map(m => ({ left: m.x + 'px', top: m.y + 'px' })), { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(() => fertig('ja'), () => fertig('abgebrochen')), 250);
+    // Drehung: je Schritt die Richtung (8 Kurse), über den kürzeren Weg; Drehung im ersten Drittel des Schritts
+    const n = weg.p.length - 1, kurse = [];
+    for (let j = 1; j <= n; j++) { const dr = Math.sign(weg.p[j][0] - weg.p[j - 1][0]), dc = Math.sign(weg.p[j][1] - weg.p[j - 1][1]); const h = DR.findIndex((x, q) => x === dr && DC[q] === dc); kurse.push(h < 0 ? (kurse.length ? kurse[kurse.length - 1] : 0) : h); }
+    const start = S.skipper[weg.i].kurs == null ? kurse[0] : S.skipper[weg.i].kurs;
+    let winkel = start * 45; const dreh = [{ offset: 0, transform: `rotate(${winkel}deg)` }];
+    kurse.forEach((h, j) => { let d = ((h * 45 - winkel) % 360 + 540) % 360 - 180; const a = winkel; winkel += d;
+      dreh.push({ offset: j / n, transform: `rotate(${a}deg)` }, { offset: Math.min(1, (j + 0.35) / n), transform: `rotate(${winkel}deg)` }); });
+    dreh.push({ offset: 1, transform: `rotate(${winkel}deg)` });
+    const svg = el && el.firstElementChild;
+    setTimeout(() => {
+      if (svg && svg.animate) svg.animate(dreh, { duration: dauer, easing: 'linear', fill: 'forwards' });
+      el.animate(punkte.map(m => ({ left: m.x + 'px', top: m.y + 'px' })), { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(() => fertig('ja'), () => fertig('abgebrochen'));
+    }, 250);
     setTimeout(() => fertig('nein (Sicherheitsuhr, Seite im Hintergrund?)'), 250 + dauer + 1500);
   }
 
@@ -1581,7 +1599,7 @@
       const p = querMitte(m, h.r, h.c), cls = x.erreicht ? ' erreicht' : naechstes === x ? ' naechstes' : '';
       return `<span class="quer-hafen${cls}" style="left:${p.x}px;top:${p.y}px">${ROEM[j]}</span>`;
     }).join('');
-    const yachten = S.skipper.map((o, j) => { const p = querMitte(m, o.pos.r, o.pos.c); return `<span class="quer-yacht${j === i ? ' eigen' : ''}${j === S.aktiv ? ' dran' : ''}" style="left:${p.x}px;top:${p.y}px;--farbe:${o.farbe}" title="${esc(o.name)}"></span>`; }).join('');
+    const yachten = S.skipper.map((o, j) => { const p = querMitte(m, o.pos.r, o.pos.c); return `<span class="quer-yacht${j === i ? ' eigen' : ''}${j === S.aktiv ? ' dran' : ''}" style="left:${p.x}px;top:${p.y}px;--farbe:${o.farbe};--kurs:${(o.kurs || 0) * 45}deg" title="${esc(o.name)}"></span>`; }).join('');
     // FR-08: Die geplante Kurslinie (z.plan aus dem Spielstand) läuft live mit, in der Yachtfarbe, mit Wegpunkten.
     // Liegt in der Welt (wandert mit Pan/Zoom); Strichbreite bleibt am Bildschirm gleich. Klassen: .quer-kurs, .quer-wegpunkt
     let linie = '';
