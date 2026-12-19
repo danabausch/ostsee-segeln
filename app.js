@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219173907';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219175839';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -489,16 +489,20 @@
       klein += ` · Wurf ${z.augen}${z.karte ? ' + Karte' : ''}${z.spi ? ' · unter Spi' : ''}`;
       knoepfe = zugKnoepfe();
     }
+    if (z.phase === 'wartewahl') { gross = `Wurf ${z.augen}`; klein += ' · Wartefeld'; knoepfe = warteKnoepfe(z); }
+    if (z.phase === 'warten') { gross = `Wurf ${z.augen}`; klein += ` · Wartefeld, Wurf ${z.warten} von 3`; knoepfe = warteKnoepfe(z); }
     if (z.phase === 'windkarte') gross = 'Wind dreht';
     if (z.phase === 'sieg') gross = 'gewinnt!';
     return `<div class="wurftafel"><span class="punkt" style="width:14px;height:14px;border-radius:50%;background:${sk.farbe};box-shadow:0 0 0 2px #fff"></span>
       <div class="tafel-text"><small>${klein}</small><strong>${gross}</strong></div>${knoepfe}</div>`;
   }
   const kannFertig = z => z.gezogen || (z.ziele && z.ziele.length === 0);
+  // Wartefeld (Frage 25): nach dem 1. Wurf ohne 1 die Wahl, danach nur noch „Nochmal würfeln“
+  const warteKnoepfe = z => (z.phase === 'wartewahl' ? `<button type="button" class="knopf knopf-hell" data-aktion="wegsegeln">Wegsegeln (${z.augen})</button>` : '')
+    + `<button type="button" class="knopf knopf-gelb" data-aktion="warten">Nochmal würfeln${z.phase === 'warten' ? ` (${z.warten + 1}/3)` : ''}</button>`;
   function zugKnoepfe() {
     const z = S.zug;
-    const warten = z.warten && z.warten < 3 && !z.gezogen ? `<button type="button" class="knopf knopf-hell" data-aktion="warten">Nochmal würfeln (${z.warten}/3)</button>` : '';
-    return warten + `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>
+    return `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>
         <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>Zug fertig</button>`;
   }
 
@@ -870,13 +874,21 @@
         if (!hot) return `<section class="steuerstand">${gross}</section>`;
         return `<section class="steuerstand">${gross}<p class="anweisung">${esc(k.anweisung)}</p><p class="wirkung">${esc(P.wirkungText(S, w))}</p><div class="knoepfe">${kartenKnoepfe(w)}</div></section>`;
       }
+      case 'wartewahl': case 'warten': {
+        const d = G.wartefeld(z.start.r, z.start.c), name = d ? esc(d.name) : 'die Durchfahrt';
+        const text = z.phase === 'wartewahl'
+          ? `Du liegst vor ${name}. Wegsegeln: normaler Zug mit ${z.augen}${z.augen === 5 ? ', danach dreht der Wind' : z.augen === 6 ? ', mit Ereigniskarte' : ''}. Nochmal würfeln: Du versuchst die Durchfahrt, dieser Wurf zählt als 1. von 3 und bleibt ohne Folgen.`
+          : `Keine 1 (Wurf ${z.warten} von 3). Für ${name} braucht es eine 1.`;
+        return `<section class="steuerstand"><div class="gross"><div class="wuerfel${rollt ? ' rollt' : ''}">${augenHtml(z.augen)}</div><div class="felder">Wartefeld<small>${z.phase === 'wartewahl' ? 'Wegsegeln oder Durchfahrt?' : 'nur mit einer 1'}</small></div></div>
+          <p class="zeile">${text}</p><div class="knoepfe">${bergen}${warteKnoepfe(z)}</div></section>`;
+      }
       case 'nichts':
         return `<section class="steuerstand"><h2>${z.karte ? esc(P.ereigniskarte(z.karte).titel) : 'Zug beenden'}</h2><p class="zeile">${esc(z.notiz || '')}</p>
           <div class="knoepfe">${bergen}<button type="button" class="knopf knopf-gelb" data-aktion="fertig">Zug fertig</button></div></section>`;
       case 'ziehen': case 'gesetzt': {
         const formel = z.nur ? 'Nur 1 Feld' : `${z.augen}${z.sauna ? ' × 2 Sauna' : ''}${z.bonus ? (z.bonus > 0 ? ' + ' + z.bonus : ' − ' + (-z.bonus)) : ''}${z.bonusAlt ? (z.bonusAlt > 0 ? ' + ' : ' − ') + Math.abs(z.bonusAlt) : ''}${z.basis !== z.augen * (z.sauna ? 2 : 1) + (z.bonus || 0) + (z.bonusAlt || 0) ? ' + 1 Shelter' : ''}${z.spi ? ', × 2 Spi' : ''}`;
         const leer = z.ziele && z.ziele.length === 0;
-        const hinweis = z.warten && !z.gezogen ? `Wartefeld: Für die Durchfahrt braucht es eine 1. Nochmal würfeln (${z.warten} von 3) oder normal weitersegeln.`
+        const hinweis = z.warten && !z.gezogen ? 'Die 1 ist da: Setz die Yacht in die Durchfahrt.'
           : z.sprung ? 'Die Yacht ist versetzt. Zug fertig?'
           : z.gezogen ? 'Yacht gesetzt. Passt es? Dann Zug fertig.'
           : leer ? 'Kein Feld erreichbar. Die Yacht bleibt liegen.'
@@ -884,7 +896,7 @@
         return `<section class="steuerstand"><div class="gross"><div class="wuerfel${rollt ? ' rollt' : ''}">${augenHtml(z.augen)}</div>
           <div class="felder">${z.ziele ? z.punkte + ' Felder' : z.sprung ? 'Versetzt' : 'Etappe!'}<small>${z.ziele ? (formel === String(z.augen) ? 'gewürfelt' : formel) : z.sprung ? 'Ereigniskarte' : 'Restliche Punkte verfallen.'}</small></div></div>
           <p class="zeile">${hinweis}${z.augen === 5 ? ' Nach dem Zug dreht der Wind.' : ''}${z.nochmal ? ' Danach würfelst du noch einmal.' : ''}</p>
-          <div class="knoepfe">${bergen}${z.warten && z.warten < 3 && !z.gezogen ? `<button type="button" class="knopf knopf-hell" data-aktion="warten">Nochmal würfeln</button>` : ''}${hot ? `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>` : ''}
+          <div class="knoepfe">${bergen}${hot ? `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>` : ''}
           <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>Zug fertig</button></div></section>`;
       }
       case 'ausweichen':
@@ -991,6 +1003,7 @@
     else if (a === 'belt') senden({ typ: 'belt', richtung: b.dataset.wert });
     else if (a === 'ausweichen') senden({ typ: 'ausweichen', seite: b.dataset.wert });
     else if (a === 'warten') senden({ typ: 'warten' });
+    else if (a === 'wegsegeln') senden({ typ: 'wegsegeln' });
     else if (a === 'sturm-hafen') senden({ typ: 'sturm_hafen', skipper: +b.dataset.wer, hafen: b.dataset.hafen });
     else if (a === 'bergen') senden({ typ: 'spi_bergen', skipper: +b.dataset.wer });
     else if (a === 'angebot-ende') senden({ typ: 'angebot_ende', skipper: +b.dataset.wer });
