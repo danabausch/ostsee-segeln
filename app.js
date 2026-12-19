@@ -15,6 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219171429';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -365,7 +366,14 @@
       const wert = Math.min(frei, 260) - 0.25 * Math.hypot(x - VW / 2, y - (y0 + y1) / 2);
       if (wert > bw) { bw = wert; best = [x, y]; }
     }
-    return best || [VW / 2, (y0 + y1) / 2];
+    if (!best) return [VW / 2, (y0 + y1) / 2];
+    // etwas Leben: ±40 px versetzt, solange der Punkt im freien Wasser bleibt
+    for (let k = 0; k < 8; k++) {
+      const x = best[0] + (Math.random() * 80 - 40), y = Math.min(y1, Math.max(y0, best[1] + (Math.random() * 80 - 40)));
+      const px = (x - kamera.tx) / kamera.s, py = (y - kamera.ty) / kamera.s;
+      if (G.feld(Math.floor((py / BH - B.cell.y0) / B.cell.h), Math.floor((px / BW - B.cell.x0) / B.cell.w)) === '.') return [x, y];
+    }
+    return best;
   }
   function wuerfelFaellt(n) {
     const zone = $('#wurfzone', ipad); if (!zone || !WURF_ZIEL[n]) return;
@@ -1068,6 +1076,30 @@
 
   if (planSitzung && $('#ipad')) renderIpad(planSitzung.zustand());
   skaliere();
+
+  /* ---------- App-Stand: unauffällig anzeigen, laut warnen bei gemischten Dateien ----------
+     version.sh schreibt denselben Stand in die ?v= der Tags in index.html und in app.js, kern/regeln.js,
+     kern/spiel.js (OS_STAND). Weicht etwas ab, lief ein Teil aus einem alten Speicher. */
+  (function stand() {
+    const STAND = (window.OS_STAND || {})['app.js'];
+    const tags = [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
+      .map(e => ((e.getAttribute('src') || e.getAttribute('href')).match(/[?&]v=(\d{14})\b/) || [])[1]).filter(Boolean);
+    const teile = Object.assign({ 'kern/regeln.js': null, 'kern/spiel.js': null }, window.OS_STAND || {});
+    const abweichend = tags.filter(v => v !== STAND).length + Object.values(teile).filter(v => v !== STAND).length;
+    const t = String(STAND || ''), lesbar = t.length === 14 ? `${+t.slice(6, 8)}.${+t.slice(4, 6)}. ${t.slice(8, 10)}:${t.slice(10, 12)}` : '?';
+    const el = document.createElement('div');
+    el.className = 'app-stand' + (abweichend ? ' warnung' : '');
+    el.setAttribute('role', abweichend ? 'alert' : 'note');
+    if (abweichend) {
+      el.textContent = 'App unvollständig aktualisiert – bitte mit Netz neu öffnen';
+      el.title = 'Stand ' + lesbar + '. Abweichende Dateien: ' + abweichend;
+      el.style.cssText = 'position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));translate:-50% 0;z-index:200;padding:8px 14px;border-radius:10px;background:#F81B50;color:#fff;font:600 14px/1.3 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.35);text-align:center;max-width:90vw';
+    } else {
+      el.textContent = 'Stand ' + lesbar;
+      el.style.cssText = 'position:fixed;left:max(6px,env(safe-area-inset-left));bottom:max(3px,env(safe-area-inset-bottom));z-index:200;padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.6);color:rgba(14,42,71,.75);font:500 10px/1.4 system-ui,sans-serif;pointer-events:none';
+    }
+    document.body.appendChild(el);
+  })();
 
   /* Selbsttest ohne Bedienung (?selbsttest, siehe werkzeuge/selbsttest.js) */
   if (q.has('selbsttest')) { const st = document.createElement('script'); st.src = 'werkzeuge/selbsttest.js?v=' + Date.now(); document.body.appendChild(st); }
