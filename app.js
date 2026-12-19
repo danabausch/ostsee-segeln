@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219231140';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219231352';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -396,7 +396,15 @@
       dreh.push({ offset: j / n, transform: `rotate(${a}deg)` }, { offset: Math.min(1, (j + 0.35) / n), transform: `rotate(${winkel}deg)` }); });
     dreh.push({ offset: 1, transform: `rotate(${winkel}deg)` });
     const svg = el && el.firstElementChild;
+    // Dan: Das Kielwasser wächst beim Absegeln direkt hinter der Yacht (Strich, der sich Feld für Feld aufzieht).
+    // Danach zeichnet der neue Stand die Spur aus dem Spielstand an derselben Stelle.
+    const farbe = S.skipper[weg.i].farbe, pts = punkte.map(m => `${m.x.toFixed(1)},${m.y.toFixed(1)}`).join(' ');
+    const laengen = [0]; for (let j = 1; j < punkte.length; j++) laengen.push(laengen[j - 1] + Math.hypot(punkte[j].x - punkte[j - 1].x, punkte[j].y - punkte[j - 1].y));
+    const L = laengen[laengen.length - 1] || 1;
+    ebeneEl.insertAdjacentHTML('afterbegin', `<g class="spuren spuren-neu"><polyline class="spur" data-art="fahrt" points="${pts}" fill="none" stroke="${farbe}" stroke-opacity=".35" stroke-width="${(CW * 0.3).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${L} ${L}" stroke-dashoffset="${L}"/></g>`);
+    const strich = ebeneEl.querySelector('.spuren-neu polyline');
     setTimeout(() => {
+      if (strich && strich.animate) strich.animate(laengen.map((l, j) => ({ offset: j / (laengen.length - 1), strokeDashoffset: L - l })), { duration: dauer, easing: 'linear', fill: 'forwards' });
       if (svg && svg.animate) svg.animate(dreh, { duration: dauer, easing: 'linear', fill: 'forwards' });
       el.animate(punkte.map(m => ({ left: m.x + 'px', top: m.y + 'px' })), { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(() => fertig('ja'), () => fertig('abgebrochen'));
     }, 250);

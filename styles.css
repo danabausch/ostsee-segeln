@@ -1214,8 +1214,8 @@ button.chip-spi{cursor:pointer}
 /* Querkarte iPhone: Bug in Fahrtrichtung (Dan-CR). JS setzt --kurs (0° = Nord) auf .quer-yacht.
    Eine Spitze in Yachtfarbe mit weissem Rand sitzt aussen am Punkt und zeigt in die letzte Fahrtrichtung. */
 .quer-yacht[style*="--kurs"]::after{
-  content:"";position:absolute;left:50%;top:50%;width:0;height:0;
-  border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:9px solid var(--farbe,#0000FE);
+  content:"";position:absolute;left:50%;top:50%;width:12px;height:9px;
+  background:var(--farbe,#0000FE);clip-path:polygon(50% 0,100% 100%,0 100%);
   transform:translate(-50%,-50%) rotate(var(--kurs)) translateY(-15px);
   filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 1px 1px rgba(0,0,0,.4));
 }
