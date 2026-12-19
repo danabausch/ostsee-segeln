@@ -3,6 +3,26 @@
 // Ein Kommentarfeld gilt als offen, solange nicht beides erledigt ist oder Dan den Kommentar danach geändert hat.
 // Seit 08106be sind Richtungen und Durchquerungs-Sperren in der Zugberechnung wirksam.
 window.KOMMENTARE_STAND = {
+ "36,15": {
+  "grafik": true,
+  "spiel": true,
+  "text": "Gehört zum Starthafen Kiel"
+ },
+ "37,15": {
+  "grafik": true,
+  "spiel": true,
+  "text": "Gehört zum Starthafen Kiel"
+ },
+ "37,14": {
+  "grafik": false,
+  "spiel": true,
+  "text": "Gehört zum Starthafen Kiel"
+ },
+ "38,15": {
+  "grafik": true,
+  "spiel": true,
+  "text": "Gehört zum Starthafen Kiel"
+ },
  "33,46": {
   "grafik": true,
   "spiel": true,

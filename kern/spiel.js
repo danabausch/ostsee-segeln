@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219203528';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219203759';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -120,7 +120,9 @@
     const deck = mischen(S, G.HAFEN.filter(h => h.n !== 'Kiel').map(h => h.n));
     const leute = (opt.skipper && opt.skipper.length >= 2) ? opt.skipper : [
       { name: 'Dan', farbe: '#0000FE', farbname: 'Blau' }, { name: 'Nicole', farbe: '#DA0B03', farbname: 'Rot' }];
-    const kielFelder = G.FELDER_VON_HAFEN.Kiel || [];
+    // Startplätze in Kiel: zuerst r36 c15 und r37 c15 (wie bisher, mit Ausfahrt nach Norden), dann die übrigen Hafenfelder
+    const kielAlle = G.FELDER_VON_HAFEN.Kiel || [], kielZuerst = [36 * C + 15, 37 * C + 15].filter(j => kielAlle.includes(j));
+    const kielFelder = kielZuerst.concat(kielAlle.filter(j => !kielZuerst.includes(j)));
     const kiel = G.hafenNach('Kiel');
     const kielFeld = i => { const j = kielFelder[i % Math.max(1, kielFelder.length)]; return j != null ? { r: (j / C) | 0, c: j % C } : { r: kiel.r, c: kiel.c }; };
     const demoRouten = [['Heiligenhafen', 'Burg', 'Bagenkop', 'Rødby', 'Klintholm', 'København', 'Ystad', 'Sassnitz', 'Marstal', 'Svendborg'],

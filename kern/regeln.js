@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219203528';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219203759';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -45,6 +45,9 @@
     // Dans Feldprüfung (2026-12-19, pruefung/dan-feldtypen.jsonl): reine Untiefen und Wasser ohne Kommentar,
     // [Zeile, Spalte, Typ]. Spezialfelder mit Kommentar sind hier nicht dabei.
     [[1, 41, '~'], [2, 19, '~'], [4, 35, '~'], [6, 57, '~'], [7, 28, '~'], [7, 29, '~'], [8, 28, '~'], [8, 55, '~'], [9, 27, '~'], [9, 42, '.'], [10, 11, '~'], [11, 25, '~'], [11, 43, '.'], [13, 36, '.'], [13, 37, '~'], [14, 9, '~'], [14, 14, '~'], [14, 15, '~'], [15, 19, '~'], [15, 56, '~'], [16, 11, '~'], [16, 25, '~'], [17, 9, '~'], [17, 25, '~'], [17, 34, '.'], [17, 46, '~'], [17, 53, '~'], [17, 54, '~'], [18, 20, '~'], [19, 25, '~'], [23, 14, '~'], [23, 32, '~'], [23, 35, '~'], [24, 9, '~'], [24, 16, '~'], [24, 22, '~'], [24, 37, '~'], [24, 38, '~'], [25, 19, '~'], [25, 22, '~'], [25, 37, '~'], [26, 12, '~'], [27, 9, '~'], [30, 26, '~'], [31, 48, '~'], [32, 46, '.'], [34, 25, '~'], [35, 13, '~'], [35, 24, '~'], [35, 45, '~'], [38, 49, '~'], [40, 49, '~']].forEach(([r, c, z]) => setze(r, c, z));
+    // Starthafen Kiel (Dan, Prüfansicht 2026-12-19 20:24, „Gehört zum Starthafen Kiel“): h12 v4 = r37 c14 ist Hafenfeld.
+    // Mit r36 c15, r37 c15 und r38 c15 (schon gelb) bildet es den Hafen Kiel. Das Start/Ziel-Emblem r38 c14 bleibt Land.
+    setze(37, 14, 'H');
     // Spezialfeld h47 v10 (Dan): befahrbar, nur nach Osten offen (Richtungen in richtungen.js)
     setze(31, 49, '.');
     // Dans Feldprüfung, dritte Runde (2026-12-19): befahrbare Küstenteilquadrate (Land → Wasser, im Plan bleibt
