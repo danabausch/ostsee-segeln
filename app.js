@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219220322';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219221008';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -731,7 +731,8 @@
         <button type="button" class="rundknopf" data-aktion="zoom" aria-pressed="${S.zoom}" aria-label="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}" title="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${S.zoom ? '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>' : '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>'}</svg>
         </button>${siegKnopf}${klackKnopf}${koppelnKnopf}${diagKnopf}${neuKnopf}
-        <label class="reich-schalter" title="Gilt für ${esc(sk.name)}"><input type="checkbox" data-aktion="reich" ${reichAn(sk) ? 'checked' : ''}><span>Erreichbare Felder zeigen</span></label>`;
+        <label class="reich-schalter" title="Gilt für ${esc(sk.name)}"><input type="checkbox" data-aktion="reich" ${reichAn(sk) ? 'checked' : ''}><span>Erreichbare Felder zeigen</span></label>
+        <label class="reich-schalter wurf-schalter" title="Gilt für dieses iPad"><input type="checkbox" data-aktion="wurf-zeigen" ${wurfZeigen ? 'checked' : ''}><span>Würfelwurf zeigen</span></label>`;
     menueHtml = menue;   // FR-07: im Hot-Seat steht das Menü im Kopf der Handleiste, nicht mehr links auf dem Plan
     hudEl.innerHTML = `
       ${HOT ? '' : `<div class="seitenleiste">${menue}</div>`}
@@ -752,6 +753,7 @@
     roseEinpassen();
     // FR-01: Bei jedem neuen Wurf fällt der 3D-Würfel auf den Plan (Augenzahl aus dem Kern)
     // (neue Partie oder erstes Zeichnen: kein Würfel; nur ein neuer Wurf derselben Partie)
+    ipad.dataset.wurf = wurfZeigen ? 'zeigen' : 'aus';
     if (wuerfelParkt) wuerfelParken();   // FR-06: kleiner Würfel an der Rose (auch nach Neuaufbau des iPads)
     if (!ipadWurf || ipadWurf.id !== S.id) { if (ipadWurf) { wuerfelParkt = false; const zn = $('#wurfzone', ipad); if (zn) zn.classList.remove('wirft', 'liegt', 'weg', 'geparkt'); } ipadWurf = { id: S.id, nr: z.wurfNr }; }
     else if (ipadWurf.nr !== z.wurfNr) { ipadWurf.nr = z.wurfNr; if (z.augen) wuerfelFaellt(z.augen); }
@@ -770,7 +772,7 @@
       const zone = $('#wurfzone', ipad), w = diagWurf;
       el.textContent = `Stand ${OS_STAND['app.js']}\n`
         + `Ton (Würfelgeräusch): ${klackAn ? 'an' : 'aus'} · AudioContext ${ton.zustand()}\n`
-        + `Bewegung reduzieren: ${wenigerBewegung() ? 'JA (Würfel springt, keine Animation)' : 'nein'}\n`
+        + `Bewegung reduzieren: ${wenigerBewegung() ? 'JA' : 'nein'} · Würfelwurf zeigen: ${wurfZeigen ? 'an' : 'aus'}\n`
         + `Würfelzone jetzt: ${zone ? zone.className : '–'}${zone && zone.dataset.augen ? ' · Augen ' + zone.dataset.augen : ''}\n`
         + (w ? `Letzter Wurf: ${w.augen} vor ${((performance.now() - w.t0) / 1000).toFixed(1)} s · Klassen ${w.klassen.join(' → ')}\n  Animation: ${w.animation || '–'}` : 'Noch kein Wurf seit dem Laden.')
         + `\nGerät: ${navigator.userAgent.replace(/^Mozilla\/5.0 /, '').slice(0, 90)}`;
@@ -781,6 +783,9 @@
   /* ---------- FR-01: 3D-Würfel auf dem iPad (Optik IMPECCABLE in wuerfel.css) ---------- */
   let ipadWurf = null, wurfUhren = [];
   let klackAn = localStorage.getItem('ostsee-klack') !== 'aus';
+  // BUG-06 (Dan, Variante C): „Würfelwurf zeigen“, pro Gerät, Standard AN, auch bei „Bewegung reduzieren“.
+  // #ipad[data-wurf="zeigen"|"aus"]; aus: der Würfel liegt sofort am Ziel (ohne Flug).
+  let wurfZeigen = localStorage.getItem('ostsee-wurf') !== 'aus';
   // Endwinkel je Augenzahl (Übergabe IMPECCABLE): Grundwinkel + volle Umdrehungen
   const WURF_ZIEL = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] };
   // FR-06 (Dan): Der Würfel landet in der Mitte des gerade sichtbaren Spielplans (ohne Handkante); 2,5 s darf er Felder verdecken.
@@ -822,6 +827,13 @@
     Object.entries({ '--sx': zx + zuf(-120, 120) + 'px', '--sy': (gegen ? -90 : VH + 90) + 'px', '--zx': zx + 'px', '--zy': zy + 'px',
       '--rx': rx + 'deg', '--ry': ry + 'deg', '--rz': zuf(-20, 20) + 'deg' }).forEach(([k, v]) => zone.style.setProperty(k, v));
     void zone.offsetWidth;
+    if (!wurfZeigen) {   // Schalter aus: ohne Flug gleich liegen, dann wie immer an die Rose
+      zone.classList.add('liegt');
+      diagWurf = { t0: performance.now(), augen: n, klassen: ['liegt (ohne Flug)'], animation: 'aus (Schalter)' };
+      if (klackAn) wurfUhren.push(setTimeout(() => ton.aufschlag(0.8), 30));
+      wurfUhren.push(setTimeout(() => { wuerfelParkt = true; wuerfelParken(); }, 2500));
+      return;
+    }
     zone.classList.add('wirft');
     diagWurf = { t0: performance.now(), augen: n, klassen: ['wirft'], animation: '' };
     setTimeout(() => { const w = zone.querySelector('.wuerfel3d'), cs = w && getComputedStyle(w); if (cs && diagWurf) diagWurf.animation = `${cs.animationName} ${cs.animationDuration} ${cs.animationPlayState}`; }, 120);
@@ -1909,6 +1921,7 @@
     else if (a === 'bergen') senden({ typ: 'spi_bergen', skipper: +b.dataset.wer });
     else if (a === 'angebot-ende') senden({ typ: 'angebot_ende', skipper: +b.dataset.wer });
     else if (a === 'sitz') senden({ typ: 'sitz' });
+    else if (a === 'wurf-zeigen') { wurfZeigen = b.checked; localStorage.setItem('ostsee-wurf', wurfZeigen ? 'an' : 'aus'); ipad.dataset.wurf = wurfZeigen ? 'zeigen' : 'aus'; zeichneAlles(); }
     else if (a === 'reich') { const sk = aktiv(); localStorage.setItem('ostsee-reich-' + sk.name + '-' + sk.farbe, b.checked ? 'an' : 'aus'); zeichneAlles(); }
     else if (a === 'zoom') { eigeneKamera = false; zoomZuletzt = null; senden({ typ: 'zoom' }); }
     else if (a === 'schliessen') { zeigeKarte[wer] = null; zeichneHand(wer); }

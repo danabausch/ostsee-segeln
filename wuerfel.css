@@ -168,8 +168,13 @@
 }
 .becher-erlauben:hover{color:#fff}
 
+/* BUG-06 · Schalter „Würfelwurf zeigen“ (pro Gerät, Standard an), JS setzt #ipad[data-wurf="zeigen"|"aus"].
+   „aus“: JS setzt gleich .liegt; das Parken springt dann ohne Gleiten. */
+.ipad[data-wurf="aus"] :is(.wurfzone.geparkt,.wurfzone.geparkt .wuerfel3d,.wurfzone.geparkt .wurf-schatten){transition:none}
+
 @media (prefers-reduced-motion: reduce){
-  .wurfzone.wirft .wuerfel3d,.wurfzone.wirft .wurf-schatten{animation:none}
-  .wurfzone.geparkt,.wurfzone.geparkt .wuerfel3d,.wurfzone.geparkt .wurf-schatten{transition:none}
+  /* Reduzierte Bewegung stellt den Wurf ab, ausser der Schalter „Würfelwurf zeigen“ ist an (Dan, BUG-06) */
+  .ipad:not([data-wurf="zeigen"]) .wurfzone.wirft :is(.wuerfel3d,.wurf-schatten){animation:none}
+  .ipad:not([data-wurf="zeigen"]) :is(.wurfzone.geparkt,.wurfzone.geparkt .wuerfel3d,.wurfzone.geparkt .wurf-schatten){transition:none}
   .becher-wuerfel.rappelt,.becher-ansicht[data-becher="genug"] .becher-wuerfel::after{animation:none}
 }

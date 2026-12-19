@@ -1124,3 +1124,9 @@ button.chip-spi{cursor:pointer}
 .quer-kurs polyline:first-of-type{stroke:var(--tinte);stroke-opacity:.5}
 .quer-kurs polyline:last-of-type{stroke:#fff}
 .quer-wegpunkt{fill:var(--gelb);stroke:var(--tinte)}
+
+/* Zwei Schalter im Leistenkopf („Erreichbare Felder zeigen“, „Würfelwurf zeigen“): kompakt, Text zweizeilig */
+.hk-menue .reich-schalter{max-width:124px;line-height:1.1}
+.hk-menue .reich-schalter span{white-space:normal}
+/* Mit Menü im Kopf: Wind steht nur noch in der Windrose (Vorschlag A „einmal gesagt“), damit Platz für die Schalter bleibt */
+.hk-kopf:has(.hk-menue) .lb-wind{display:none}
