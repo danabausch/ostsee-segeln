@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219183802';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219183845';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -787,8 +787,16 @@
   const QUER = MODUS === 'hand' && window.matchMedia ? matchMedia('(orientation: landscape) and (max-height: 520px)') : null;
   if (QUER) QUER.addEventListener('change', () => zeichneHand(handNr));
   // Fläche neu messen, wenn sich Fenster, Ausrichtung oder sichtbarer Bereich ändern (z. B. Safari-Leisten, schmaleres Logbuch)
-  const querNeuMessen = () => { const el = $('#phone-' + handNr), q = el && el.querySelector('.quer'); if (q && S) renderQuer(handNr, el); };
-  if (QUER) { addEventListener('resize', querNeuMessen); addEventListener('orientationchange', () => setTimeout(querNeuMessen, 300)); if (window.visualViewport) visualViewport.addEventListener('resize', querNeuMessen); }
+  const querNeuMessen = () => { const el = $('#phone-' + handNr), q = el && el.querySelector('.quer'); if (q) querInsel(q); if (q && S) renderQuer(handNr, el); };
+  // Seite der Kamera-Insel (Notch/Dynamic Island) im Querformat, für den Safe-Area-Rand im CSS (IMPECCABLE):
+  // landscape-primary = Insel links, landscape-secondary = Insel rechts (Angabe IMPECCABLE, Dan prüft auf dem Gerät).
+  // Fallback window.orientation: 90 = Insel links, −90 = Insel rechts. Unbekannt: kein Attribut (Rand beidseitig).
+  function querInsel(q) {
+    const typ = screen.orientation && screen.orientation.type, alt = typeof window.orientation === 'number' ? window.orientation : null;
+    const seite = typ === 'landscape-primary' ? 'links' : typ === 'landscape-secondary' ? 'rechts' : !typ && alt === 90 ? 'links' : !typ && alt === -90 ? 'rechts' : null;
+    if (seite) q.dataset.insel = seite; else delete q.dataset.insel;
+  }
+  if (QUER) { if (screen.orientation) screen.orientation.addEventListener('change', querNeuMessen); addEventListener('resize', querNeuMessen); addEventListener('orientationchange', () => setTimeout(querNeuMessen, 300)); if (window.visualViewport) visualViewport.addEventListener('resize', querNeuMessen); }
   let querKam = null;   // { s, tx, ty } in Pixeln der .quer-plan-Fläche
   const QUER_MAX = 8;
   function querMasse(el) {
@@ -834,6 +842,7 @@
         <aside class="quer-logbuch"></aside>
       </div>`;
       bindeQuer(i, el);
+      querInsel(el.querySelector('.quer'));
       querKam = null;
     }
     const m = querMasse(el), welt = el.querySelector('.quer-welt');
