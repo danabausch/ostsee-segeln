@@ -270,6 +270,42 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   let E = P.anwenden(auf(), { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
   ok(E.zug.phase === 'ziehen' && E.zug.ziele.some(k => blau.includes(k)), 'Wartefeld: 1. Wurf 1 → wie bisher, auch in die Durchfahrt'); }
 
+// Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
+{ const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }
+    if (nr) X.karteStapel = [nr].concat(X.karteStapel.filter(x => x !== nr)); return P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: w }); };
+  let X = mit(null, 4), vor = { ...X.skipper[0].pos };
+  X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+  ok(X.aktiv === 1 && X.skipper[0].pos.r === vor.r && X.skipper[0].pos.c === vor.c && X.skipper[0].aussetzen === 0, 'Nicht ziehen mit 4: Zug endet, Yacht bleibt');
+  X = P.anwenden(mit(null, 5), { typ: 'fertig', von: 'plan' });
+  ok(X.zug.phase === 'windkarte', 'Nicht ziehen mit 5: Wind dreht trotzdem');
+  X = P.anwenden(mit('006', 6), { typ: 'karte', von: 'plan' }); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+  ok(X.aktiv === 1, 'Nicht ziehen nach Ereigniskarte 006: Zug endet');
+  let Y = P.neuePartie({ seed: 5 }); Y = P.anwenden(Y, { typ: 'spi_setzen', von: 'plan', skipper: 0 }); Y.wind = 6;
+  Y = P.anwenden(Y, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }); Y = P.anwenden(Y, { typ: 'fertig', von: 'plan' });
+  ok(Y.skipper[0].spiMast && Y.aktiv === 1, 'Nicht ziehen unter Spi: Spi bleibt gesetzt');
+  // Strom ohne Ziehen: vom Liegeplatz aus versetzen, auf Land liegen bleiben (ohne Aussetzen)
+  let wasser = null, land = null;
+  for (let r = 0; r < G.R - 2 && !(wasser && land); r++) for (let c = 0; c < G.C; c++) {
+    if (G.feld(r, c) !== '.' || G.hafenAuf(r, c)) continue;
+    if (!wasser && G.feld(r + 2, c) === '.' && !G.hafenAuf(r + 2, c)) wasser = { r, c };
+    if (!land && !G.befahrbar(r + 2, c)) land = { r, c };
+  }
+  X = P.anwenden(mit('009', 6, wasser), { typ: 'karte', von: 'plan' }); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+  ok(X.skipper[0].pos.r === wasser.r + 2 && X.skipper[0].pos.c === wasser.c, 'Strom ohne Ziehen: vom Liegeplatz 2 nach Süd versetzt');
+  X = mit('009', 6, land); X = P.anwenden(X, { typ: 'karte', von: 'plan' });
+  if (X.zug.phase === 'ziehen') { X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+    ok(X.skipper[0].pos.r === land.r && X.skipper[0].pos.c === land.c && X.skipper[0].aussetzen === 0, 'Strom ohne Ziehen auf Land: Yacht bleibt liegen, kein Aussetzen'); }
+  else ok(X.zug.phase === 'nichts', 'Strom ohne Ziehen auf Land: kein gültiges Ziel, aussetzen wie bisher');
+  // Strom ohne Ziehen im Hafen: liegen bleiben
+  const kiel = G.hafenNach('Kiel');
+  X = P.anwenden(mit('009', 6, { r: kiel.r, c: kiel.c }), { typ: 'karte', von: 'plan' });
+  if (X.zug.phase === 'ziehen') { X = P.anwenden(X, { typ: 'fertig', von: 'plan' }); ok(X.aktiv === 1 && G.imHafen(X.skipper[0].pos, 'Kiel'), 'Strom ohne Ziehen im Hafen: Yacht bleibt im Hafen'); }
+  else ok(false, 'Strom in Kiel: Ziehphase erwartet');
+  // Fischerruten ohne Ziehen: kein Ausweichen, keine Ausweichphase
+  X = mit('017', 6, wasser); X = P.anwenden(X, { typ: 'karte', von: 'plan' }); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+  ok(X.aktiv === 1 && X.skipper[0].pos.r === wasser.r && X.skipper[0].pos.c === wasser.c && X.skipper[0].aussetzen === 0, 'Fischerruten ohne Ziehen: kein Ausweichen, Yacht bleibt liegen');
+}
+
 // Ganze Partien bis zum Sieg (Skipper ziehen gierig Richtung Ziel)
 function spieleBisSieg(seed) {
   let V = P.neuePartie({ seed, variante: 'schnell', streng: seed % 2 === 0 }), n = 0;

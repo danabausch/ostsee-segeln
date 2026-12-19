@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219175839';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219180540';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -338,10 +338,20 @@
     return [['backbord', -2], ['steuerbord', 2]].filter(([, d]) => { const h = (k + d + 8) % 8; return G.befahrbar(r + DR[h] * 3, c + DC[h] * 3); }).map(x => x[0]);
   }
   /* Nach dem Ziehen: Stromversetzung oder Ausweichen (Karten 009/014/023/032 und 017). */
+  /* Strom/Fischerruten, wenn der Skipper nicht zieht (Dan, 2026-12-19: Nicht-Ziehen ist immer ein korrekter Zug):
+     Strom versetzt vom Liegeplatz aus, ausser die Yacht liegt in einem Hafen oder die Versetzung endet auf Land
+     oder Untiefe: dann bleibt sie liegen (ohne Aussetzen). Fischerruten (017) ohne Ziehen: kein Ausweichen. */
+  const ohneZiehenBleibt = (S, n, pos) => n.typ !== 'strom' || !!G.hafenAuf(pos.r, pos.c) || nachherSeiten(S, pos.r, pos.c).length === 0;
   function nachDemZiehen(S, seite) {
     const sk = aktiv(S), z = S.zug, n = z.nachher;
     if (!n) return true;
     let h, weit, was;
+    const ohneZiehen = !z.gezogen && !z.sprung;
+    if (ohneZiehen && ohneZiehenBleibt(S, n, sk.pos)) {
+      z.nachher = null;
+      log(S, `${esc(sk.name)} bleibt liegen${n.typ !== 'strom' ? ' (kein Ausweichen ohne Ziehen)' : G.hafenAuf(sk.pos.r, sk.pos.c) ? ' im Hafen' : ', die Versetzung endete auf Land oder Untiefe'}.`);
+      return true;
+    }
     if (!z.driftVon) z.driftVon = { ...sk.pos };
     if (n.typ === 'strom') { h = n.h; weit = 2; was = `Der Strom versetzt ${esc(sk.name)} 2 Felder nach ${RICHTUNG[h]}`; }
     else {
@@ -352,6 +362,7 @@
     }
     z.nachher = null;
     if (versetze(S, S.aktiv, h, weit)) { log(S, was + '.'); melde(S, was.replace(/<[^>]+>/g, '') + '.'); }
+    else if (ohneZiehen) log(S, `${was}: Das Feld ist nicht frei. ${esc(sk.name)} bleibt liegen.`);
     else { sk.aussetzen++; log(S, `${was}: Das Ziel ist Land oder Untiefe. ${esc(sk.name)} setzt im nächsten Zug aus.`); melde(S, `Versetzung endet auf Land oder Untiefe: ${sk.name} setzt im nächsten Zug aus.`); }
     return true;
   }
@@ -509,8 +520,9 @@
     const sk = aktiv(S), z = S.zug;
     if (['start', 'karte', 'sieg', 'ausweichen', 'wartewahl', 'warten'].includes(z.phase)) return;
     if (z.phase === 'windkarte' && S.sturm && S.sturm.wahl && S.sturm.wahl.length) return;   // erst alle Sturm-Entscheide
-    // Ohne Ziehen geht der Zug nur zu Ende, wenn kein Feld erreichbar ist (liegen bleiben ist dann erlaubt).
-    if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.gezogen && !(z.ziele && z.ziele.length === 0)) return;
+    // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
+    // Eine 5 dreht trotzdem den Wind, eine Ereigniskarte gilt wie gezogen.
+    if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.gezogen && !z.sprung && !z.nichtGezogen) { z.nichtGezogen = true; log(S, `${esc(sk.name)} zieht nicht.`); }
     if (z.phase !== 'windkarte') {
       // Dans Entscheid 16: Die Versetzung folgt auch, wenn der Zug einen Etappenhafen erreicht hat (die Etappe bleibt erreicht).
       if (z.nachher && !nachDemZiehen(S)) return;

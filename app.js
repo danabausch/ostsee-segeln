@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219175839';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219180540';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -496,14 +496,16 @@
     return `<div class="wurftafel"><span class="punkt" style="width:14px;height:14px;border-radius:50%;background:${sk.farbe};box-shadow:0 0 0 2px #fff"></span>
       <div class="tafel-text"><small>${klein}</small><strong>${gross}</strong></div>${knoepfe}</div>`;
   }
-  const kannFertig = z => z.gezogen || (z.ziele && z.ziele.length === 0);
+  // Dan: Nicht ziehen ist immer ein korrekter Spielzug. Solange nicht gezogen ist, sagt der Knopf das.
+  const kannFertig = () => true;
+  const fertigText = z => z.gezogen || z.sprung ? 'Zug fertig' : 'Nicht ziehen, Zug beenden';
   // Wartefeld (Frage 25): nach dem 1. Wurf ohne 1 die Wahl, danach nur noch „Nochmal würfeln“
   const warteKnoepfe = z => (z.phase === 'wartewahl' ? `<button type="button" class="knopf knopf-hell" data-aktion="wegsegeln">Wegsegeln (${z.augen})</button>` : '')
     + `<button type="button" class="knopf knopf-gelb" data-aktion="warten">Nochmal würfeln${z.phase === 'warten' ? ` (${z.warten + 1}/3)` : ''}</button>`;
   function zugKnoepfe() {
     const z = S.zug;
     return `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>
-        <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>Zug fertig</button>`;
+        <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>${fertigText(z)}</button>`;
   }
 
   function ereignisKarte(k) {
@@ -897,7 +899,7 @@
           <div class="felder">${z.ziele ? z.punkte + ' Felder' : z.sprung ? 'Versetzt' : 'Etappe!'}<small>${z.ziele ? (formel === String(z.augen) ? 'gewürfelt' : formel) : z.sprung ? 'Ereigniskarte' : 'Restliche Punkte verfallen.'}</small></div></div>
           <p class="zeile">${hinweis}${z.augen === 5 ? ' Nach dem Zug dreht der Wind.' : ''}${z.nochmal ? ' Danach würfelst du noch einmal.' : ''}</p>
           <div class="knoepfe">${bergen}${hot ? `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>` : ''}
-          <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>Zug fertig</button></div></section>`;
+          <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>${fertigText(z)}</button></div></section>`;
       }
       case 'ausweichen':
         return `<section class="steuerstand"><h2>Ausweichen</h2><p class="zeile">3 Felder um 90° zum Kurs (${RICHTUNG[sk.kurs]}), ohne Wind. Endet es auf Land oder Untiefe, setzt du im nächsten Zug aus.</p>
