@@ -351,6 +351,7 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   K = P.anwenden(K, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); const nh = G.naechsteHaefen({ r: 24, c: 26 }, true);
   K = P.anwenden(K, { typ: 'karte', von: 'plan', wahl: nh.haefen[0] }); const sp = K.skipper[0].spur[K.skipper[0].spur.length - 1];
   ok(sp.a === 'sprung' && sp.p.length === G.landweg({ r: 24, c: 26 }, G.hafenNach(nh.haefen[0])).length + 1 && nachbar(sp.p) && schritteOk(sp.p), '022: Sprung fährt den Weg Feld für Feld, Spur gestrichelt (sprung)');
+  { const p = sp.p, a = p[p.length - 2], b = p[p.length - 1]; ok([[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1]][K.skipper[0].eintritt].join() === [b[0] - a[0], b[1] - a[1]].join(), '022: Eintrittsrichtung = letzter Schritt des Sprungwegs'); }
   // Sturm: beide Yachten auf See laufen ihren Hafen auf dem Weg an
   let T = P.neuePartie({ seed: 21, streng: true }); T.skipper[0].pos = { r: 24, c: 26 }; T.zug.start = { r: 24, c: 26 }; T.skipper[1].pos = { r: 26, c: 24 }; T.skipper.forEach(s => { s.spiMast = false; });
   const id = P.WINDKARTEN.find(k => k.sturm === 'alle').id; T.windStapel = [id].concat(T.windStapel.filter(x => x !== id));
@@ -358,6 +359,45 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   const st = T.skipper.map(s => s.spur[s.spur.length - 1]);
   ok(st.every(x => x && x.a === 'sturm' && x.p.length > 2 && nachbar(x.p) && schritteOk(x.p)) && T.skipper.every((s, i) => s.pos.r === st[i].p[st[i].p.length - 1][0] && s.pos.c === st[i].p[st[i].p.length - 1][1]), 'Sturm: beide Yachten fahren ihren Hafen Feld für Feld an');
   ok(T.skipper.every((s, i) => { const p = st[i].p, a = p[p.length - 2], b = p[p.length - 1]; return [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1]][s.kurs].join() === [b[0] - a[0], b[1] - a[1]].join(); }), 'Sturm: Bug zeigt danach in die letzte Richtung'); }
+
+// Dan: Das Durchquerungsverbot gilt auch über den Zugwechsel (h11 v32, h22 v26, h20 v30 Røsnæs)
+{ const DR = [-1, -1, 0, 1, 1, 1, 0, -1], DC = [0, 1, 1, 1, 0, -1, -1, -1], KD = ctx.RICHTUNGEN_KEIN_DURCHQUEREN;
+  for (const [r, c, name] of [[9, 13, 'h11 v32'], [15, 24, 'h22 v26'], [11, 22, 'h20 v30 Røsnæs']]) {
+    const ax = KD[r + ',' + c]; ok(!!ax, `${name}: Durchquerungsverbot vorhanden`); if (!ax) continue;
+    // eine gesperrte Richtung h, in der die Yacht von hinten hereinfahren und vorne weiterfahren könnte
+    const h = ax.flat().find(h => { const pr = r - DR[h], pc = c - DC[h]; return G.befahrbar(pr, pc) && G.schrittOffen(pr, pc, h) && G.schrittOffen(r, c, h); });
+    if (h == null) {   // Røsnæs: Dans Richtungspfeile lassen die Achse ohnehin nicht zu (hinein von S oder hinaus nach S fehlt)
+      ok(ax.flat().every(h => !(G.befahrbar(r - DR[h], c - DC[h]) && G.schrittOffen(r - DR[h], c - DC[h], h) && G.schrittOffen(r, c, h))), `${name}: Durchfahrt in der gesperrten Achse schon durch die Richtungen ausgeschlossen`);
+      // trotzdem: Eintritt von Norden (Kurs S) gemerkt, über den Zugwechsel wirkt die Sperre auf S
+      const hs = ax.flat().find(h => G.befahrbar(r - DR[h], c - DC[h]) && G.schrittOffen(r - DR[h], c - DC[h], h));
+      if (hs != null) { let T = P.neuePartie({ seed: 5, streng: true }); const vor = { r: r - DR[hs], c: c - DC[hs] };
+        T.skipper[0].pos = { ...vor }; T.zug.start = { ...vor }; T.skipper[1].pos = { r: 36, c: 15 }; T.skipper.forEach(s => { s.spiMast = false; }); T.wind = (hs + 2) % 8;
+        T = P.anwenden(P.anwenden(P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 2 }), { typ: 'fahren', von: 'plan', weg: [[r, c]] }), { typ: 'fertig', von: 'plan' });
+        T = P.anwenden(P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'fertig', von: 'plan' }); T.wind = (hs + 2) % 8;
+        T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+        ok(T.aktiv === 0 && T.zug.startEintritt === hs && T.skipper[0].pos.r === r && !P.fahrtModell(T).weiter(T.zug.lauf, hs), `${name}: über zwei Züge Eintritt ${hs} gemerkt, weiter in derselben Richtung gesperrt`); }
+      continue;
+    }
+    let T = P.neuePartie({ seed: 5, streng: true }); const vor = { r: r - DR[h], c: c - DC[h] };
+    T.skipper[0].pos = { ...vor }; T.zug.start = { ...vor }; T.skipper[1].pos = { r: 36, c: 15 }; T.skipper.forEach(s => { s.spiMast = false; }); T.wind = (h + 2) % 8;
+    T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 2 });
+    T = P.anwenden(T, { typ: 'fahren', von: 'plan', weg: [[r, c]] }); T = P.anwenden(T, { typ: 'fertig', von: 'plan' });
+    ok(T.skipper[0].pos.r === r && T.skipper[0].pos.c === c && T.skipper[0].eintritt === h && T.aktiv === 1, `${name}: Zug 1 endet auf dem Feld, Eintritt gemerkt`);
+    T = P.anwenden(P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'fertig', von: 'plan' });
+    T.wind = (h + 2) % 8;
+    T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+    const M = P.fahrtModell(T), weiterGes = M.weiter(T.zug.lauf, h);
+    const U = JSON.parse(JSON.stringify(T)); U.skipper[0].eintritt = null; U.zug.startEintritt = null;   // alter Spielstand ohne Eintritt
+    const offen = P.fahrtModell(U).weiter(U.zug.lauf, h);
+    ok(T.aktiv === 0 && T.zug.startEintritt === h && !weiterGes && !!offen, `${name}: Zug 2 darf nicht in derselben Achse weiter (alter Stand ohne Eintritt: erlaubt)`);
+    const nb = (r + DR[h]) * G.C + (c + DC[h]), da = G.distanzen({ r, c, e: h }, true), db = G.distanzen({ r, c }, true);
+    ok(db[nb] === 1 && da[nb] !== 1, `${name}: distanzen aus dem Feld mit Eintritt berücksichtigt die Sperre`);
+    const lw = G.landweg({ r, c, e: h }, { r: r + DR[h], c: c + DC[h] });
+    ok(!lw || lw.length !== 1, `${name}: landweg aus dem Feld nicht direkt in der gesperrten Richtung`);
+    ok(P.anwenden(T, { typ: 'fertig', von: 'plan' }).aktiv === 1, `${name}: Liegenbleiben bleibt erlaubt`);
+    // andere Richtungen bleiben offen
+    ok([0, 1, 2, 3, 4, 5, 6, 7].some(g => g !== h && g !== T.wind && M.weiter(T.zug.lauf, g)), `${name}: andere Richtungen bleiben offen`);
+  } }
 
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }

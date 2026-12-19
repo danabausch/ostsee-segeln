@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219234828';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220001435';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -213,7 +213,7 @@
     opt = opt || {};
     const streng = !!opt.streng && !!SF();
     const sk = S.skipper[i];
-    if (!streng) return suche(S, i, sk.pos, punkte, spi, null);
+    if (!streng) return suche(S, i, sk.pos, punkte, spi, opt.sperre ? { sperre: opt.sperre } : null);
     const sf = SF();
     // Start in einer Durchfahrt: auf ein rotes Feld derselben Durchfahrt setzen, von dort normal
     const dIn = imDurchgang(sk.pos.r, sk.pos.c);
@@ -252,7 +252,10 @@
   const gleicherHafen = (r, c, nr, nc) => { if (r < 0 || r >= R || c < 0 || c >= C || nr < 0 || nr >= R || nc < 0 || nc >= C) return false;
     const a = HAFEN_VON_FELD[r * C + c]; return !!a && a === HAFEN_VON_FELD[nr * C + nc] && (FELDER_VON_HAFEN[a] || []).length > 1; };
   function zugModell(S, i, punkte, spi, opt) {
-    const streng = !!opt && !!SF(), sf = streng ? SF() : null;
+    const streng = !!opt && !!opt.streng && !!SF(), sf = streng ? SF() : null;
+    // Dan: Das Durchquerungsverbot gilt über den Zugwechsel. sperre = { r, c, h }: Startfeld des Zugs und die Richtung,
+    // mit der die Yacht hereinkam; von dort (ohne laufenden Kurs) darf sie nicht in derselben Achse weiter.
+    const sperre = opt && opt.sperre && opt.sperre.h != null ? opt.sperre : null;
     const wf = S.wind, legal = [];
     for (let h = 0; h < 8; h++) {
       if (h === wf) continue;                                   // nicht gegen den Wind
@@ -282,6 +285,7 @@
     const LN = bonus + 1, extra = L => (L >= 2 ? Math.min(bonus, L) : 0), maxP = punkte + bonus;
     const wechsel = spi ? 2 : 1;
     function weiter(l, h2) {
+      if (sperre && l.h == null && l.r === sperre.r && l.c === sperre.c && durchquertVerboten(l.r, l.c, sperre.h, h2)) return null;
       { const nr = l.r + DR[h2], nc = l.c + DC[h2];   // BUG-01: innerhalb desselben Hafens gratis, Kurs bleibt
         if (gleicherHafen(l.r, l.c, nr, nc) && schrittOffen(l.r, l.c, h2)) return { r: nr, c: nc, h: l.h, L: l.L, d: l.d }; }
       if (!istLegal[h2]) return null;
@@ -403,7 +407,7 @@
     const hoch = x => { heap.push(x); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (!kleiner(heap[i], heap[p])) break; [heap[i], heap[p]] = [heap[p], heap[i]]; i = p; } };
     const runter = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i;
       if (l < heap.length && kleiner(heap[l], heap[m])) m = l; if (r < heap.length && kleiner(heap[r], heap[m])) m = r; if (m === i) break; [heap[i], heap[m]] = [heap[m], heap[i]]; i = m; } } return top; };
-    const s0 = (von.r * C + von.c) * 9 + 8; kosten[s0 * 3] = 0; kosten[s0 * 3 + 1] = 0; kosten[s0 * 3 + 2] = 0; hoch([0, 0, 0, s0]);
+    const s0 = (von.r * C + von.c) * 9 + (von.e != null && von.e >= 0 && von.e < 8 ? von.e : 8); kosten[s0 * 3] = 0; kosten[s0 * 3 + 1] = 0; kosten[s0 * 3 + 2] = 0; hoch([0, 0, 0, s0]);
     let ziel = -1;
     while (heap.length) {
       const [k0, k1, k2, s] = runter(); if (fertig[s]) continue; fertig[s] = 1;
@@ -433,7 +437,7 @@
     // 0-1-Breitensuche über (Feld, Kurs): Schritte innerhalb desselben Mehrfeld-Hafens kosten 0 (BUG-01)
     const N = R * C * 9, d = new Int16Array(R * C).fill(-1), dz = new Int16Array(N).fill(32000);
     const q = new Int32Array(N * 2 + 4); let kopf = N + 2, ende = N + 2;
-    const s0 = (von.r * C + von.c) * 9 + 8; dz[s0] = 0; q[ende++] = s0;
+    const s0 = (von.r * C + von.c) * 9 + (von.e != null && von.e >= 0 && von.e < 8 ? von.e : 8); dz[s0] = 0; q[ende++] = s0;   // von.e: Eintrittsrichtung (Verbot über den Zugwechsel)
     while (kopf < ende) {
       const s = q[kopf++], cell = (s / 9) | 0, hr = s % 9, r = (cell / C) | 0, c = cell % C;
       if (d[cell] < 0 || dz[s] < d[cell]) d[cell] = dz[s];

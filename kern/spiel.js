@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219234828';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220001435';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -172,7 +172,7 @@
     S.zugNr = (S.zugNr || 0) + 1;
     S.sturm = null;
     S.zug = { phase: sk.aussetzen > 0 ? 'aussetzen' : 'start', augen: 0, wurfNr: S.zug ? S.zug.wurfNr : 0, bonus: 0, nur: 0, basis: 0, punkte: 0,
-      karte: null, wirkung: null, spi: false, nochmal: false, start: { ...sk.pos }, startKurs: sk.kurs, sauna: false, bonusAlt: 0,
+      karte: null, wirkung: null, spi: false, nochmal: false, start: { ...sk.pos }, startKurs: sk.kurs, startEintritt: sk.eintritt == null ? null : sk.eintritt, sauna: false, bonusAlt: 0,
       erreichtJetzt: null, gezogen: false, sprung: false, ziele: null, zieleVorher: null, windkarte: null, nachher: null, driftVon: null };
     S.zoom = false;
   }
@@ -189,7 +189,7 @@
       case 'spendieren': return 'Runde spendiert: Du ziehst 6 Felder. Sonst setzt du aus.';
       case 'strom': return `Du ziehst ${punkteText(S, 6)}. Danach treibt die Yacht 2 Felder nach ${RICHTUNG[w.h]}. Ziehe so, dass die Versetzung auf Wasser endet.`;
       case 'sprungZiel': { const z = naechstesZiel(sk); return z ? `Die Yacht springt nach ${z.n}. Die Etappe gilt als erreicht.` : 'Kein geplanter Hafen offen.'; }
-      case 'sprungNaechster': { const n = G.naechsteHaefen(sk.pos, !!S.streng); return !n ? '' : n.haefen.length > 1 ? `Gleich nah (${n.v} Felder): ${n.haefen.join(', ')}. Wähle den Hafen.` : `Nächstgelegener Hafen: ${n.haefen[0]} (${n.v} Felder). Die Yacht springt dorthin.`; }
+      case 'sprungNaechster': { const n = G.naechsteHaefen(von(sk), !!S.streng); return !n ? '' : n.haefen.length > 1 ? `Gleich nah (${n.v} Felder): ${n.haefen.join(', ')}. Wähle den Hafen.` : `Nächstgelegener Hafen: ${n.haefen[0]} (${n.v} Felder). Die Yacht springt dorthin.`; }
       case 'sprungLetzter': return `Die Yacht springt zurück nach ${sk.letzterHafen}.`;
       case 'ausweichen': return `Du ziehst ${punkteText(S, 6)}. Danach weichst du 3 Felder um 90° nach Backbord oder Steuerbord aus (ohne Wind). Ziehe so, dass das Ausweichen auf Wasser endet.`;
       case 'streichen': { const z = naechstesZiel(sk); return z ? `${z.n} wird aus der Route gestrichen. Die 6 verfällt.` : 'Keine Etappe offen. Die 6 verfällt.'; }
@@ -238,8 +238,12 @@
     if (z.nachher) z.ziele = z.ziele.filter(k => nachherSeiten(S, (k / C) | 0, k % C).length > 0);
   }
 
-  const modellOpt = S => { const sk = aktiv(S), z = S.zug; return { streng: !!S.streng, augen: z.nur ? 0 : z.augen, route: sk.route.map(x => x.n) }; };
-  function modell(S) { const z = S.zug; return G.zugModell(S, S.aktiv, z.punkte, z.spi, S.streng ? modellOpt(S) : null); }
+  // Durchquerungsverbot über den Zugwechsel (Dan): Startfeld und Eintrittsrichtung des Zugs
+  const sperreVon = S => { const z = S.zug; return z && z.start && z.startEintritt != null ? { r: z.start.r, c: z.start.c, h: z.startEintritt } : null; };
+  const modellOpt = S => { const sk = aktiv(S), z = S.zug; return { streng: !!S.streng, augen: z.nur ? 0 : z.augen, route: sk.route.map(x => x.n), sperre: sperreVon(S) }; };
+  function modell(S) { const z = S.zug; return G.zugModell(S, S.aktiv, z.punkte, z.spi, S.streng ? modellOpt(S) : { sperre: sperreVon(S) }); }
+  // Position mit Eintrittsrichtung für distanzen/naechsteHaefen/landweg (alte Spielstände: ohne)
+  const von = sk => ({ r: sk.pos.r, c: sk.pos.c, e: sk.eintritt == null ? null : sk.eintritt });
   // Darf eine Teilfahrt (oder der Zug) auf dem Lauf l enden? Zugmodell, dazu Strom/Fischerruten (Versetzung auf Wasser).
   function fahrtEndeOk(S, M, l) {
     const z = S.zug;
@@ -268,9 +272,9 @@
       l = n;
     }
     if (!fahrtEndeOk(S, M, l)) { melde(S, 'Dort kann die Fahrt nicht enden.'); return false; }
-    z.fahrten.push({ pos: { ...sk.pos }, kurs: sk.kurs, lauf: z.lauf, ziele: z.ziele, erreichtJetzt: z.erreichtJetzt, spiGeborgen: !!z.spiGeborgen, phase: z.phase, spurN: (sk.spur || []).length });
+    z.fahrten.push({ pos: { ...sk.pos }, kurs: sk.kurs, eintritt: sk.eintritt, lauf: z.lauf, ziele: z.ziele, erreichtJetzt: z.erreichtJetzt, spiGeborgen: !!z.spiGeborgen, phase: z.phase, spurN: (sk.spur || []).length });
     spurDazu(sk, 'fahrt', [[sk.pos.r, sk.pos.c]].concat(weg));
-    sk.pos = { r: l.r, c: l.c }; if (l.h != null) sk.kurs = l.h; z.lauf = l; z.gezogen = true; z.phase = 'gesetzt';   // Bug zeigt in die letzte Fahrtrichtung
+    sk.pos = { r: l.r, c: l.c }; if (l.h != null) { sk.kurs = l.h; sk.eintritt = l.h; } z.lauf = l; z.gezogen = true; z.phase = 'gesetzt';   // Bug zeigt in die letzte Fahrtrichtung
     const hf = G.hafenAuf(l.r, l.c), j = hf ? sk.route.findIndex(x => x.n === hf.n && !x.erreicht) : -1;
     if (j >= 0) {   // Etappenhafen: die restlichen Punkte verfallen (Entscheid 5)
       sk.route[j].erreicht = true; z.erreichtJetzt = j;
@@ -414,6 +418,7 @@
     const vorletzt = sw && sw.length > 1 ? sw[sw.length - 2] : [sk.pos.r, sk.pos.c];
     const dr = Math.sign(r - vorletzt[0]), dc = Math.sign(c - vorletzt[1]);
     if (!sprung) for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;   // Sprung (Karte): Ausrichtung bleibt
+    if (!sprung) sk.eintritt = sw ? sk.kurs : null;   // gerade gesetzt (ohne Weg): keine Eintrittsrichtung
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
     if (sprung) sprungSpur(sk, 'sprung', r, c);   // CR-09: auf dem kürzesten erlaubten Weg
     else if (sw) { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'fahrt', [[z.start.r, z.start.c]].concat(sw)); }
@@ -438,18 +443,19 @@
   /* CR-09 (Dan): Sprung/Sturm fahren sichtbar ab, auf dem kürzesten erlaubten Weg (G.landweg). Spur bleibt gestrichelt
      (Art sprung/sturm), folgt aber Feld für Feld dem Weg; ohne Weg die Gerade. Der Bug zeigt danach in die letzte Richtung. */
   function sprungSpur(sk, art, r, c) {
-    const w = G.landweg(sk.pos, { r, c });
+    const w = G.landweg(von(sk), { r, c });
     if (w && w.length) {
       spurDazu(sk, art, [[sk.pos.r, sk.pos.c]].concat(w));
       const v = w.length > 1 ? w[w.length - 2] : [sk.pos.r, sk.pos.c], dr = Math.sign(r - v[0]), dc = Math.sign(c - v[1]);
-      for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
-    } else spurDazu(sk, art, [[sk.pos.r, sk.pos.c], [r, c]]);
+      for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) { sk.kurs = h; sk.eintritt = h; }
+    } else { spurDazu(sk, art, [[sk.pos.r, sk.pos.c], [r, c]]); sk.eintritt = null; }   // gerader Sprung: keine Sperre
   }
   /* Versetzung (Strom, Ausweichen): fester Weg in Kartenrichtung, Feld für Feld (für das Abdriften), ohne Kurs. */
   function driftSpur(sk, h, r, c) {
     const p = [[sk.pos.r, sk.pos.c]]; let { r: x, c: y } = sk.pos;
     for (let k = 0; k < 60 && (x !== r || y !== c); k++) { x += DR[h]; y += DC[h]; p.push([x, y]); }
     spurDazu(sk, 'versetzt', x === r && y === c ? p : [[sk.pos.r, sk.pos.c], [r, c]]);
+    sk.eintritt = x === r && y === c && p.length > 1 ? h : null;
   }
   function spurDazu(sk, art, felder) {
     if (!sk.spur) sk.spur = [];
@@ -465,7 +471,7 @@
       if (!G.befahrbar(nr, nc)) break;
       r = nr; c = nc; n++; weg.push([r, c]);
     }
-    sk.pos = { r, c }; spurDazu(sk, 'versetzt', weg);
+    sk.pos = { r, c }; spurDazu(sk, 'versetzt', weg); if (n) sk.eintritt = h;
     return n;
   }
 
@@ -525,7 +531,7 @@
     const sk = aktiv(S), z = S.zug, w = z.wirkung, nr = z.karte;
     if (z.phase !== 'karte') return;
     let gleich = null;
-    if (w.typ === 'sprungNaechster') { gleich = G.naechsteHaefen(sk.pos, !!S.streng); if (gleich && gleich.haefen.length > 1 && !gleich.haefen.includes(wahl)) return; }
+    if (w.typ === 'sprungNaechster') { gleich = G.naechsteHaefen(von(sk), !!S.streng); if (gleich && gleich.haefen.length > 1 && !gleich.haefen.includes(wahl)) return; }
     S.karteOffen = null;
     const nichts = text => { z.phase = 'nichts'; z.notiz = text; S.zoom = false; };
     const ziehen = () => { rechne(S); z.phase = 'ziehen'; S.zoom = true; };
@@ -577,14 +583,14 @@
       if (z.spiGeborgen) { const j = sk.spi.lastIndexOf('verbraucht'); if (j >= 0) { sk.spi[j] = 'mast'; sk.spiMast = true; } }
       const f = z.fahrten.pop();
       spurKuerzen(sk, f.spurN);
-      sk.pos = f.pos; sk.kurs = f.kurs; z.lauf = f.lauf; z.ziele = f.ziele; z.erreichtJetzt = f.erreichtJetzt; z.spiGeborgen = f.spiGeborgen;
+      sk.pos = f.pos; sk.kurs = f.kurs; sk.eintritt = f.eintritt; z.lauf = f.lauf; z.ziele = f.ziele; z.erreichtJetzt = f.erreichtJetzt; z.spiGeborgen = f.spiGeborgen;
       z.gezogen = z.fahrten.length > 0; z.phase = z.fahrten.length ? 'gesetzt' : 'ziehen'; S.zoom = true;
       return;
     }
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
     if (z.spiGeborgen) { const j = sk.spi.lastIndexOf('verbraucht'); if (j >= 0) { sk.spi[j] = 'mast'; sk.spiMast = true; } z.spiGeborgen = false; }
     spurKuerzen(sk, z.spurBasis);
-    sk.pos = { ...z.start }; sk.kurs = z.startKurs; z.gezogen = false;
+    sk.pos = { ...z.start }; sk.kurs = z.startKurs; sk.eintritt = z.startEintritt; z.gezogen = false;
     if (!z.ziele && z.zieleVorher) z.ziele = z.zieleVorher;
     if (z.phase === 'gesetzt') z.phase = 'ziehen';
     S.zoom = true;
@@ -630,10 +636,10 @@
       if (!G.imSturm(k.sturm, sk.pos.r, sk.pos.c)) return;
       const hier = G.hafenAuf(sk.pos.r, sk.pos.c);
       if (hier) { S.sturm.folgen.push({ i, text: `${sk.name} liegt in ${hier.n} und bleibt dort.` }); return; }
-      const n = G.naechsteHaefen(sk.pos, !!S.streng);
+      const n = G.naechsteHaefen(von(sk), !!S.streng);
       if (!n) return;
       if (sk.gehalten.includes('044')) {
-        S.sturm.wahl.push({ i, art: 'kutterstag', haefen: n.haefen, felder: n.v, ziele: G.reichweite(S, i, 3, false) });
+        S.sturm.wahl.push({ i, art: 'kutterstag', haefen: n.haefen, felder: n.v, ziele: G.reichweite(S, i, 3, false, { sperre: sk.eintritt == null ? null : { r: sk.pos.r, c: sk.pos.c, h: sk.eintritt } }) });
         return;
       }
       if (n.haefen.length > 1) { S.sturm.wahl.push({ i, art: 'hafen', haefen: n.haefen, felder: n.v }); return; }
@@ -708,7 +714,7 @@
     S.karteOffen = null;
     if (z.nochmal && z.phase !== 'windkarte') {
       Object.assign(z, { nochmal: false, phase: 'start', augen: 0, bonus: 0, nur: 0, karte: null, wirkung: null, gezogen: false, sprung: false, sauna: false, bonusAlt: 0,
-        start: { ...sk.pos }, startKurs: sk.kurs, erreichtJetzt: null, ziele: null, zieleVorher: null, windkarte: null, notiz: null, nachher: null, driftVon: null });
+        start: { ...sk.pos }, startKurs: sk.kurs, startEintritt: sk.eintritt == null ? null : sk.eintritt, erreichtJetzt: null, ziele: null, zieleVorher: null, windkarte: null, notiz: null, nachher: null, driftVon: null });
       log(S, `${esc(sk.name)} würfelt noch einmal.`);
       return;
     }
@@ -737,7 +743,7 @@
     if (!kannBelt(S)) return;
     const sk = aktiv(S), h = richtung === 'sued' ? 4 : 0;
     const n = treibe(S, sk, h, 3);
-    lasse(sk, '035'); S.zug.start = { ...sk.pos }; sk.kurs = h;
+    lasse(sk, '035'); S.zug.start = { ...sk.pos }; sk.kurs = h; S.zug.startEintritt = sk.eintritt == null ? null : sk.eintritt;
     log(S, `${esc(sk.name)} nutzt die <b>Grosse Belt-Passage</b>: ${n} Felder nach ${RICHTUNG[h]}.`);
   }
 
