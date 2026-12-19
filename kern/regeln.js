@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219180540';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219181103';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
