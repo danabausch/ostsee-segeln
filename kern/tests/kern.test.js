@@ -377,6 +377,39 @@ function spieleBisSieg(seed) {
   ok(Z2.skipper[0].pos.c === frei.c && P.restPunkte(Z2) === 4 && Z2.zug.phase === 'ziehen' && !Z2.zug.gezogen, 'FR-04: zweimal Zurück, wieder am Start');
   ok(A(V, { typ: 'fahren', weg: schritte(V.skipper[0].pos, 0, 1) }).skipper[0].pos.r === V.skipper[0].pos.r, 'FR-04: gegen den Wind keine Fahrt');
   ok(A(basis(4), { typ: 'fahren', weg: [[frei.r, frei.c + 2]] }).zug.gezogen === false, 'FR-04: Sprung über ein Feld abgelehnt');
+  // FR-04 (Dan): Kielwasser im Spielstand
+  {
+    let Sp = basis(4); const n0 = (Sp.skipper[0].spur || []).length;
+    Sp = A(Sp, { typ: 'fahren', weg: schritte(frei, O, 2) });
+    const sp = Sp.skipper[0].spur, letzte = sp[sp.length - 1];
+    ok(sp.length === n0 + 1 && letzte.a === 'fahrt' && letzte.p.length === 3 && letzte.p[0][1] === frei.c && letzte.p[2][1] === frei.c + 2, 'FR-04: Spur hält die gefahrenen Felder (Start + 2)');
+    Sp = A(Sp, { typ: 'fahren', weg: schritte(Sp.skipper[0].pos, S_, 1) });
+    ok(Sp.skipper[0].spur.length === n0 + 2, 'FR-04: zweite Teilfahrt = zweiter Abschnitt');
+    const geladen = JSON.parse(JSON.stringify(Sp));
+    ok(JSON.stringify(geladen.skipper[0].spur) === JSON.stringify(Sp.skipper[0].spur), 'FR-04: Spur übersteht Speichern/Laden');
+    Sp = A(Sp, { typ: 'zurueck' });
+    ok(Sp.skipper[0].spur.length === n0 + 1, 'FR-04: Zurück kürzt die Spur um die letzte Fahrt');
+    Sp = A(Sp, { typ: 'zurueck' });
+    ok(Sp.skipper[0].spur.length === n0, 'FR-04: zweimal Zurück, Spur wie vor dem Zug');
+    Sp = A(Sp, { typ: 'fahren', weg: schritte(frei, O, 2) }); Sp = A(Sp, { typ: 'fertig' });
+    ok(Sp.skipper[0].spur.length === n0 + 1 && Sp.aktiv === 1, 'FR-04: nach Zug beenden bleibt die Spur');
+  }
+  // FR-04 (Dan): „Fahren = Zug beenden“: Plan im Spielstand, segeln fährt und beendet
+  {
+    let Q = basis(4);
+    Q = A(Q, { typ: 'kurs', weg: schritte(frei, O, 2).concat([[frei.r + 1, frei.c + 3]]), wp: [1] });
+    ok(Q.zug.plan && Q.zug.plan.weg.length === 3 && Q.zug.plan.d === 4 && P.restPunkte(Q) === 0 && Q.zug.plan.wp[0] === 1, 'FR-04: Plan im Zustand, Kosten über die ganze Linie (3 Felder + 1 Kurswechsel)');
+    ok(JSON.parse(JSON.stringify(Q)).zug.plan.weg.length === 3, 'FR-04: Plan übersteht Speichern/Laden');
+    const Q2 = A(basis(4), { typ: 'kurs', weg: [[frei.r - 1, frei.c]].concat(schritte(frei, O, 2)) });
+    ok(!Q2.zug.plan, 'FR-04: Plan gegen den Wind wird abgelehnt (gültiger Anfang nur)');
+    const Q3 = A(Q, { typ: 'segeln' });
+    ok(Q3.aktiv === 1 && Q3.skipper[0].pos.r === frei.r + 1 && Q3.skipper[0].pos.c === frei.c + 3 && Q3.skipper[0].spur.slice(-1)[0].p.length === 4, 'FR-04: segeln fährt den Plan, Spur da, Zug beendet');
+    const Q4 = A(basis(4), { typ: 'segeln' });
+    ok(Q4.aktiv === 1 && Q4.skipper[0].pos.c === frei.c, 'FR-04: segeln ohne Plan = liegen bleiben, Zug beendet');
+    let Q5 = A(basis(5), { typ: 'kurs', weg: schritte(frei, O, 2) }); Q5 = anwendenRoh(Q5, { typ: 'segeln', von: 'plan' });
+    ok(Q5.zug.phase === 'windstapel' && Q5.skipper[0].pos.c === frei.c + 2, 'FR-04: segeln mit 5 → Windstapel');
+    ok(anwendenRoh(A(basis(4), { typ: 'kurs', weg: schritte(frei, O, 2) }), { typ: 'segeln', von: 1 }).aktiv === 0, 'FR-04: nur der Skipper am Zug segelt');
+  }
   // Speichern/Laden mitten im Zug
   const L = JSON.parse(JSON.stringify(V)), L2 = A(L, { typ: 'fahren', weg: schritte(L.skipper[0].pos, SO, 1) });
   ok(P.restPunkte(L2) === 0 && L2.skipper[0].pos.r === frei.r + 1, 'FR-04: nach Laden mitten im Zug weiter (Kurswechsel O→SO kostet 1)');
@@ -422,6 +455,12 @@ function spieleBisSieg(seed) {
     if (drin && V2.zug.gezogen) gut++; if (!drin && !V2.zug.gezogen) gut++; if (drin !== !!V2.zug.gezogen) schlecht++;
   }
   ok(gut > 0 && schlecht === 0, `FR-04: Strom – Teilfahrt nur auf gültige Ziele (${gut} geprüft)`);
+  { // Strom-Versetzung erscheint als eigener Abschnitt der Spur
+    const l = [0, 1, 2, 3, 4, 5, 6, 7].map(h => M.weiter(z.lauf, h)).find(x => x && z.ziele.includes(x.r * G.C + x.c));
+    let V = A(St, { typ: 'fahren', weg: [[l.r, l.c]] }); V = A(V, { typ: 'fertig' });
+    const sp = V.skipper[0].spur;
+    ok(sp.length >= 2 && sp[sp.length - 1].a === 'versetzt' && sp[sp.length - 2].a === 'fahrt', 'FR-04: Strom-Versetzung als eigener Spurabschnitt');
+  }
   // Verkehrstrennungsgebiet: Linie längs im VTG darf über die Würfelpunkte hinaus (Entscheid 19), Ende ausserhalb
   let vtgOk = false;
   const sf = G.SF();

@@ -97,7 +97,8 @@
         }
         continue;
       }
-      if (!klick('#handkante .hk-zeile [data-aktion=fertig]') && !klick('#handkante .steuerstand [data-aktion=fertig]')) { log('kein Fertig in Phase ' + z.phase); break; }
+      if (!klick('#handkante .hk-zeile [data-aktion=fertig]') && !klick('#handkante .steuerstand [data-aktion=fertig]') && !klick('#handkante [data-aktion=segeln]')) { log('kein Fertig in Phase ' + z.phase); break; }
+      await schlaf(20);   // FR-04: „Fahren“ segelt auf dem iPad erst ab (ohne Kurs sofort)
     }
     const S = sitzung.zustand();
     log('ENDE: Phase ' + S.zug.phase + ', Runde ' + S.runde + ', Sieger ' + ($('.sieg h1') || {}).textContent + ', Tipps ' + tipps + ', davon direkt gesetzt ' + tippFehl + ', Schritte ' + n);

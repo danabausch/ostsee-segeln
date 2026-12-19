@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219210920';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219212243';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -221,9 +221,23 @@
   const reichAn = sk => localStorage.getItem('ostsee-reich-' + sk.name + '-' + sk.farbe) === 'an';
   const linieAktiv = () => !!(S && S.zug && (S.zug.phase === 'ziehen' || S.zug.phase === 'gesetzt') && S.zug.linie && S.zug.lauf && S.zug.ziele
     && !(OS.pruefen && OS.pruefen.an()));
-  function kursPruefen() {   // Linie verwerfen, wenn der Zug sich anders bewegt hat (Zurück, anderes Gerät, neuer Zug)
-    if (!kurs) return;
-    if (!linieAktiv() || kurs.basis !== JSON.stringify(S.zug.lauf) + S.zugNr) kurs = null;
+  function kursPruefen() {   // Linie verwerfen, wenn der Zug sich anders bewegt hat (anderes Gerät, neuer Zug)
+    if (kurs && (!linieAktiv() || kurs.basis !== JSON.stringify(S.zug.lauf) + S.zugNr)) kurs = null;
+    // Nach Neuladen oder von einem anderen Gerät: den geplanten Kurs aus dem Spielstand übernehmen
+    if (!kurs && linieAktiv() && S.zug.plan && S.zug.plan.weg.length && !kursGesendetLeer) kurs = kursAus(S.zug.plan.weg, S.zug.plan.wp);
+  }
+  let kursGesendetLeer = false;
+  // Linie aus einer Feldliste (Plan, gelber Punkt) über das Zugmodell aufbauen
+  function kursAus(weg, wp) {
+    const M = P.fahrtModell(S), z = S.zug; let l = z.lauf; const pfad = [];
+    for (const [r, c] of weg) { const h = DR.findIndex((x, k) => x === r - l.r && DC[k] === c - l.c), n = h >= 0 ? M.weiter(l, h) : null; if (!n) break; l = n; pfad.push({ r, c, l: n, ok: endeErlaubt(M, n) }); }
+    return pfad.length ? { basis: JSON.stringify(z.lauf) + S.zugNr, pfad, halt: '', wegpunkte: (wp || []).filter(k => k < pfad.length) } : null;
+  }
+  // Den gezeichneten Kurs als Plan in den Spielstand (iPhone zeigt Restpunkte, Neuladen behält ihn)
+  function kursSenden() {
+    const weg = kurs && kurs.pfad.length ? kurs.pfad.map(p => [p.r, p.c]) : [];
+    kursGesendetLeer = !weg.length;
+    planAktion({ typ: 'kurs', weg, wp: kurs ? kurs.wegpunkte || [] : [] });
   }
   function zelleBei(e) {
     const rect = planEl.getBoundingClientRect();
@@ -289,13 +303,15 @@
       vorH = p.l.h;
       g += `<circle class="kurs-knoten${p.ok ? '' : ' gesperrt'}" cx="${m.x}" cy="${m.y}" r="${CW * (p.ok ? 0.16 : 0.1)}" fill="#fff" stroke="#0E2A47" stroke-width="${CW * 0.05}"/>`;
     });
+    (kurs.wegpunkte || []).forEach(k => { const p = kurs.pfad[k]; if (!p) return; const w = mitte(p.r, p.c);
+      g += `<circle class="kurs-wegpunkt" cx="${w.x}" cy="${w.y}" r="${CW * 0.3}" fill="#FFD42A" stroke="#0E2A47" stroke-width="${CW * 0.07}"/>`; });
     const e = kurs.pfad[kurs.pfad.length - 1], m = mitte(e.r, e.c), rest = Math.max(0, z.punkte - e.l.d);
     g += `<g class="kurs-rest${rest ? '' : ' null'}" transform="translate(${m.x + CW * 0.7} ${m.y})"><rect x="0" y="${-CW * 0.55}" width="${CW * (rest > 9 ? 3.9 : 3.4)}" height="${CW * 1.1}" rx="${CW * 0.4}" fill="${rest ? '#fff' : '#FFD42A'}"/>`
       + `<text x="${CW * 0.3}" y="${CW * 0.28}" font-size="${CW * 0.8}" font-weight="700" fill="#0E2A47">${rest}<tspan font-size="${CW * 0.45}" font-weight="600" dx="${CW * 0.12}">${rest === 1 ? 'Punkt' : 'Punkte'}</tspan></text></g>`;
     if (kurs.halt) g += `<text class="kurs-halt" x="${m.x}" y="${m.y - CW * 0.9}" text-anchor="middle" font-size="${CW * 0.55}" font-weight="700" fill="#0E2A47" stroke="#fff" stroke-width="${CW * 0.14}" paint-order="stroke">${esc(kurs.halt)}</text>`;
     return g;
   }
-  function kursZeichnen() { const g = $('#kurs-ebene', ipad); if (g) g.innerHTML = kursSvg(); }
+  function kursZeichnen() { const g = $('#kurs-ebene', ipad); if (g) g.innerHTML = kursSvg(); yachtKnoepfe(); }
   // Lang tippen auf die Linie: Ring füllt sich, nach ½ s fährt die Yacht bis dorthin
   let halten = null;
   function haltenStart(j) {
@@ -311,15 +327,70 @@
       halten.uhr = requestAnimationFrame(tick);
     };
     halten.uhr = requestAnimationFrame(tick);
-    halten.fertig = setTimeout(() => { if (!halten) return; const bis = halten.j; cancelAnimationFrame(halten.uhr); halten = null; kursFahren(bis); }, HALTEN_MS);
+    halten.fertig = setTimeout(() => { if (!halten) return; const bis = halten.j; cancelAnimationFrame(halten.uhr); halten = null; kursWegpunkt(bis); }, HALTEN_MS);
   }
   function haltenAbbrechen() { if (!halten) return; cancelAnimationFrame(halten.uhr); clearTimeout(halten.fertig); halten = null; kursZeichnen(); }
-  function kursFahren(bis) {
-    const teil = kurs.pfad.slice(0, bis + 1), rest = kurs.pfad.slice(bis + 1), ende = teil[teil.length - 1];
-    if (!ende.ok) { melde('Dort kann die Fahrt nicht enden.'); kursZeichnen(); return; }
-    kurs.pfad = rest; kurs.basis = JSON.stringify(ende.l) + S.zugNr; kurs.halt = '';
-    planAktion({ typ: 'fahren', weg: teil.map(p => [p.r, p.c]) });
-    kursPruefen(); kursZeichnen();
+  /* FR-04 (Dan): Kielwasser. Jede Yacht zieht für die ganze Partie eine transparente Spur in ihrer Farbe (S.skipper[i].spur).
+     Klassen: .spur[data-art=fahrt|sprung|versetzt|sturm] (Optik IMPECCABLE); Vorgaben als Attribute. */
+  function spurSvg() {
+    let g = '';
+    S.skipper.forEach(sk => (sk.spur || []).forEach(t => {
+      const pts = t.p.map(([r, c]) => { const m = mitte(r, c); return `${m.x.toFixed(1)},${m.y.toFixed(1)}`; }).join(' ');
+      const strich = t.a === 'fahrt' ? '' : ` stroke-dasharray="${(CW * 0.35).toFixed(1)} ${(CW * 0.3).toFixed(1)}"`;
+      g += `<polyline class="spur" data-art="${t.a}" points="${pts}" fill="none" stroke="${sk.farbe}" stroke-opacity=".35" stroke-width="${(CW * 0.3).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${strich}/>`;
+    }));
+    return g ? `<g class="spuren">${g}</g>` : '';
+  }
+  /* „Fahren“: Die Yacht segelt den neuen Spurabschnitt Feld für Feld ab (bei reduzierter Bewegung springt sie). */
+  const yachtStand = {};
+  const wenigerBewegung = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function segleAb(i, sk, el) {
+    const n = (sk.spur || []).length, alt = yachtStand[i];
+    yachtStand[i] = { r: sk.pos.r, c: sk.pos.c, n, id: S.id };
+    if (vorgefahren && vorgefahren.i === i) { const v = vorgefahren; if (v.r === sk.pos.r && v.c === sk.pos.c) { vorgefahren = null; return; } }   // auf diesem iPad schon abgesegelt
+    if (!alt || alt.id !== S.id || (alt.r === sk.pos.r && alt.c === sk.pos.c) || n <= alt.n || wenigerBewegung()) return;
+    // neue Abschnitte (Fahrt, evtl. danach Versetzung) hintereinander absegeln
+    let p = [];
+    sk.spur.slice(alt.n).forEach(t => { p = p.concat(p.length ? t.p.slice(1) : t.p); });
+    const letzt = p[p.length - 1];
+    if (p.length < 2 || letzt[0] !== sk.pos.r || letzt[1] !== sk.pos.c) return;
+    const punkte = p.map(([r, c]) => { const m = mitte(r, c); return { left: m.x + 'px', top: m.y + 'px' }; });
+    if (el.animate) el.animate(punkte, { duration: Math.min(2400, 170 * (p.length - 1)), easing: 'linear' });
+  }
+
+  /* FR-04, Änderung Dan: Halten setzt einen Wegpunkt (gefahren wird nicht). „Fahren“ segelt den ganzen Kurs ab
+     (bis zum letzten Punkt, an dem die Fahrt enden darf). „Zurück“ löscht vor dem Fahren bis zum letzten Wegpunkt,
+     ohne Wegpunkt die ganze Linie; ohne Linie nimmt es die letzte Fahrt zurück (bis „Zug beenden“). */
+  function kursWegpunkt(j) {
+    if (!kurs || !kurs.pfad[j]) return;
+    kurs.wegpunkte = (kurs.wegpunkte || []).filter(k => k !== j).concat(j).sort((a, b) => a - b);
+    kursSenden(); kursZeichnen();
+  }
+  // „Fahren“ (= Zug beenden, Dan): die Yacht segelt den Kurs sichtbar ab, dann geht segeln an den Kern.
+  // Ohne Kurs bleibt sie liegen. Während des Absegelns ist die Karte an der Yacht weg.
+  let faehrt = false, vorgefahren = null;
+  function kursFahren() {
+    kursPruefen();
+    if (faehrt) return;
+    let bis = kurs ? kurs.pfad.length - 1 : -1; while (bis >= 0 && !kurs.pfad[bis].ok) bis--;
+    if (kurs && kurs.pfad.length && bis < 0) { melde('Dort kann die Fahrt nicht enden.'); return; }
+    if (bis < 0) { planAktion({ typ: 'segeln' }); return; }
+    const teil = kurs.pfad.slice(0, bis + 1), sk = aktiv(), el = yachtEls[S.aktiv];
+    kurs.pfad = teil; kursSenden();
+    const punkte = [mitte(sk.pos.r, sk.pos.c)].concat(teil.map(p => mitte(p.r, p.c))).map(m => ({ left: m.x + 'px', top: m.y + 'px' }));
+    const dauer = wenigerBewegung() || !el.animate ? 0 : Math.min(2400, 170 * teil.length);
+    faehrt = true; yachtKnoepfe();
+    vorgefahren = { i: S.aktiv, r: teil[teil.length - 1].r, c: teil[teil.length - 1].c };
+    if (dauer) el.animate(punkte, { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(a => { setTimeout(() => el.getAnimations().forEach(x => x.cancel()), 50); }).catch(() => {});
+    setTimeout(() => { faehrt = false; kurs = null; planAktion({ typ: 'segeln' }); }, dauer);
+  }
+  function kursZurueck() {   // nur vor dem Fahren: bis zum letzten Wegpunkt, ohne Wegpunkt die ganze Linie
+    kursPruefen();
+    if (!kurs || !kurs.pfad.length) return;
+    const wp = (kurs.wegpunkte || []).filter(k => k < kurs.pfad.length - 1);
+    if (wp.length) { const k = Math.max(...wp); kurs.pfad.length = k + 1; kurs.wegpunkte = kurs.wegpunkte.filter(x => x <= k); kurs.halt = ''; }
+    else kurs = null;
+    kursSenden(); kursZeichnen();
   }
 
   /* FR-04 (Dan): Ist kein Punkt mehr übrig (oder verfallen sie im Etappenhafen, oder geht es nirgends mehr hin),
@@ -330,8 +401,12 @@
   function yachtKnoepfe() {
     const el = $('#yacht-knoepfe', ipad); if (!el) return;
     const z = S && S.zug, sk = S && aktiv();
-    const zeigen = z && z.phase === 'gesetzt' && z.linie && z.gezogen && !z.sprung
-      && (!z.ziele || z.ziele.length === 0 || P.restPunkte(S) === 0) && !(OS.pruefen && OS.pruefen.an());
+    // FR-04 (Dan: „Fahren = Zug beenden“): In der Zugphase steht die Karte immer an der Yacht.
+    // Mit Linie: „Zurück“ und „Fahren“. Ohne Linie: „Liegen bleiben“ (beendet den Zug ohne Bewegung).
+    const zugPhase = z && (z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.sprung;
+    if (zugPhase) kursPruefen();
+    const linie = !!(zugPhase && kurs && kurs.pfad && kurs.pfad.length);
+    const zeigen = zugPhase && !faehrt && !(OS.pruefen && OS.pruefen.an()) && !startOffen;
     if (!zeigen) { el.hidden = true; el.innerHTML = ''; return; }
     const m = mitte(sk.pos.r, sk.pos.c), abstand = CW * 0.75;
     // Kandidaten: quer zum Kurs zuerst, dann gegen den Kurs (dort liegt die gefahrene Strecke, die ist schon weg)
@@ -357,10 +432,24 @@
     const schieben = { rechts: 'translate(0,-50%)', links: 'translate(-100%,-50%)', unten: 'translate(-50%,0)', oben: 'translate(-50%,-100%)' }[p.n];
     const luft = { rechts: 'translate(14px,0)', links: 'translate(-14px,0)', unten: 'translate(0,14px)', oben: 'translate(0,-14px)' }[p.n];   // Abstand zur Yacht in Bildschirm-px
     el.style.transformOrigin = ursprung; el.style.transform = `${schieben} scale(var(--kehr, 1)) ${luft}`;
-    const warum = !z.ziele ? 'Etappe erreicht' : P.restPunkte(S) === 0 ? 'Keine Punkte mehr' : 'Kein Weiterkommen';
-    el.innerHTML = `<span class="yacht-knoepfe-text">${warum}</span>
-      <button type="button" class="knopf knopf-hell" data-aktion="zurueck">Zurück</button>
-      <button type="button" class="knopf knopf-gelb" data-aktion="fertig">Zug beenden</button>`;
+    if (!z.linie) {   // Sonderstart mit gelben Wahlpunkten: wie bisher setzen, dann „Fahren“ beendet den Zug
+      el.dataset.modus = z.gezogen ? 'gefahren' : 'ohne';
+      el.innerHTML = `<span class="yacht-knoepfe-text">${z.gezogen ? 'Yacht gesetzt' : 'Gelben Punkt wählen'}</span>
+        <button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen ? '' : 'disabled'}>Zurück</button>
+        <button type="button" class="knopf knopf-gelb" data-aktion="fertig">${z.gezogen ? 'Fahren' : 'Liegen bleiben'}</button>`;
+    } else if (linie) {
+      const e = kurs.pfad[kurs.pfad.length - 1], rest = Math.max(0, z.punkte - e.l.d);
+      const hf = G.hafenAuf(e.r, e.c), etappe = hf && sk.route.some(x => x.n === hf.n && !x.erreicht);
+      el.dataset.modus = 'linie';
+      el.innerHTML = `<span class="yacht-knoepfe-text">${etappe ? 'Etappenhafen ' + esc(hf.n) : (rest === 1 ? '1 Punkt' : rest + ' Punkte') + ' bleiben'}</span>
+        <button type="button" class="knopf knopf-hell" data-aktion="kurs-zurueck">Zurück</button>
+        <button type="button" class="knopf knopf-gelb" data-aktion="kurs-fahren">Fahren</button>`;
+    } else {
+      el.dataset.modus = 'ohne';
+      el.innerHTML = `<span class="yacht-knoepfe-text">${!z.ziele || !z.ziele.length ? 'Kein Feld erreichbar' : 'Kurs ziehen oder'}</span>
+        <button type="button" class="knopf knopf-hell" data-aktion="kurs-zurueck" disabled>Zurück</button>
+        <button type="button" class="knopf knopf-gelb" data-aktion="kurs-fahren">Liegen bleiben</button>`;
+    }
   }
 
   /* ---------- FR-05: Karten vom Stapel ziehen (iPad) ----------
@@ -473,7 +562,7 @@
       if (!aufYacht && j < 0) return;
       e.stopImmediatePropagation(); try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* */ }
       const amEnde = j >= 0 && j === kurs.pfad.length - 1;
-      if (aufYacht) { kurs = { basis: JSON.stringify(z.lauf) + S.zugNr, pfad: [], halt: '' }; kursZeichnen(); }
+      if (aufYacht) { kurs = { basis: JSON.stringify(z.lauf) + S.zugNr, pfad: [], halt: '', wegpunkte: [] }; kursZeichnen(); }
       geste = { id: e.pointerId, x: e.clientX, y: e.clientY, bewegt: false, zeichnen: aufYacht || amEnde, los: false };
       if (j >= 0) haltenStart(j);
     }, true);
@@ -490,6 +579,7 @@
       const war = geste; geste = null;
       if (e.type === 'pointerup' && !war.bewegt) haltenAbbrechen();   // zu früh losgelassen: nicht fahren
       if (war.bewegt && kurs && !kurs.pfad.length) { if (kurs.halt) melde(kurs.halt); kurs = null; }   // kein Schritt möglich: Grund als Meldung
+      if (war.bewegt) kursSenden();
       if (!halten) kursZeichnen();
     };
     ipad.addEventListener('pointerup', kursLos, true); ipad.addEventListener('pointercancel', kursLos, true);
@@ -516,7 +606,10 @@
       const c = Math.floor((bx / BW - B.cell.x0) / B.cell.w), r = Math.floor((by / BH - B.cell.y0) / B.cell.h);
       if (OS.pruefen && OS.pruefen.an()) return OS.pruefen.tippe(r, c);
       const z = S.zug;
-      if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && (!z.linie || reichAn(aktiv()))) planAktion({ typ: 'setzen', r, c });
+      if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && z.linie && reichAn(aktiv())) {
+        // gelber Punkt (Checkbox an): günstigsten Kurs dorthin legen; gefahren wird mit „Fahren“
+        if (z.ziele && z.ziele.includes(r * C + c)) { const w = P.fahrtModell(S).weg(z.lauf, r * C + c); if (w) { kurs = kursAus(w.map(l => [l.r, l.c])); kursSenden(); kursZeichnen(); } }
+      } else if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.linie) planAktion({ typ: 'setzen', r, c });
       const kw = z.phase === 'windkarte' && S.sturm && (S.sturm.wahl || []).find(w => w.art === 'kutterstag' && w.ziele.includes(r * C + c));
       if (kw) planAktion({ typ: 'sturm_setzen', skipper: kw.i, r, c });
     });
@@ -543,6 +636,7 @@
     const belegt = {};
     S.skipper.forEach((s, i) => {
       const m = mitte(s.pos.r, s.pos.c), el = yachtEls[i], k = s.pos.r * C + s.pos.c, n = belegt[k] = (belegt[k] || 0) + 1;
+      segleAb(i, s, el);
       el.style.left = (m.x + (n - 1) * CW * 0.45) + 'px'; el.style.top = (m.y - (n - 1) * CH * 0.2) + 'px';
       el.firstElementChild.style.transform = `rotate(${s.kurs * 45}deg)`;
       el.classList.toggle('aktiv', i === S.aktiv);
@@ -563,8 +657,9 @@
       w.push(`<span class="wuerfel-hafen" title="${esc(x.n)} · ${esc(s.name)}" style="left:${left}px;top:${top}px;width:${g}px;height:${g}px;background:${s.farbe}"></span>`);
     }));
     $('#hafenwuerfel', ipad).innerHTML = w.join('');
-    // Ebene: Sturmgebiet, Reichweite, Zielringe
-    let svg = '';
+    // Ebene: Kielwasser (FR-04, Dan), Sturmgebiet, Reichweite, Zielringe. Die Spur liegt ganz unten,
+    // unter Punkten, Kurslinie und Yachten (die Yachten sind eigene Elemente darüber).
+    let svg = spurSvg();
     if (z.phase === 'windkarte' && S.sturm) {
       for (let r = 0; r < G.R; r++) for (let c = 0; c < C; c++) {
         if (G.feld(r, c) === '#' || !G.imSturm(S.sturm.karte, r, c)) continue;
@@ -818,7 +913,7 @@
   }
   // Dan: Nicht ziehen ist immer ein korrekter Spielzug. Solange nicht gezogen ist, sagt der Knopf das.
   // FR-04: übrige Punkte nach Teilfahrten ("5 Felder" vor der ersten Fahrt, danach "3 von 5 Punkten übrig")
-  const punkteGross = z => !z.ziele ? 'Etappe erreicht' : z.linie && z.fahrten && z.fahrten.length ? `${P.restPunkte(S)} von ${z.punkte} übrig` : felderText(z.punkte);
+  const punkteGross = z => !z.ziele ? 'Etappe erreicht' : z.linie && ((z.fahrten && z.fahrten.length) || z.plan) ? `${P.restPunkte(S)} von ${z.punkte} übrig` : felderText(z.punkte);
   const kannFertig = () => true;
   const fertigText = z => z.gezogen || z.sprung ? 'Zug beenden' : 'Nicht ziehen, Zug beenden';
   // Wartefeld (Frage 25): nach dem 1. Wurf ohne 1 die Wahl, danach nur noch „Nochmal würfeln“
@@ -826,9 +921,12 @@
     + `<button type="button" class="knopf knopf-gelb" data-aktion="warten">Nochmal würfeln${z.phase === 'warten' ? ` (${z.warten + 1}/3)` : ''}</button>`;
   function zugKnoepfe() {
     const z = S.zug;
+    if (z.linie && !z.sprung) return segelnKnopf(z);   // FR-04: „Fahren“ = Zug beenden; „Zurück“ gibt es nur für die Linie an der Yacht
     return `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>
         <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>${fertigText(z)}</button>`;
   }
+  // „Fahren“ (mit Kurs) bzw. „Liegen bleiben“ (ohne): fährt den Plan und beendet den Zug
+  const segelnKnopf = z => `<button type="button" class="knopf knopf-gelb" data-aktion="segeln">${z.plan && z.plan.weg.length ? 'Fahren' : 'Liegen bleiben'}</button>`;
 
   function ereignisKarte(k) {
     return `<img class="ereigniskarte" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)} ${esc(k.anweisung)}">`;
@@ -1518,16 +1616,17 @@
         const leer = z.ziele && z.ziele.length === 0;
         const hinweis = z.warten && !z.gezogen ? 'Die 1 ist da: Setz die Yacht in die Durchfahrt.'
           : z.sprung ? 'Die Yacht ist versetzt. Zug fertig?'
+          : z.linie && z.plan ? 'Der Kurs steht. „Fahren“ segelt ihn ab und beendet den Zug.'
           : z.gezogen && z.linie && z.ziele && P.restPunkte(S) > 0 ? 'Weiterfahren oder Zug beenden. Ein neuer Kurs kostet Punkte.'
           : z.gezogen ? 'Yacht gesetzt. Passt es? Dann Zug beenden.'
           : leer ? 'Kein Feld erreichbar. Die Yacht bleibt liegen.'
-          : z.linie && !reichAn(sk) ? 'Zieh von deiner Yacht eine Kurslinie, dann lang auf die Linie tippen.'
+          : z.linie && !reichAn(sk) ? 'Zieh auf dem iPad von deiner Yacht eine Kurslinie. „Fahren“ segelt sie ab, ohne Kurs bleibst du liegen.'
           : hot ? 'Tippe auf dem Plan auf ein Feld. Gelbe Punkte zeigen, wohin du kommst.' : 'Zieh deine Yacht auf dem iPad. Gelbe Punkte zeigen, wohin du kommst.';
         return `<section class="steuerstand"><div class="gross"><div class="wuerfel${rollt ? ' rollt' : ''}">${augenHtml(z.augen)}</div>
-          <div class="felder">${z.ziele ? (z.linie && z.fahrten && z.fahrten.length ? P.restPunkte(S) + ' übrig' : felderText(z.punkte)) : z.sprung ? 'Versetzt' : 'Etappe!'}<small>${z.ziele ? (z.linie && z.fahrten && z.fahrten.length ? `von ${z.punkte} Punkten` : formel === String(z.augen) ? 'gewürfelt' : formel) : z.sprung ? 'Ereigniskarte' : 'Restliche Punkte verfallen.'}</small></div></div>
+          <div class="felder">${z.ziele ? (z.linie && ((z.fahrten && z.fahrten.length) || z.plan) ? P.restPunkte(S) + ' übrig' : felderText(z.punkte)) : z.sprung ? 'Versetzt' : 'Etappe!'}<small>${z.ziele ? (z.linie && ((z.fahrten && z.fahrten.length) || z.plan) ? `von ${z.punkte} Punkten` : formel === String(z.augen) ? 'gewürfelt' : formel) : z.sprung ? 'Ereigniskarte' : 'Restliche Punkte verfallen.'}</small></div></div>
           <p class="zeile">${hinweis}${z.augen === 5 ? ' Nach dem Zug dreht der Wind.' : ''}${z.nochmal ? ' Danach würfelst du noch einmal.' : ''}</p>
-          <div class="knoepfe">${bergen}${hot ? `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>` : ''}
-          <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>${fertigText(z)}</button></div></section>`;
+          <div class="knoepfe">${bergen}${z.linie && !z.sprung ? segelnKnopf(z) : `${hot ? `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>` : ''}
+          <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>${fertigText(z)}</button>`}</div></section>`;
       }
       case 'ausweichen':
         return `<section class="steuerstand"><h2>Ausweichen</h2><p class="zeile">3 Felder um 90° zum Kurs (${RICHTUNG[sk.kurs]}), ohne Wind. Endet es auf Land oder Untiefe, setzt du im nächsten Zug aus.</p>
@@ -1672,6 +1771,9 @@
     else if (a === 'neu') senden({ typ: 'neu' });
     // Hot-Seat
     else if (a === 'hand') leisteSetzen(handEl.dataset.zustand === 'offen' ? 'versteckt' : 'offen');
+    else if (a === 'kurs-fahren') kursFahren();
+    else if (a === 'segeln') { if (wer === null) kursFahren(); else senden({ typ: 'segeln' }); }
+    else if (a === 'kurs-zurueck') kursZurueck();
     else if (a === 'leiste') { if (!b._wisch) leisteSetzen('offen'); }
     else if (a === 'los') planAktion({ typ: 'los' });
     else if (a === 'klack') { klackAn = !klackAn; localStorage.setItem('ostsee-klack', klackAn ? 'an' : 'aus'); if (klackAn) ton.aufschlag(1); zeichneAlles(); }

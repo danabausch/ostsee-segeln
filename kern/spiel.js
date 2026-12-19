@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219210920';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219212243';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -137,7 +137,7 @@
         route: route.map(n => ({ n, erreicht: false })),
         spi: demo ? (i === 0 ? ['verbraucht', 'sack', 'sack'] : ['sack', 'sack', 'leer']) : schnell ? ['sack', 'sack', 'sack'] : ['sack', 'sack', 'leer'],
         spiMast: false, gehalten: demo && i === 1 ? ['044'] : [], aussetzen: 0,
-        letzterHafen: demo ? ['Bagenkop', 'Nyborg'][i] : 'Kiel', besucht: ['Kiel'], burg: false, sauna: false,
+        letzterHafen: demo ? ['Bagenkop', 'Nyborg'][i] : 'Kiel', besucht: ['Kiel'], spur: [], burg: false, sauna: false,
         bonusNaechster: null, angebot: null, karten: 0, spiGesetzt: 0
       };
     });
@@ -227,7 +227,7 @@
     z.ziele = G.reichweite(S, S.aktiv, z.punkte, z.spi, modellOpt(S));
     // FR-04: Kurslinie in Teilfahrten. Der Lauf trägt Feld, letzten Kurs, VTG-Schritte und verbrauchte Punkte
     // über die Teilfahrten. Sonderstart (in einer Durchfahrt, Wartefeld mit der 1) bleibt bei den gelben Punkten.
-    z.lauf = { r: sk.pos.r, c: sk.pos.c, h: null, L: 0, d: 0 }; z.fahrten = [];
+    z.lauf = { r: sk.pos.r, c: sk.pos.c, h: null, L: 0, d: 0 }; z.fahrten = []; z.spurBasis = (sk.spur || []).length;
     const dIn = S.streng && G.imDurchgang(sk.pos.r, sk.pos.c), dW = S.streng && G.wartefeld(sk.pos.r, sk.pos.c);
     z.linie = !(dIn && G.SF().rotFelder(dIn).length) && !(dW && (z.augen === 1 || z.warten) && !z.nur);
     // Wartefeld nach „Nochmal würfeln“: die 1 führt nur in die Durchfahrt, kein Wegsegeln mehr (Frage 25)
@@ -266,7 +266,8 @@
       l = n;
     }
     if (!fahrtEndeOk(S, M, l)) { melde(S, 'Dort kann die Fahrt nicht enden.'); return false; }
-    z.fahrten.push({ pos: { ...sk.pos }, kurs: sk.kurs, lauf: z.lauf, ziele: z.ziele, erreichtJetzt: z.erreichtJetzt, spiGeborgen: !!z.spiGeborgen, phase: z.phase });
+    z.fahrten.push({ pos: { ...sk.pos }, kurs: sk.kurs, lauf: z.lauf, ziele: z.ziele, erreichtJetzt: z.erreichtJetzt, spiGeborgen: !!z.spiGeborgen, phase: z.phase, spurN: (sk.spur || []).length });
+    spurDazu(sk, 'fahrt', [[sk.pos.r, sk.pos.c]].concat(weg));
     sk.pos = { r: l.r, c: l.c }; sk.kurs = l.h; z.lauf = l; z.gezogen = true; z.phase = 'gesetzt';
     const hf = G.hafenAuf(l.r, l.c), j = hf ? sk.route.findIndex(x => x.n === hf.n && !x.erreicht) : -1;
     if (j >= 0) {   // Etappenhafen: die restlichen Punkte verfallen (Entscheid 5)
@@ -277,8 +278,37 @@
     } else restZiele(S);
     return true;
   }
-  // Punkte, die nach den Teilfahrten noch übrig sind (für Linie, HUD und iPhone)
-  function restPunkte(S) { const z = S.zug; return z.lauf && z.ziele ? Math.max(0, z.punkte - z.lauf.d) : 0; }
+  // Punkte, die übrig sind: nach dem geplanten Kurs (FR-04, Dan) bzw. nach Teilfahrten (für Linie, HUD und iPhone)
+  function restPunkte(S) { const z = S.zug; if (!z.lauf || !z.ziele) return 0; return Math.max(0, z.punkte - (z.plan ? z.plan.d : z.lauf.d)); }
+  /* FR-04, Dan: „Fahren = Zug beenden“. Der gezeichnete Kurs liegt als Plan im Spielstand (Aktion kurs), damit iPhone
+     und Neuladen ihn kennen. segeln fährt den Plan bis zum letzten Feld, an dem die Fahrt enden darf, und beendet
+     den Zug. Ohne Plan bleibt die Yacht liegen (gar nicht ziehen ist ein gültiger Zug). */
+  function kursPlanen(S, weg, wp) {
+    const z = S.zug;
+    if ((z.phase !== 'ziehen' && z.phase !== 'gesetzt') || !z.linie || !z.lauf || !z.ziele) return;
+    if (!Array.isArray(weg) || !weg.length) { z.plan = null; return; }
+    const M = modell(S); let l = z.lauf; const gut = [];
+    for (const f of weg) {
+      if (!Array.isArray(f)) break;
+      const h = DR.findIndex((x, k) => x === f[0] - l.r && DC[k] === f[1] - l.c), n = h >= 0 ? M.weiter(l, h) : null;
+      if (!n) break;
+      l = n; gut.push([n.r, n.c]);
+      const hf = G.hafenAuf(n.r, n.c); if (hf && aktiv(S).route.some(x => x.n === hf.n && !x.erreicht)) break;   // Etappenhafen: hier endet die Linie
+    }
+    z.plan = gut.length ? { weg: gut, wp: (Array.isArray(wp) ? wp : []).filter(k => Number.isInteger(k) && k >= 0 && k < gut.length), d: l.d } : null;
+  }
+  function segeln(S) {
+    const z = S.zug;
+    if (z.phase !== 'ziehen' && z.phase !== 'gesetzt') return;
+    if (z.plan && z.plan.weg.length && z.linie) {
+      const M = modell(S); let l = z.lauf, bis = -1; const laeufe = [];
+      for (const f of z.plan.weg) { const h = DR.findIndex((x, k) => x === f[0] - l.r && DC[k] === f[1] - l.c); l = h >= 0 ? M.weiter(l, h) : null; if (!l) break; laeufe.push(l); if (fahrtEndeOk(S, M, l)) bis = laeufe.length - 1; }
+      if (bis >= 0) fahren(S, z.plan.weg.slice(0, bis + 1));
+      else melde(S, 'Dort kann die Fahrt nicht enden. Die Yacht bleibt liegen.');
+    }
+    z.plan = null;
+    zugFertig(S);
+  }
 
   function wuerfeln(S, vorgabe) {
     const sk = aktiv(S), z = S.zug;
@@ -361,6 +391,8 @@
     const dr = Math.sign(r - sk.pos.r), dc = Math.sign(c - sk.pos.c);
     for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
+    if (sprung) spurDazu(sk, 'sprung', [[sk.pos.r, sk.pos.c], [r, c]]);
+    else { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'fahrt', [[z.start.r, z.start.c], [r, c]]); }   // gelber Punkt ohne Linie: direkt vom Zugstart
     sk.pos = { r, c }; z.gezogen = true;
     const h = G.hafenAuf(r, c);
     if (h) {
@@ -376,14 +408,23 @@
   }
 
   /* Yacht schrittweise versetzen (Strom, Ausweichen, Grosser Belt). Liefert die Zahl der Schritte. */
+  /* FR-04 (Dan): Kielwasser. Jede Bewegung einer Yacht bleibt als Abschnitt in sk.spur liegen, für die ganze Partie:
+     { a: Art (fahrt|sprung|versetzt|sturm), p: [[r, c], …] vom Start- bis zum Zielfeld }. „Zurück“ kürzt sie wieder. */
+  function spurDazu(sk, art, felder) {
+    if (!sk.spur) sk.spur = [];
+    const p = felder.filter((f, k) => k === 0 || f[0] !== felder[k - 1][0] || f[1] !== felder[k - 1][1]);
+    if (p.length > 1) sk.spur.push({ a: art, p });
+  }
+  const spurKuerzen = (sk, n) => { if (sk.spur && n != null && sk.spur.length > n) sk.spur.length = n; };
   function treibe(S, sk, h, schritte) {
     let { r, c } = sk.pos, n = 0;
+    const weg = [[r, c]];
     for (let i = 0; i < schritte; i++) {
       const nr = r + DR[h], nc = c + DC[h];
       if (!G.befahrbar(nr, nc)) break;
-      r = nr; c = nc; n++;
+      r = nr; c = nc; n++; weg.push([r, c]);
     }
-    sk.pos = { r, c };
+    sk.pos = { r, c }; spurDazu(sk, 'versetzt', weg);
     return n;
   }
 
@@ -391,6 +432,7 @@
   function versetze(S, i, h, n) {
     const sk = S.skipper[i], r = sk.pos.r + DR[h] * n, c = sk.pos.c + DC[h] * n;
     if (!G.befahrbar(r, c) || (!G.hafenAuf(r, c) && G.besetzt(S, r, c, i))) return false;
+    spurDazu(sk, 'versetzt', [[sk.pos.r, sk.pos.c], [r, c]]);
     sk.pos = { r, c }; return true;
   }
   /* Kurs nach einem Zug vom Zugstart nach (r, c), wie setze() ihn bestimmt. */
@@ -493,12 +535,14 @@
       if (z.erreichtJetzt != null) sk.route[z.erreichtJetzt].erreicht = false;
       if (z.spiGeborgen) { const j = sk.spi.lastIndexOf('verbraucht'); if (j >= 0) { sk.spi[j] = 'mast'; sk.spiMast = true; } }
       const f = z.fahrten.pop();
+      spurKuerzen(sk, f.spurN);
       sk.pos = f.pos; sk.kurs = f.kurs; z.lauf = f.lauf; z.ziele = f.ziele; z.erreichtJetzt = f.erreichtJetzt; z.spiGeborgen = f.spiGeborgen;
       z.gezogen = z.fahrten.length > 0; z.phase = z.fahrten.length ? 'gesetzt' : 'ziehen'; S.zoom = true;
       return;
     }
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
     if (z.spiGeborgen) { const j = sk.spi.lastIndexOf('verbraucht'); if (j >= 0) { sk.spi[j] = 'mast'; sk.spiMast = true; } z.spiGeborgen = false; }
+    spurKuerzen(sk, z.spurBasis);
     sk.pos = { ...z.start }; sk.kurs = z.startKurs; z.gezogen = false;
     if (!z.ziele && z.zieleVorher) z.ziele = z.zieleVorher;
     if (z.phase === 'gesetzt') z.phase = 'ziehen';
@@ -532,6 +576,7 @@
      Gleich nahe Häfen und Kutterstag (044) brauchen einen Entscheid des Skippers (S.sturm.wahl). */
   function insHafen(S, i, name, felder) {
     const sk = S.skipper[i], h = G.hafenNach(name);
+    spurDazu(sk, 'sturm', [[sk.pos.r, sk.pos.c], [h.r, h.c]]);
     sk.pos = { r: h.r, c: h.c };
     spiVerbrauchen(sk);
     ankunft(S, i, name);
@@ -569,6 +614,7 @@
     lasse(sk, '044');
     const dr = Math.sign(r - sk.pos.r), dc = Math.sign(c - sk.pos.c);
     for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
+    spurDazu(sk, 'sturm', [[sk.pos.r, sk.pos.c], [r, c]]);
     sk.pos = { r, c };
     const h = G.hafenAuf(r, c); if (h) ankunft(S, i, h.n);
     S.sturm.folgen.push({ i, text: `${sk.name}: Kutterstag, 3 Felder statt Hafen.` });
@@ -673,7 +719,7 @@
   }
 
   /* ---------- Rechte ---------- */
-  const ZUG = new Set(['los', 'wuerfeln', 'karte', 'karte_ziehen', 'setzen', 'fahren', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten', 'wegsegeln']);
+  const ZUG = new Set(['los', 'wuerfeln', 'karte', 'karte_ziehen', 'setzen', 'fahren', 'kurs', 'segeln', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten', 'wegsegeln']);
   const EIGEN = new Set(['spi_setzen', 'spi_bergen', 'route', 'ablegen', 'tausch', 'angebot_ende', 'sturm_hafen', 'sturm_setzen', 'nyhavn']);
   function erlaubt(S, a) {
     if (a.von === 'plan') return true;
@@ -706,6 +752,8 @@
         }
         break;
       case 'fahren': fahren(S, a.weg); break;
+      case 'kurs': kursPlanen(S, a.weg, a.wp); break;
+      case 'segeln': segeln(S); break;
       case 'zurueck': zugZurueck(S); break;
       case 'fertig': zugFertig(S); break;
       case 'belt': belt(S, a.richtung); break;
