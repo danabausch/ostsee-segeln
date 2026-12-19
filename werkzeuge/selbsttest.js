@@ -39,6 +39,7 @@
     if (q.has('frisch') && !sessionStorage.getItem('selbsttest-frisch')) { sessionStorage.setItem('selbsttest-frisch', '1'); localStorage.clear(); location.reload(); return; }
     log('Plan, Fenster ' + innerWidth + '×' + innerHeight);
     await schlaf(500);
+    window.confirm = () => true;   // FR-08: „Neues Spiel“ fragt nach; der Selbsttest bestätigt
     if (!$('.start')) klick('[data-aktion=neues-spiel]');
     await schlaf(200);
     klick('[data-aktion=variante][data-wert=schnell]');

@@ -1031,3 +1031,92 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
 @media (prefers-reduced-motion: reduce){
   .leisten-griff[data-stupst] :is(i,small){animation:none}
 }
+
+/* =========================================================
+   FR-08 · VORSCHLAG A „KURS HALTEN“ (Dan, 2026-12-19)
+   Gezogen wird mit der Kurslinie (FR-04), die Leiste ist zu mit Griff (FR-07), Menü im Leistenkopf (FR-07).
+   Aus A kommen dazu: Yacht am Zug mit gelbem Hof, fremde Häfen leiser, iPhone hochkant mit Ziel-Karte,
+   iPhone quer mit Randhinweisen.
+   ========================================================= */
+
+/* iPad: Yacht am Zug mit gelbem Hof (statt weissem Atemring) */
+.yacht.aktiv::before{border:3px solid var(--gelb);box-shadow:0 0 0 1.5px var(--tinte), inset 0 0 0 1.5px var(--tinte)}
+/* iPad: Häfen des Skippers, der nicht am Zug ist, kleiner und leiser (DEV: data-andere auf .wuerfel-hafen) */
+.wuerfel-hafen[data-andere]{opacity:.55;scale:.8}
+/* „Neues Spiel“ im Menü rot abgesetzt (mit Rückfrage in JS) */
+.hk-menue .rundknopf[data-aktion="neues-spiel"]{color:var(--rot)}
+
+/* ---------- iPhone hochkant ----------
+   .phone[data-lb="kurz"]  am Zug, Logbuch zu: Ziel-Karte + Segelsack-Zeile + kurze Route
+   .phone[data-lb="voll"]  nicht am Zug oder „Logbuch ⌃“ getippt: ganzes Logbuch mit Mast wie heute
+   Markup direkt nach .lb-kopf:
+   <div class="lb-ziel"><span class="lb-ziel-titel">Nächstes Ziel</span>
+     <div class="lb-ziel-zeile"><span class="nr">III</span><b>Klintholm</b><span class="lb-ziel-weit">8 Felder</span></div></div>
+   <div class="lb-sack"><span>Segelsack</span>{<button class="chip-spi" data-spi="j">Spi 1</button> | <span class="chip-spi am-mast">Spi am Mast ×2</span>}
+     <button type="button" class="lb-auf" data-aktion="logbuch-auf">Logbuch ⌃</button></div>
+   In der Route bekommen die erreichten Häfen weiter li.erreicht, das Ziel li.naechstes (beide im Kurz-Logbuch ausgeblendet). */
+.lb-ziel,.lb-sack{display:none}
+.phone[data-lb="kurz"] .lb-ziel{
+  display:flex;flex-direction:column;gap:6px;margin:4px 14px 0;padding:14px 16px;
+  background:#fff;border-radius:18px;
+}
+.lb-ziel-titel{font:700 12px/1 var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--tinte-2)}
+.lb-ziel-zeile{display:flex;align-items:center;gap:10px;min-width:0}
+.lb-ziel-zeile .nr{min-width:26px;height:22px;padding:0 4px;border-radius:4px;background:var(--gelb);color:var(--tinte);font:600 13px/22px var(--ui);text-align:center;flex:none}
+.lb-ziel-zeile b{font:700 28px/1 var(--zahl);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb-ziel-weit{margin-left:auto;font:700 22px/1 var(--zahl);white-space:nowrap}
+.phone[data-lb="kurz"] .lb-sack{display:flex;align-items:center;gap:8px;margin:12px 14px 0}
+.lb-sack > span:first-child{font:600 14px var(--ui);color:var(--tinte-2)}
+.chip-spi{
+  height:36px;padding:0 13px;border-radius:18px;border:2px solid #fff;box-sizing:border-box;
+  background:var(--marine);color:#fff;font:600 14px/32px var(--ui);white-space:nowrap;
+}
+button.chip-spi{cursor:pointer}
+.chip-spi.am-mast{background:var(--gelb);color:var(--tinte)}
+.lb-auf{margin-left:auto;min-height:44px;padding:0 4px;border:0;background:none;font:600 14px var(--ui);color:var(--tinte);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+/* Kurz-Logbuch: ohne Mast und Deko, nur die offenen Häfen nach dem Ziel */
+.phone[data-lb="kurz"] .lb-blatt{grid-template-columns:1fr;padding-right:14px;margin-top:8px}
+.phone[data-lb="kurz"] :is(.mast-spalte,.lb-segel,.lb-rose,.lb-hinweis){display:none}
+.phone[data-lb="kurz"] .route li:is(.erreicht,.naechstes){display:none}
+.phone[data-lb="kurz"] .route li{height:42px}
+
+/* ---------- iPhone quer: Hinweise am Rand für eigene Häfen ausserhalb des Ausschnitts ----------
+   <span class="quer-rand" data-richtung="n|no|o|so|s|sw|w|nw" style="left:{x}px;top:{y}px">IV Stralsund</span>
+   left/top = Punkt am Rand der .quer-plan (JS), die Pfeilrichtung kommt aus data-richtung */
+.quer-rand{
+  position:absolute;z-index:4;translate:-50% -50%;white-space:nowrap;pointer-events:none;
+  background:var(--marine);color:#fff;border-radius:10px;padding:4px 10px;font:600 13px/1.2 var(--ui);
+  box-shadow:0 0 0 1.5px #fff,0 1px 4px rgba(0,0,0,.3);
+}
+.quer-rand.naechstes{background:var(--gelb);color:var(--tinte)}
+.quer-rand::after{margin-left:5px}
+.quer-rand[data-richtung="n"]::after{content:"↑"}
+.quer-rand[data-richtung="no"]::after{content:"↗"}
+.quer-rand[data-richtung="o"]::after{content:"→"}
+.quer-rand[data-richtung="so"]::after{content:"↘"}
+.quer-rand[data-richtung="s"]::after{content:"↓"}
+.quer-rand[data-richtung="sw"]::after{content:"↙"}
+.quer-rand[data-richtung="w"]::after{content:"←"}
+.quer-rand[data-richtung="nw"]::after{content:"↖"}
+/* Yacht am Zug quer: gelber Hof wie auf dem iPad */
+.quer-yacht.dran{box-shadow:0 0 0 5px rgba(255,212,42,.8),0 1px 3px rgba(0,0,0,.45)}
+
+/* =========================================================
+   FR-04 (Änderung Dan): Kielwasser, Wegpunkte, Absegeln
+   ========================================================= */
+/* Kielwasser: die ganze Gruppe ist durchscheinend, die Linien darin deckend.
+   So werden Stellen, an denen sich Spuren kreuzen oder doppelt liegen, nicht dunkler. */
+.spuren{opacity:.42;pointer-events:none}
+.spuren .spur{stroke-opacity:1;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.spuren .spur:is([data-art="sprung"],[data-art="versetzt"],[data-art="sturm"]){stroke-linecap:butt}
+/* Wegpunkt auf der Kurslinie: gelb mit Tintenrand wie die +1-Marken, leicht hervorgehoben */
+.kurs-wegpunkt{fill:var(--gelb);stroke:var(--tinte);filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.4))}
+/* Karte an der Yacht: im Modus „linie“ ist „Fahren“ der Hauptknopf */
+.yacht-knoepfe[data-modus="linie"] .yacht-knoepfe-text{color:var(--tinte)}
+/* Absegeln Feld für Feld: während .segelt keine Transition auf left/top (sonst springt die Yacht
+   nach dem Ende der Web Animation kurz zurück), die Drehung folgt schneller */
+.yacht.segelt{transition:none}
+.yacht.segelt svg{transition-duration:.15s}
+/* Karte an der Yacht ab Zugbeginn: „ohne“ liest als Satz (nicht in Versalien), Zurück gesperrt sichtbar schwächer */
+.yacht-knoepfe[data-modus="ohne"] .yacht-knoepfe-text{text-transform:none;letter-spacing:0;font:600 15px/1.2 var(--ui);color:var(--tinte)}
+.yacht-knoepfe .knopf[disabled]{opacity:.38;cursor:default;box-shadow:inset 0 0 0 2px rgba(14,42,71,.5)}
