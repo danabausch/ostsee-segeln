@@ -128,9 +128,15 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   ok(!mitVier.some(k => blau.includes(k)), 'streng: ohne 1 nicht in die Durchfahrt');
   const raus = G.reichweite(zustand(...d.felder[0]), 0, 3, false, opt(3));
   ok(raus.length > 0 && !raus.some(k => blau.includes(k)), 'streng: aus der Durchfahrt über ein rotes Feld weiter');
-  // Verkehrstrennung: kein Zugende darin
+  // Verkehrstrennung (BUG-02, Dan): Zugende darin nur, wenn der letzte Schritt längs im Gebiet war
   const S1 = zustand(30, 40), z0 = G.reichweite(S1, 0, 8, false), z1 = G.reichweite(S1, 0, 8, false, opt(4));
-  ok(z0.some(k => I.vtg(...art(k))) && !z1.some(k => I.vtg(...art(k))), 'streng: kein Zugende im Verkehrstrennungsgebiet');
+  {
+    const M1 = G.zugModell(S1, 0, 8, false, opt(4)), l0 = { r: 30, c: 40, h: null, L: 0, d: 0 };
+    const imVtg = z1.filter(k => I.vtg(...art(k)));
+    const alleLaengs = imVtg.every(k => { const w = M1.weg(l0, k), e = w[w.length - 1], v = w.length > 1 ? w[w.length - 2] : l0;
+      return I.vtg(v.r, v.c) && I.vtg(e.r, e.c).laengs.includes(e.h); });
+    ok(z0.some(k => I.vtg(...art(k))) && imVtg.length > 0 && alleLaengs, `BUG-02: Zugende im VTG nur nach längs (${imVtg.length} Felder, alle mit letztem Schritt längs)`);
+  }
   // Sperrlinie: gerader Wurf kreuzt nicht, ungerader schon
   // eine Brückenkante mit zwei normalen Wasserfeldern suchen; Wind so, dass der Schritt erlaubt ist
   const e = SF.kanten.find(x => [x.a, x.b].every(([r, c]) => G.feld(r, c) === '.' && !I.zone(r, c) && !I.vtg(r, c) && !G.wartefeld(r, c) && !G.imDurchgang(r, c)));
@@ -507,6 +513,48 @@ function spieleBisSieg(seed) {
   W = R_(W, { typ: 'fertig' });
   ok(W.aktiv === 1 && W.zug.phase === 'start', 'FR-05: danach Wechsel');
   ok(R_(P.neuePartie({ seed: 5 }), { typ: 'karte_ziehen' }).zug.phase === 'start', 'FR-05: ohne fällige Karte passiert nichts');
+}
+
+// BUG-01: Mehrfeld-Häfen sind 1 Feld (Regelklärung 11)
+{
+  const A1 = (V, a) => P.anwenden(V, Object.assign({ von: 'plan' }, a));
+  let V = P.neuePartie({ seed: 3, streng: true }); V.wind = 4;   // Wind aus Süd: alle Kurse ausser Süd
+  const kiel = G.FELDER_VON_HAFEN.Kiel, o = { streng: true, augen: 1, route: [] };
+  const soll = new Set();
+  kiel.forEach(j => { const r = (j / G.C) | 0, c = j % G.C; for (let h = 0; h < 8; h++) { if (h === 4) continue; const nr = r + G.DR[h], nc = c + G.DC[h];
+    if (G.befahrbar(nr, nc) && !G.hafenAuf(nr, nc) && G.schrittOffen(r, c, h)) soll.add(nr * G.C + nc); } });
+  [0, 1].forEach(i => {
+    const z = new Set(G.reichweite(V, i, 1, false, o));
+    ok(soll.size > 0 && [...soll].every(k => z.has(k)) && !kiel.some(k => z.has(k)), `BUG-01: Skipper ${i + 1} (r${V.skipper[i].pos.r} c${V.skipper[i].pos.c}) erreicht mit 1 Punkt jedes Wasserfeld am Kieler Hafen (${soll.size})`);
+  });
+  const d = G.distanzen(V.skipper[1].pos), n = [...soll][0];
+  ok(d[n] === 1 && kiel.every(k => d[k] === 0), 'BUG-01: Distanz ab Kiel: Hafenfelder 0, Wasser daneben 1');
+  // Kurslinie: Schritt zwischen Hafenfeldern kostet nichts
+  V = A1(V, { typ: 'wuerfeln', vorgabe: 1 });
+  const sk = V.skipper[V.aktiv], M = P.fahrtModell(V), l0 = V.zug.lauf;
+  const innen = [0, 1, 2, 3, 4, 5, 6, 7].map(h => M.weiter(l0, h)).find(l => l && kiel.includes(l.r * G.C + l.c));
+  ok(innen && innen.d === 0, 'BUG-01: Linie innerhalb Kiel kostet 0');
+}
+// BUG-02: quer ins VTG → kein Zugende; längs → erlaubt
+{
+  const sf = G.SF(), V = P.neuePartie({ seed: 3, streng: true });
+  let gefunden = null;
+  for (let r = 1; r < 40 && !gefunden; r++) for (let c = 1; c < 59 && !gefunden; c++) {
+    const v = sf.vtg(r, c); if (!v) continue;
+    for (let h = 1; h < 8 && !gefunden; h += 2) {   // diagonal
+      if (v.laengs.includes(h)) continue;
+      const pr = r - G.DR[h], pc = c - G.DC[h];
+      if (!sf.vtg(pr, pc) || !G.schrittOffen(pr, pc, h)) continue;
+      const lh = v.laengs.find(x => sf.vtg(r - G.DR[x], c - G.DC[x]) && G.schrittOffen(r - G.DR[x], c - G.DC[x], x));
+      if (lh != null) gefunden = { r, c, quer: h, laengs: lh };
+    }
+  }
+  if (gefunden) {
+    V.wind = 0; V.skipper[1].pos = { r: 0, c: 0 };
+    const M = G.zugModell(V, 0, 6, false, { streng: true, augen: 3, route: [] }), st = { r: 0, c: 0 };
+    const mk = h => ({ r: gefunden.r, c: gefunden.c, h, L: 0, d: 2 });
+    ok(!M.endeOk(mk(gefunden.quer), st) && M.endeOk(mk(gefunden.laengs), st), 'BUG-02: VTG-Feld: Ende nach quer verboten, nach längs erlaubt');
+  } else ok(false, 'BUG-02: kein Testfeld gefunden');
 }
 
 for (const seed of [1, 2, 3, 4, 5]) {

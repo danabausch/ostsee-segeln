@@ -80,12 +80,21 @@
 }
 
 /* FR-06 · geparkt: nach 4 s gleitet der Würfel in halber Grösse an die Windrose und bleibt dort,
-   bis neu gewürfelt wird. JS setzt .geparkt und --zx/--zy auf den Parkplatz (Mitte, #ipad-px). */
-.wurfzone.geparkt{transition:perspective-origin .5s var(--ease)}
-.wurfzone.geparkt .wuerfel3d,.wurfzone.geparkt .wurf-schatten{visibility:visible}
+   bis neu gewürfelt wird. JS setzt .geparkt und --zx/--zy auf den Parkplatz (Mitte, #ipad-px).
+   Geparkt ohne Perspektive: Der Würfel zeigt nur noch seine obere Fläche, flach und unverzerrt,
+   egal wo die Rose steht (Dan: „sieht häufig ganz verzogen aus“). Die Verkleinerung läuft über die
+   eigene Eigenschaft scale, nicht über transform: so wird keine 3D-Matrix interpoliert, die schief ausfällt. */
+.wurfzone.geparkt{perspective:none}
+.wurfzone.geparkt .wuerfel3d,/* Absicherung gegen Safari, das preserve-3d unter Umständen flach rechnet (dann läge die zuletzt
+   gezeichnete Fläche oben): Geparkt bleibt nur die Fläche mit der gewürfelten Zahl sichtbar.
+   DEV setzt data-augen="1…6" auf .wurfzone. */
+.wurfzone.geparkt[data-augen] .wuerfel-flaeche{visibility:hidden}
+.wurfzone.geparkt[data-augen="1"] .f1,.wurfzone.geparkt[data-augen="2"] .f2,.wurfzone.geparkt[data-augen="3"] .f3,
+.wurfzone.geparkt[data-augen="4"] .f4,.wurfzone.geparkt[data-augen="5"] .f5,.wurfzone.geparkt[data-augen="6"] .f6{visibility:visible}
+.wurfzone.geparkt .wurf-schatten{visibility:visible}
 .wurfzone.geparkt .wuerfel3d{
-  transform:rotateZ(var(--rz)) translateZ(0) rotateX(var(--rx)) rotateY(var(--ry)) scale(.5);
-  transition:left .5s var(--ease), top .5s var(--ease), transform .5s var(--ease);
+  scale:.5;
+  transition:left .5s var(--ease), top .5s var(--ease), scale .5s var(--ease);
 }
 .wurfzone.geparkt .wurf-schatten{
   transform:translate(3px, 5px) scale(.5);

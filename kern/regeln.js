@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219214133';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219214439';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -241,6 +241,10 @@
        endeOk(lauf, start)  darf der Zug (oder eine Teilfahrt) hier enden?
        ziele(lauf)      alle erlaubten Endfelder ab diesem Lauf
        weg(lauf, k)     günstigster Weg zum Feld k als Liste von Läufen (oder null) */
+  /* BUG-01 (Regelklärung 11): Zusammenhängende Hafenfelder eines Hafens sind 1 Feld. Zwischen ihnen zu ziehen kostet
+     nichts, ist kein Kurswechsel und gilt unabhängig vom Wind; Aus- und Einlaufen zählt ab bzw. bis zum ganzen Hafen. */
+  const gleicherHafen = (r, c, nr, nc) => { if (r < 0 || r >= R || c < 0 || c >= C || nr < 0 || nr >= R || nc < 0 || nc >= C) return false;
+    const a = HAFEN_VON_FELD[r * C + c]; return !!a && a === HAFEN_VON_FELD[nr * C + nc] && (FELDER_VON_HAFEN[a] || []).length > 1; };
   function zugModell(S, i, punkte, spi, opt) {
     const streng = !!opt && !!SF(), sf = streng ? SF() : null;
     const wf = S.wind, legal = [];
@@ -272,6 +276,8 @@
     const LN = bonus + 1, extra = L => (L >= 2 ? Math.min(bonus, L) : 0), maxP = punkte + bonus;
     const wechsel = spi ? 2 : 1;
     function weiter(l, h2) {
+      { const nr = l.r + DR[h2], nc = l.c + DC[h2];   // BUG-01: innerhalb desselben Hafens gratis, Kurs bleibt
+        if (gleicherHafen(l.r, l.c, nr, nc) && schrittOffen(l.r, l.c, h2)) return { r: nr, c: nc, h: l.h, L: l.L, d: l.d }; }
       if (!istLegal[h2]) return null;
       if (l.d > 0 && haelt(l.r, l.c)) return null;            // Wartefeld: hier ist Schluss
       if (l.h != null && durchquertVerboten(l.r, l.c, l.h, h2)) return null;
@@ -284,10 +290,18 @@
     const innerhalb = l => l.d <= punkte + extra(l.L);
     function feldOk(r, c, start) {
       if ((besetzt(S, r, c, i) && !hafenAuf(r, c)) || (r === start.r && c === start.c)) return false;   // im Hafen haben mehrere Platz
-      if (streng && (feld(r, c) === 'T' || vtg(r, c) || zone(r, c))) return false;   // kein Zugende im VTG oder in der Sperrzone
+      if (gleicherHafen(start.r, start.c, r, c)) return false;   // BUG-01: anderes Feld im Starthafen = nicht gezogen
+      if (streng && zone(r, c)) return false;   // keine Zugende in der Sperrzone
       return true;
     }
-    const endeOk = (l, start) => innerhalb(l) && feldOk(l.r, l.c, start || l);
+    // BUG-02 (Dan): Zugende im Verkehrstrennungsgebiet nur, wenn der letzte Schritt längs im Gebiet war
+    // (gleiche Prüfung wie die Zusatzpunkte nach Entscheid 19); quer hinein oder quer darin: kein Zugende.
+    function endeImVtgOk(l) {
+      if (!streng || !(feld(l.r, l.c) === 'T' || vtg(l.r, l.c))) return true;
+      if (l.h == null) return false;
+      return laengsIm(l.r - DR[l.h], l.c - DC[l.h], l.h, l.r, l.c);
+    }
+    const endeOk = (l, start) => innerhalb(l) && endeImVtgOk(l) && feldOk(l.r, l.c, start || l);
     // Bucket-Dijkstra über (Feld, Kurs, L); vor merkt den Vorgänger für weg()
     function lauf(l0) {
       const N = R * C * 8 * LN, dist = new Int16Array(N).fill(32000), vor = new Int32Array(N).fill(-1), best = new Int32Array(R * C).fill(-1);
@@ -295,12 +309,15 @@
       const idx = l => ((l.r * C + l.c) * 8 + l.h) * LN + l.L;
       const aus = s => { const L = s % LN, h = ((s / LN) | 0) % 8, cell = (s / (LN * 8)) | 0; return { r: (cell / C) | 0, c: cell % C, h, L, d: dist[s] }; };
       const rein = (l, von) => { const t = idx(l); if (l.d < dist[t]) { dist[t] = l.d; vor[t] = von; eimer[l.d].push(t); } };
-      for (let h = 0; h < 8; h++) { const n = weiter(l0, h); if (n) rein(n, -2); }
+      // Start: im Mehrfeld-Hafen von jedem seiner Felder aus (BUG-01)
+      const starts = l0.h == null && HAFEN_VON_FELD[l0.r * C + l0.c] && (FELDER_VON_HAFEN[HAFEN_VON_FELD[l0.r * C + l0.c]] || []).length > 1
+        ? FELDER_VON_HAFEN[HAFEN_VON_FELD[l0.r * C + l0.c]].map(j => ({ r: (j / C) | 0, c: j % C, h: null, L: l0.L, d: l0.d })) : [l0];
+      for (const s0 of starts) for (let h = 0; h < 8; h++) { const n = weiter(s0, h); if (n && n.h != null) rein(n, -2); }
       for (let d = 0; d <= maxP; d++) {
         for (const s of eimer[d]) {
           if (dist[s] !== d) continue;
           const l = aus(s), cell = l.r * C + l.c;
-          if (innerhalb(l) && (best[cell] < 0 || d < dist[best[cell]])) best[cell] = s;
+          if (innerhalb(l) && endeImVtgOk(l) && (best[cell] < 0 || d < dist[best[cell]])) best[cell] = s;
           for (let h = 0; h < 8; h++) { const n = weiter(l, h); if (n) rein(n, s); }
         }
       }
@@ -324,17 +341,21 @@
   /* Felder bis zu jedem Feld, ohne Wind (Regelklärung 5), nach den Zugrichtungen. -1 = unerreichbar.
      Breitensuche über (Feld, Kurs), wegen RICHTUNGEN_KEIN_DURCHQUEREN. */
   function distanzen(von) {
-    const d = new Int16Array(R * C).fill(-1), seen = new Uint8Array(R * C * 9), q = [];
-    const s0 = (von.r * C + von.c) * 9 + 8; seen[s0] = 1; q.push(s0); d[von.r * C + von.c] = 0;
-    const dz = new Int16Array(R * C * 9); dz[s0] = 0;
-    for (let i = 0; i < q.length; i++) {
-      const s = q[i], cell = (s / 9) | 0, hr = s % 9, r = (cell / C) | 0, c = cell % C;
+    // 0-1-Breitensuche über (Feld, Kurs): Schritte innerhalb desselben Mehrfeld-Hafens kosten 0 (BUG-01)
+    const N = R * C * 9, d = new Int16Array(R * C).fill(-1), dz = new Int16Array(N).fill(32000);
+    const q = new Int32Array(N * 2 + 4); let kopf = N + 2, ende = N + 2;
+    const s0 = (von.r * C + von.c) * 9 + 8; dz[s0] = 0; q[ende++] = s0;
+    while (kopf < ende) {
+      const s = q[kopf++], cell = (s / 9) | 0, hr = s % 9, r = (cell / C) | 0, c = cell % C;
+      if (d[cell] < 0 || dz[s] < d[cell]) d[cell] = dz[s];
       for (let h = 0; h < 8; h++) {
         if (hr < 8 && durchquertVerboten(r, c, hr, h)) continue;
         if (!schrittOffen(r, c, h)) continue;
-        const n = (r + DR[h]) * C + c + DC[h], t = n * 9 + h;
-        if (seen[t]) continue; seen[t] = 1; dz[t] = dz[s] + 1; q.push(t);
-        if (d[n] < 0) d[n] = dz[t];
+        const nr = r + DR[h], nc = c + DC[h], n = nr * C + nc, frei = gleicherHafen(r, c, nr, nc);
+        const t = n * 9 + (frei ? hr : h), w = dz[s] + (frei ? 0 : 1);
+        if (w >= dz[t]) continue;
+        dz[t] = w;
+        if (frei) q[--kopf] = t; else q[ende++] = t;
       }
     }
     return d;
