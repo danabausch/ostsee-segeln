@@ -95,6 +95,7 @@
           tippFehl++;
           let k2 = null, d2 = 1e9;
           for (const k of z.ziele) { const d = G.hafenDistanz(G.distanzen({ r: (k / G.C) | 0, c: k % G.C }), zn); if (d >= 0 && d < d2) { d2 = d; k2 = k; } }
+          if (k2 == null) k2 = z.ziele[0];   // kein Ziel mit bekannter Distanz: irgendein erreichbares Feld
           sitzung.aktion({ typ: 'setzen', r: (k2 / G.C) | 0, c: k2 % G.C });
         }
         continue;

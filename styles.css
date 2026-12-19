@@ -1130,3 +1130,78 @@ button.chip-spi{cursor:pointer}
 .hk-menue .reich-schalter span{white-space:normal}
 /* Mit Menü im Kopf: Wind steht nur noch in der Windrose (Vorschlag A „einmal gesagt“), damit Platz für die Schalter bleibt */
 .hk-kopf:has(.hk-menue) .lb-wind{display:none}
+
+/* =========================================================
+   BUG-07 · KANTENDOCK (Dan: „2 ja mach das“): feste Stelle unten rechts an der Tischkante
+   des Skippers am Zug für Würfel, Status und Knöpfe; die schwebende Karte an der Yacht entfällt.
+   Eine Spalte, von unten nach oben: Knöpfe · Statuszeile · (Ereignisstapel bei einer 6) · Würfel.
+   Platzhalter (.dock-wuerfel, .dock-stapel) geben den Ort vor; JS legt Würfel und Stapel darauf.
+   Markup (DEV), in #ipad:
+   <div class="kantendock" [data-oben]>
+     <div class="dock-wuerfel" aria-hidden="true"></div>       nur nach einem Wurf; Mitte = Parkplatz (--zx/--zy)
+     <div class="dock-stapel" aria-hidden="true"></div>        nur solange ein Stapel fällig ist
+     <p class="dock-status">6 Punkte bleiben</p>               „Kurs ziehen oder“, „Etappenhafen Klintholm“ …
+     <div class="dock-knoepfe">{Würfeln} | {Zurück + Fahren/Liegen bleiben}</div>
+   </div>
+   ========================================================= */
+.kantendock{
+  position:absolute;right:18px;bottom:14px;z-index:12;
+  display:flex;flex-direction:column;align-items:center;gap:12px;pointer-events:none;
+  transition:bottom .35s var(--ease), top .35s var(--ease);
+}
+.kantendock[data-oben]{bottom:auto;top:14px;right:auto;left:18px;rotate:180deg}
+.kantendock > :not(.dock-wuerfel,.dock-stapel){pointer-events:auto}
+.dock-wuerfel{width:78px;height:78px;flex:none}       /* Würfel 72 px + weisser Ring */
+.dock-stapel{width:250px;height:188px;flex:none}
+.dock-status{
+  margin:0;padding:6px 14px;border-radius:12px;background:#fff;color:var(--tinte);
+  font:600 15px/1.25 var(--ui);white-space:nowrap;box-shadow:0 0 0 2px var(--tinte),0 4px 12px rgba(0,0,0,.25);
+}
+.dock-status:empty{display:none}
+.dock-knoepfe{display:flex;gap:10px}
+.dock-knoepfe .knopf{height:50px;padding:0 22px;font-size:18px;white-space:nowrap;box-shadow:0 0 0 2px var(--tinte),0 4px 12px rgba(0,0,0,.3)}
+.dock-knoepfe .knopf-hell{background:#fff;color:var(--tinte)}
+.dock-knoepfe .knopf[disabled]{opacity:1;background:#E3E8EE;color:#7A8A9C;cursor:default}   /* gesperrt bleibt sichtbar auf jedem Untergrund */
+/* Leiste offen: Würfel und Stapel bleiben über der Leiste, Status und Knöpfe stehen dann im Steuerstand */
+.ipad[data-hand="zu"] .kantendock{bottom:calc(var(--hand-zu) + 14px)}
+.ipad[data-hand="offen"] .kantendock{bottom:calc(var(--hand-h) + 16px)}
+.ipad[data-hand="offen"] .kantendock[data-oben]{bottom:auto;top:calc(var(--hand-h) + 16px)}
+.ipad[data-hand="offen"] .kantendock :is(.dock-status,.dock-knoepfe){display:none}
+/* Ereignisstapel bei einer 6 sitzt im Dock zwischen Würfel und Statuszeile (statt .dock-stapel-Platzhalter möglich) */
+.kantendock > .kartenstapel{position:relative;inset:auto;right:auto;bottom:auto;left:auto;top:auto;flex:none;pointer-events:auto}
+
+/* Dock-Varianten (Dan: Leiste öffnet nie mehr von selbst; alle Entscheide an der Würfeln-Stelle).
+   Ein Knopf:   <div class="dock-knoepfe"><button class="knopf knopf-gelb">Weiter</button></div>
+   Zwei Knöpfe: Nebenwahl links .knopf-hell, Hauptwahl rechts .knopf-gelb (Hauptknopf immer an derselben Stelle).
+   Statuszeile: kurz eine Zeile; mit <b>Titel</b> davor zweizeilig (z. B. Kartentitel + was passiert). */
+.dock-knoepfe .knopf{min-width:132px}
+.dock-knoepfe > .knopf:only-child{min-width:200px}
+.kantendock{align-items:flex-end}
+.kantendock > .dock-wuerfel,.kantendock > .kartenstapel{align-self:flex-end}
+.dock-status{max-width:340px;white-space:normal;text-align:right}
+.dock-status b{display:block;font:700 18px/1.15 var(--zahl);letter-spacing:.01em;color:var(--marine)}
+
+/* Hafenwahl auf dem Plan (Dan: „Wenn eine Yacht aus zwei Häfen auswählen muss, soll das auf dem Spielplan
+   angezeigt werden“). Pro wählbarem Hafen ein Knopf in der Figurenebene, wie .yacht in Plan-px:
+   <button class="hafen-wahl" style="left:…px;top:…px" data-aktion="hafen-waehlen" data-hafen="…">Klintholm</button>
+   left/top = Mitte des Hafenfelds. Ring liegt auf dem Feld, das Namensschild steht darüber. */
+.hafen-wahl{
+  position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;padding:0;border:0;background:none;
+  scale:var(--k,1);z-index:6;cursor:pointer;color:var(--tinte);font:700 17px/1 var(--zahl);letter-spacing:.02em;
+  -webkit-tap-highlight-color:transparent;
+}
+.hafen-wahl::before{                       /* Ring auf dem Hafenfeld */
+  content:"";position:absolute;inset:0;border-radius:50%;
+  border:6px solid var(--gelb);box-shadow:0 0 0 2px var(--tinte),inset 0 0 0 2px var(--tinte),0 3px 8px rgba(0,0,0,.4);
+  animation:hafen-wahl-puls 1.6s ease-in-out infinite;
+}
+.hafen-wahl::after{                        /* Namensschild */
+  content:attr(data-name);position:absolute;left:50%;bottom:calc(100% + 8px);translate:-50% 0;
+  padding:7px 12px 6px;border-radius:9px;background:var(--gelb);white-space:nowrap;
+  box-shadow:0 0 0 2px var(--tinte),0 4px 10px rgba(0,0,0,.35);
+}
+.hafen-wahl{font-size:0}                   /* Text liegt im ::after (data-name); der Knopftext bleibt für Screenreader */
+.hafen-wahl::after{font-size:22px}
+.hafen-wahl:active::after{background:#fff}
+@keyframes hafen-wahl-puls{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+@media (prefers-reduced-motion: reduce){.hafen-wahl::before{animation:none}}

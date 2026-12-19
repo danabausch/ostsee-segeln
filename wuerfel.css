@@ -79,27 +79,25 @@
        transform:rotateZ(var(--rz)) translateZ(0px) rotateX(var(--rx)) rotateY(var(--ry))}
 }
 
-/* FR-06 · geparkt: nach 4 s gleitet der Würfel in halber Grösse an die Windrose und bleibt dort,
-   bis neu gewürfelt wird. JS setzt .geparkt und --zx/--zy auf den Parkplatz (Mitte, #ipad-px).
-   Geparkt ohne Perspektive: Der Würfel zeigt nur noch seine obere Fläche, flach und unverzerrt,
-   egal wo die Rose steht (Dan: „sieht häufig ganz verzogen aus“). Die Verkleinerung läuft über die
-   eigene Eigenschaft scale, nicht über transform: so wird keine 3D-Matrix interpoliert, die schief ausfällt. */
+/* BUG-07 (Dan: „2 ja mach das“, ersetzt FR-06): Nach dem Wurf gleitet der Würfel in voller Grösse
+   auf den Platz .dock-wuerfel im Kantendock unten rechts (über Status und Knöpfen) und bleibt dort,
+   bis neu gewürfelt wird. JS setzt .geparkt und --zx/--zy auf die Mitte von .dock-wuerfel (#ipad-px).
+   Geparkt ohne Perspektive: nur die obere Fläche, flach und unverzerrt. Bewegung über left/top, nie über
+   eine 3D-Matrix. Gegenüber (Dock gedreht) dreht sich die Fläche mit: --zr:180deg. */
 .wurfzone.geparkt{perspective:none}
-.wurfzone.geparkt .wuerfel3d,/* Absicherung gegen Safari, das preserve-3d unter Umständen flach rechnet (dann läge die zuletzt
-   gezeichnete Fläche oben): Geparkt bleibt nur die Fläche mit der gewürfelten Zahl sichtbar.
-   DEV setzt data-augen="1…6" auf .wurfzone. */
+.wurfzone.geparkt .wuerfel3d{
+  visibility:visible; rotate:var(--zr, 0deg);
+  transition:left .5s var(--ease), top .5s var(--ease), rotate .5s var(--ease);
+}
+.wurfzone.geparkt .wuerfel-flaeche{
+  box-shadow:inset 0 0 0 3px var(--tinte), 0 0 0 3px #fff, 0 6px 16px rgba(14,24,40,.45);
+}
+/* Absicherung gegen Safari, das preserve-3d unter Umständen flach rechnet: geparkt bleibt nur die
+   Fläche mit der gewürfelten Zahl sichtbar. DEV setzt data-augen="1…6" auf .wurfzone. */
 .wurfzone.geparkt[data-augen] .wuerfel-flaeche{visibility:hidden}
 .wurfzone.geparkt[data-augen="1"] .f1,.wurfzone.geparkt[data-augen="2"] .f2,.wurfzone.geparkt[data-augen="3"] .f3,
 .wurfzone.geparkt[data-augen="4"] .f4,.wurfzone.geparkt[data-augen="5"] .f5,.wurfzone.geparkt[data-augen="6"] .f6{visibility:visible}
-.wurfzone.geparkt .wurf-schatten{visibility:visible}
-.wurfzone.geparkt .wuerfel3d{
-  scale:.5;
-  transition:left .5s var(--ease), top .5s var(--ease), scale .5s var(--ease);
-}
-.wurfzone.geparkt .wurf-schatten{
-  transform:translate(3px, 5px) scale(.5);
-  transition:left .5s var(--ease), top .5s var(--ease), transform .5s var(--ease);
-}
+.wurfzone.wurfzone.geparkt .wurf-schatten{visibility:hidden}
 
 /* Flächen: weisser Würfel, Augen in Tinte, Kanten leicht gerundet */
 .wuerfel-flaeche{

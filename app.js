@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219221328';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219223834';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -105,7 +105,6 @@
         <div id="hafenwuerfel"></div>
         <svg class="plan-ebene" id="ebene" aria-hidden="true"></svg>
         ${S ? S.skipper.map((sk, i) => `<div class="yacht" id="yacht-${i}">${yachtSvg(sk.farbe)}</div>`).join('') : ''}
-        <div class="yacht-knoepfe" id="yacht-knoepfe" hidden></div>
       </div>
       <div class="windrose-overlay ecke-${roseEcke}" id="windrose" role="img" aria-label="Wind aus West">
         <div class="windrose-scheibe">
@@ -118,6 +117,7 @@
       </div>
       <div class="wurfzone" id="wurfzone" aria-hidden="true"><div class="wurf-schatten"></div><div class="wuerfel3d">${[1, 2, 3, 4, 5, 6].map(n => `<div class="wuerfel-flaeche f${n}">${augenHtml(n)}</div>`).join('')}</div></div>
       <div class="hud" id="hud"></div>
+      ${HOT ? '<div class="kantendock" id="kantendock" hidden></div>' : ''}
       <div class="karten-buehne" id="buehne"><div class="kartenhalter" id="kartenhalter"></div></div>
       ${HOT ? '<aside class="handkante" id="handkante" data-zustand="versteckt"></aside><button type="button" class="leisten-griff" data-aktion="leiste" aria-label="Logbuch einblenden"><i></i><small>LOGBUCH</small></button><div id="ueber"></div>' : ''}
       <div class="meldung" id="meldung" role="status" aria-live="polite"></div>`;
@@ -415,60 +415,47 @@
      stehen „Zug beenden“ und „Zurück“ direkt an der Yacht. Der Zug endet nie von selbst.
      Die Knöpfe liegen in der Plan-Ebene (wandern mit Kamera und Zoom) und behalten ihre Bildschirmgrösse
      (--kehr = 1/Zoom). Seite: quer zum Kurs, weg vom Rest der Linie und innerhalb des sichtbaren Bereichs.
-     Optik: .yacht-knoepfe[data-seite=rechts|links|oben|unten] (IMPECCABLE). */
-  function yachtKnoepfe() {
-    const el = $('#yacht-knoepfe', ipad); if (!el) return;
-    const z = S && S.zug, sk = S && aktiv();
-    // FR-04 (Dan: „Fahren = Zug beenden“): In der Zugphase steht die Karte immer an der Yacht.
-    // Mit Linie: „Zurück“ und „Fahren“. Ohne Linie: „Liegen bleiben“ (beendet den Zug ohne Bewegung).
-    const zugPhase = z && (z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.sprung;
+     (Seit BUG-07 im Kantendock statt an der Yacht, siehe dockZeichnen.) */
+  /* BUG-07 (Dan, „2 ja mach das“): Kantendock. Würfel, Ereignisstapel, Status und Knöpfe stehen fest an der Tischkante
+     des Skippers am Zug, unten rechts (Gegenüber: oben links, gedreht). Die schwebende Karte an der Yacht entfällt.
+     Würfeln-Phase: „Würfeln“ (ohne gekoppelte iPhones). Zugphase: „Zurück“ (nur mit Linie) und „Fahren“/„Liegen bleiben“.
+     Optik und Lage: IMPECCABLE (styles.css „BUG-07 · KANTENDOCK“). */
+  function yachtKnoepfe() { dockZeichnen(); }
+  function dockZeichnen() {
+    const el = $('#kantendock', ipad); if (!el) return;
+    const z = S && S.zug;
+    if (!z || startOffen || z.phase === 'sieg') { el.hidden = true; return; }
+    el.hidden = false;
+    const oben = S.sitz === 'gegen' && S.aktiv === 1;
+    el.toggleAttribute('data-oben', oben);
+    const zugPhase = (z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.sprung;
     if (zugPhase) kursPruefen();
     const linie = !!(zugPhase && kurs && kurs.pfad && kurs.pfad.length);
-    const zeigen = zugPhase && !faehrt && !(OS.pruefen && OS.pruefen.an()) && !startOffen;
-    if (!zeigen) { el.hidden = true; el.innerHTML = ''; return; }
-    const m = mitte(sk.pos.r, sk.pos.c), abstand = CW * 0.75;
-    // Kandidaten: quer zum Kurs zuerst, dann gegen den Kurs (dort liegt die gefahrene Strecke, die ist schon weg)
-    const h = sk.kurs == null ? 0 : sk.kurs;
-    const seiten = [['rechts', 1, 0], ['links', -1, 0], ['unten', 0, 1], ['oben', 0, -1]];
-    kursPruefen();
-    const naechster = kurs && kurs.pfad.length ? mitte(kurs.pfad[0].r, kurs.pfad[0].c) : null;   // Rest der Linie
-    const punkte = seiten.map(([n, dx, dy]) => {
-      const x = m.x + dx * abstand, y = m.y + dy * abstand;
-      // Bildschirmposition: im sichtbaren Bereich bleiben (ohne Handkante, Seitenleiste)
-      const sx = kamera.tx + x * kamera.s, sy = kamera.ty + y * kamera.s;
-      let wert = 0;
-      if (sx < 120 || sx > VW - 260 || sy < 90 || sy > VH - leisteHoehe() - 90) wert -= 10;
-      const hx = DC[h], hy = DR[h];
-      if (dx * hx + dy * hy > 0.5) wert -= 1;   // nicht genau in Fahrtrichtung
-      if (naechster && dx * (naechster.x - m.x) + dy * (naechster.y - m.y) > 0) wert -= 5;   // nicht über den Rest der Linie
-      return { n, x, y, wert };
-    }).sort((a, b) => b.wert - a.wert);
-    const p = punkte[0];
-    el.hidden = false; el.dataset.seite = p.n;
-    el.style.position = 'absolute'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px';   // Lage (Geometrie); Aussehen im CSS
-    const ursprung = { rechts: '0 50%', links: '100% 50%', unten: '50% 0', oben: '50% 100%' }[p.n];
-    const schieben = { rechts: 'translate(0,-50%)', links: 'translate(-100%,-50%)', unten: 'translate(-50%,0)', oben: 'translate(-50%,-100%)' }[p.n];
-    const luft = { rechts: 'translate(14px,0)', links: 'translate(-14px,0)', unten: 'translate(0,14px)', oben: 'translate(0,-14px)' }[p.n];   // Abstand zur Yacht in Bildschirm-px
-    el.style.transformOrigin = ursprung; el.style.transform = `${schieben} scale(var(--kehr, 1)) ${luft}`;
-    if (!z.linie) {   // Sonderstart mit gelben Wahlpunkten: wie bisher setzen, dann „Fahren“ beendet den Zug
-      el.dataset.modus = z.gezogen ? 'gefahren' : 'ohne';
-      el.innerHTML = `<span class="yacht-knoepfe-text">${z.gezogen ? 'Yacht gesetzt' : 'Gelben Punkt wählen'}</span>
-        <button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen ? '' : 'disabled'}>Zurück</button>
-        <button type="button" class="knopf knopf-gelb" data-aktion="fertig">${z.gezogen ? 'Fahren' : 'Liegen bleiben'}</button>`;
-    } else if (linie) {
-      const e = kurs.pfad[kurs.pfad.length - 1], rest = Math.max(0, z.punkte - e.l.d);
-      const hf = G.hafenAuf(e.r, e.c), etappe = hf && sk.route.some(x => x.n === hf.n && !x.erreicht);
-      el.dataset.modus = 'linie';
-      el.innerHTML = `<span class="yacht-knoepfe-text">${etappe ? 'Etappenhafen ' + esc(hf.n) : (rest === 1 ? '1 Punkt' : rest + ' Punkte') + ' bleiben'}</span>
-        <button type="button" class="knopf knopf-hell" data-aktion="kurs-zurueck">Zurück</button>
-        <button type="button" class="knopf knopf-gelb" data-aktion="kurs-fahren">Fahren</button>`;
-    } else {
-      el.dataset.modus = 'ohne';
-      el.innerHTML = `<span class="yacht-knoepfe-text">${!z.ziele || !z.ziele.length ? 'Kein Feld erreichbar' : 'Kurs ziehen oder'}</span>
-        <button type="button" class="knopf knopf-hell" data-aktion="kurs-zurueck" disabled>Zurück</button>
-        <button type="button" class="knopf knopf-gelb" data-aktion="kurs-fahren">Liegen bleiben</button>`;
+    const wuerfelDa = !!z.augen && z.phase !== 'start' && z.phase !== 'aussetzen';
+    let status = '', knoepfe = '';
+    const k = (aktion, text, gelb, aus) => `<button type="button" class="knopf ${gelb ? 'knopf-gelb' : 'knopf-hell'}" data-aktion="${aktion}"${aus ? ' disabled' : ''}>${text}</button>`;
+    if (z.phase === 'start') {
+      if (!(rtcPlan && rtcPlan.irgendwer())) knoepfe = k('wuerfeln', 'Würfeln', true);   // mit gekoppelten iPhones würfelt das iPhone
+    } else if (z.phase === 'kartenstapel') {
+      status = 'Eine 6: Ereigniskarte ziehen'; knoepfe = k('kurs-zurueck', 'Zurück', false, true) + k('kurs-fahren', 'Fahren', true, true);
+    } else if (z.phase === 'windstapel') {
+      status = 'Eine 5: Windkarte ziehen';
+    } else if (zugPhase && !z.linie) {   // Sonderstart mit gelben Wahlpunkten
+      status = z.gezogen ? 'Yacht gesetzt' : 'Gelben Punkt wählen';
+      knoepfe = k('zurueck', 'Zurück', false, !z.gezogen) + k('fertig', z.gezogen ? 'Fahren' : 'Liegen bleiben', true);
+    } else if (zugPhase) {
+      if (linie) {
+        const e = kurs.pfad[kurs.pfad.length - 1], rest = Math.max(0, z.punkte - e.l.d), sk = aktiv();
+        const hf = G.hafenAuf(e.r, e.c), etappe = hf && sk.route.some(x => x.n === hf.n && !x.erreicht);
+        status = etappe ? 'Etappenhafen ' + esc(hf.n) : (rest === 1 ? '1 Punkt' : rest + ' Punkte') + ' bleiben';
+      } else status = !z.ziele || !z.ziele.length ? 'Kein Feld erreichbar' : `${z.punkte === 1 ? '1 Punkt' : z.punkte + ' Punkte'} · Kurs ziehen`;
+      knoepfe = k('kurs-zurueck', 'Zurück', false, !linie || faehrt) + k('kurs-fahren', linie ? 'Fahren' : 'Liegen bleiben', true, faehrt);
     }
+    const stapel = el.querySelector('.kartenstapel');   // den laufenden Stapel nicht neu aufbauen (seine Animation)
+    el.innerHTML = `${wuerfelDa ? '<div class="dock-wuerfel" aria-hidden="true"></div>' : ''}<p class="dock-status">${status}</p><div class="dock-knoepfe">${knoepfe}</div>`;
+    if (stapel) el.insertBefore(stapel, el.querySelector('.dock-status'));
   }
+
 
   /* ---------- FR-05: Karten vom Stapel ziehen (iPad) ----------
      Der Stapel ist nur da, solange eine Karte fällig ist (Phase kartenstapel bzw. windstapel). Gezogen wird auf dem
@@ -525,9 +512,17 @@
       stapelEl.className = 'kartenstapel'; stapelEl.dataset.art = art; stapelEl.dataset.zustand = 'kommt';
       stapelEl.innerHTML = `<div class="stapel-karte"></div><div class="stapel-karte"></div><div class="stapel-karte"></div>
         <button type="button" class="stapel-oben" aria-label="${name} ziehen"></button><span class="stapel-schild">${name} ziehen</span>`;
-      ipad.insertBefore(stapelEl, $('#hud', ipad));
+      const dock = art === 'ereignis' && $('#kantendock', ipad);
+      if (dock && !dock.hidden) dock.insertBefore(stapelEl, dock.querySelector('.dock-status'));   // BUG-07: im Kantendock
+      else ipad.insertBefore(stapelEl, $('#hud', ipad));
       bindeStapel(stapelEl);
       const el = stapelEl; setTimeout(() => { if (el.dataset.zustand === 'kommt') el.dataset.zustand = 'bereit'; }, 450);
+    }
+    if (stapelEl.parentElement && stapelEl.parentElement.id === 'kantendock') {   // im Dock: Lage macht das CSS; Mitte für den Flug merken
+      const ip = ipad.getBoundingClientRect(), r = stapelEl.getBoundingClientRect(), sc = ip.width / VW || 1;
+      stapelZuletzt = { x: (r.left - ip.left) / sc, y: (r.top - ip.top) / sc, w: r.width / sc, h: r.height / sc, dreh: 0 };
+      stapelEl.style.setProperty('--dreh', '0deg');
+      return;
     }
     const o = stapelOrt(art); stapelZuletzt = o;
     stapelEl.style.setProperty('--x', o.x + 'px'); stapelEl.style.setProperty('--y', o.y + 'px'); stapelEl.style.setProperty('--dreh', o.dreh + 'deg');
@@ -567,7 +562,7 @@
        brechen Kurslinie, Halten und Verschieben ab; der Punkt zwischen den Fingern bleibt unter den Fingern.
        Zoom-Grenzen: ganzer Plan (passend) bis 5-fach. Safari: gesturestart/-change unterdrückt, sonst zoomt die Seite. */
     const finger = new Map(); let pinch = null;
-    const ausserhalb = e => e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel, .leisten-griff, .kante-wuerfeln');
+    const ausserhalb = e => e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff');
     const pinchLage = () => { const p = [...finger.values()], r = ipad.getBoundingClientRect(), sc = r.width / VW || 1;
       return { x: ((p[0].x + p[1].x) / 2 - r.left) / sc, y: ((p[0].y + p[1].y) / 2 - r.top) / sc, abst: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) / sc }; };
     ipad.addEventListener('pointerdown', e => {
@@ -607,7 +602,7 @@
     // nur ein früheres Loslassen oder echtes Ziehen.
     const TOL = 14;
     ipad.addEventListener('pointerdown', e => {
-      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel, .leisten-griff, .kante-wuerfeln')) return;
+      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff')) return;
       kursPruefen();
       const z = S.zug, f = zelleBei(e), fac = planEl.getBoundingClientRect().width / BW;
       const R0 = Math.max(30, CW * fac * 0.9);   // Trefferradius in Bildschirm-px
@@ -642,7 +637,7 @@
     // Langer Druck: kein Kontextmenü (Bild sichern, Auswahl) über dem Plan, solange die Linie gilt
     ipad.addEventListener('contextmenu', e => { if (linieAktiv() && !e.target.closest('.hud > *, .handkante')) e.preventDefault(); });
     ipad.addEventListener('pointerdown', e => {
-      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel, .leisten-griff, .kante-wuerfeln')) return;
+      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff')) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
       try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
     });
@@ -827,30 +822,26 @@
   // Endwinkel je Augenzahl (Übergabe IMPECCABLE): Grundwinkel + volle Umdrehungen
   const WURF_ZIEL = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] };
   // FR-06 (Dan): Der Würfel landet in der Mitte des gerade sichtbaren Spielplans (ohne Handkante); 2,5 s darf er Felder verdecken.
+  // BUG-07 (Dan): Der Würfel landet direkt auf seinem Platz im Kantendock (.dock-wuerfel) und bleibt dort gross liegen,
+  // bis der nächste Skipper dran ist. Ohne Dock (Tisch-Demo): Mitte des sichtbaren Plans.
+  function dockPlatz() {
+    const d = $('#kantendock .dock-wuerfel', ipad); if (!d || $('#kantendock', ipad).hidden) return null;
+    const ip = ipad.getBoundingClientRect(), r = d.getBoundingClientRect(), sc = ip.width / VW || 1;
+    return { x: (r.left + r.width / 2 - ip.left) / sc, y: (r.top + r.height / 2 - ip.top) / sc };
+  }
   function landepunkt() {
+    const p = dockPlatz(); if (p) return [p.x, p.y];
     const hk = leisteHoehe(), hkOben = HOT && ipad.hasAttribute('data-hand-oben');
     const y0 = hkOben ? hk : 0, y1 = VH - (hkOben ? 0 : hk);
     return [VW / 2, (y0 + y1) / 2];
   }
-  /* FR-06: Parkplatz des kleinen Würfels an der Windrose: unter ihr, liegt die Rose unten über ihr (zur Bildschirmmitte hin).
-     Der Windstapel (FR-05) liegt seitlich der Rose, der Würfel auf der anderen Achse: sie überdecken sich nie.
-     Wandert mit, wenn die Rose die Ecke wechselt. Lage in #ipad-px, wie --zx/--zy. */
-  const PARK = { abstand: 14, halbeKante: 18 };   // 72 px Würfel auf halbe Grösse = 36 px
-  function parkplatz() {
-    const el = $('#windrose', ipad); if (!el) return null;
-    const ip = ipad.getBoundingClientRect(), sc = ip.width / VW || 1;
-    // Ziel-Ecke statt Momentaufnahme (die Rose gleitet): Lage aus der Ecke und Rosengrösse berechnen
-    const r = el.getBoundingClientRect(), w = r.width / sc, h = r.height / sc;
-    const unten = roseEcke === 'ul' || roseEcke === 'ur';
-    const cx = (r.left - ip.left) / sc + w / 2;
-    let yRose = (r.top - ip.top) / sc;
-    if (el.classList.contains('zieht')) return null;
-    return { x: cx, y: unten ? yRose - PARK.abstand - PARK.halbeKante : yRose + h + PARK.abstand + PARK.halbeKante };
-  }
+  const parkplatz = () => dockPlatz();
   let wuerfelParkt = false;
   function wuerfelParken(sofort) {
     const zone = $('#wurfzone', ipad); if (!zone || !wuerfelParkt) return;
-    const p = parkplatz(); if (!p) return;
+    const p = parkplatz();
+    if (!p) { wuerfelParkt = false; zone.classList.remove('wirft', 'liegt', 'weg', 'geparkt'); return; }   // kein Würfelplatz mehr (nächster Zug)
+    zone.style.setProperty('--zr', $('#kantendock', ipad).hasAttribute('data-oben') ? '180deg' : '0deg');
     zone.style.setProperty('--zx', p.x + 'px'); zone.style.setProperty('--zy', p.y + 'px');
     if (sofort || !zone.classList.contains('geparkt')) { zone.classList.remove('wirft', 'liegt', 'weg'); zone.classList.add('geparkt'); }
   }
@@ -869,7 +860,7 @@
       zone.classList.add('liegt');
       diagWurf = { t0: performance.now(), augen: n, klassen: ['liegt (ohne Flug)'], animation: 'aus (Schalter)' };
       if (klackAn) wurfUhren.push(setTimeout(() => ton.aufschlag(0.8), 30));
-      wurfUhren.push(setTimeout(() => { wuerfelParkt = true; wuerfelParken(); }, 2500));
+      wurfUhren.push(setTimeout(() => { wuerfelParkt = true; wuerfelParken(); }, 60));
       return;
     }
     zone.classList.add('wirft');
@@ -878,8 +869,8 @@
     // Wurf 1,15 s mit drei leiser werdenden Aufschlägen (wuerfel.css: 40 %, 68 %, 82 %), dann 3 s liegen (IMPECCABLE)
     if (klackAn) [[460, 1], [780, 0.55], [940, 0.28]].forEach(([ms, st]) => wurfUhren.push(setTimeout(() => ton.aufschlag(st), ms + (Math.random() * 16 - 8))));
     wurfUhren.push(setTimeout(() => { zone.classList.remove('wirft'); zone.classList.add('liegt'); if (diagWurf) diagWurf.klassen.push('liegt'); }, 1150));
-    // FR-06 (Dan, geändert): 2,5 s in der Mitte liegen, dann in ~½ s auf halbe Grösse an die Windrose (bleibt bis zum nächsten Wurf)
-    wurfUhren.push(setTimeout(() => { wuerfelParkt = true; wuerfelParken(); }, 3650));
+    // BUG-07: Er landet schon im Dock; gleich danach gilt er als geparkt (gross, flach, bleibt bis zum nächsten Zug)
+    wurfUhren.push(setTimeout(() => { wuerfelParkt = true; wuerfelParken(); }, 1200));
   }
 
   /* Geräusche ohne Dateien (WebAudio): „Klack“ am iPad, Klappern im Becher am iPhone.
@@ -966,7 +957,9 @@
     const y0 = hkOben ? hk : 0, y1 = VH - (hkOben ? 0 : hk);
     const ecken = { ol: [0, y0], or: [VW, y0], ul: [0, y1], ur: [VW, y1] };
     let best = roseEcke, bd = -1;
-    for (const [e, [ex, ey]] of Object.entries(ecken)) { const d = Math.hypot(ex - x, ey - y); if (d > bd + 1) { bd = d; best = e; } }
+    const dockEcke = HOT ? (S.sitz === 'gegen' && S.aktiv === 1 ? 'ol' : 'ur') : null;   // BUG-07: die Ecke des Kantendocks bleibt frei
+    if (best === dockEcke) best = null;
+    for (const [e, [ex, ey]] of Object.entries(ecken)) { if (e === dockEcke) continue; const d = Math.hypot(ex - x, ey - y); if (!best || d > bd + 1) { bd = d; best = e; } }
     setzeRoseEcke(el, best);
   }
   function bindeRose(el) {
@@ -1114,11 +1107,7 @@
     // Griff und „Würfeln“ an der Tischkante (sichtbar nur bei versteckter Leiste, das regelt das CSS)
     const griff = $('.leisten-griff', ipad);
     if (griff) griff.toggleAttribute('data-oben', oben);
-    let kw = $('.kante-wuerfeln', ipad);
-    const kwZeigen = z.phase === 'start' && !wechsel && !(rtcPlan && rtcPlan.irgendwer());   // mit gekoppelten iPhones würfelt das iPhone
-    if (kwZeigen && !kw) { ipad.insertAdjacentHTML('beforeend', '<button type="button" class="knopf knopf-gelb kante-wuerfeln" data-aktion="wuerfeln">Würfeln</button>'); kw = $('.kante-wuerfeln', ipad); }
-    if (!kwZeigen && kw) kw.remove();
-    if (kw) kw.toggleAttribute('data-oben', oben);
+    const kw = $('.kante-wuerfeln', ipad); if (kw) kw.remove();   // BUG-07: „Würfeln“ steht jetzt im Kantendock
   }
   const LEISTE_ENTSCHEID = ['karte', 'wartewahl', 'warten', 'ausweichen', 'windkarte', 'nichts', 'aussetzen'];
   let griffZug = null;

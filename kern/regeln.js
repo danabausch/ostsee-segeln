@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219221328';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219223834';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -50,6 +50,9 @@
     setze(37, 14, 'H');
     // Spezialfeld h47 v10 (Dan): befahrbar, nur nach Osten offen (Richtungen in richtungen.js)
     setze(31, 49, '.');
+    // Schlei (Dan, Prüfansicht 2026-12-19 21:23): h9 v10 = r31 c11 ist Wasser; Richtungen in richtungen.js
+    setze(31, 11, '.');
+    setze(33, 9, '.');   // h7 v8 Wasser (Dan via BUGS-CRs, "Alle drei öffnen")
     // Dans Feldprüfung, dritte Runde (2026-12-19): befahrbare Küstenteilquadrate (Land → Wasser, im Plan bleibt
     // der Druck unverändert) und zwei Untiefen bei Malmö/Dragør.
     [[19, 7, '.'], [27, 24, '.'], [2, 17, '.'], [2, 14, '.'], [4, 13, '.'], [6, 37, '.'], [15, 42, '~'], [14, 42, '~'], [18, 37, '.'], [13, 55, '.'], [24, 39, '.'], [40, 34, '.'], [27, 12, '.']].forEach(([r, c, z]) => setze(r, c, z));   // r27 c12 = h10 v14 (Als)
@@ -333,6 +336,16 @@
       const { best, vor, aus } = lauf(l0);
       if (best[k] < 0) return null;
       const w = []; for (let s = best[k]; s >= 0; s = vor[s]) w.unshift(aus(s));
+      // BUG-01: Beginnt der Weg an einem anderen Feld des Starthafens, die (kostenlosen) Schritte im Hafen voranstellen
+      const a = w[0], h0 = DR.findIndex((x, j) => x === a.r - l0.r && DC[j] === a.c - l0.c);
+      if (h0 < 0 || !(h0 >= 0 && Math.max(Math.abs(a.r - l0.r), Math.abs(a.c - l0.c)) === 1)) {
+        const von = w[0], ziel = { r: von.r - DR[von.h], c: von.c - DC[von.h] };   // das Hafenfeld, von dem der erste Schritt ausgeht
+        const vorher = new Map([[l0.r * C + l0.c, null]]), q = [[l0.r, l0.c]];
+        while (q.length) { const [r, c] = q.shift(); if (r === ziel.r && c === ziel.c) break;
+          for (let h = 0; h < 8; h++) { const nr = r + DR[h], nc = c + DC[h], j = nr * C + nc; if (!vorher.has(j) && gleicherHafen(r, c, nr, nc) && schrittOffen(r, c, h)) { vorher.set(j, r * C + c); q.push([nr, nc]); } } }
+        const innen = []; for (let j = ziel.r * C + ziel.c; j != null && j !== l0.r * C + l0.c; j = vorher.get(j)) innen.unshift({ r: (j / C) | 0, c: j % C, h: null, L: l0.L, d: l0.d });
+        if (vorher.has(ziel.r * C + ziel.c)) return innen.concat(w);
+      }
       return w;
     }
     return { punkte, bonus, wechsel, legal, weiter, endeOk, innerhalb, ziele, weg, extra };
@@ -342,11 +355,10 @@
      Breitensuche über (Feld, Kurs), wegen RICHTUNGEN_KEIN_DURCHQUEREN. */
   function distanzen(von, streng) {
     // BUG-04 (Regelklärung 5): dieselben Schrittregeln wie beim Ziehen, ohne Wind und ohne Kosten für Kurswechsel:
-    // Zugrichtungen (schrittOffen, mit Sperrzonen und VTG), Durchquerungsverbot und in Stufe B keine Durchfahrt
-    // (die geht nur mit einer 1 vom Wartefeld). Brücken und Fähren hängen am Wurf und bleiben hier offen.
+    // Zugrichtungen (schrittOffen, mit Dans Richtungen, Sperrzonen und VTG) und Durchquerungsverbot.
+    // Durchfahrten bleiben passierbar (man wartet dort auf die 1), Brücken und Fähren hängen am Wurf: beide offen,
+    // sonst wären Häfen dahinter „unerreichbar“. streng ist darum für die Distanz ohne Wirkung (Parameter bleibt).
     // 0-1-Breitensuche über (Feld, Kurs): Schritte innerhalb desselben Mehrfeld-Hafens kosten 0 (BUG-01)
-    if (streng === undefined) streng = !!SF();
-    const dStart = streng ? imDurchgang(von.r, von.c) : null;
     const N = R * C * 9, d = new Int16Array(R * C).fill(-1), dz = new Int16Array(N).fill(32000);
     const q = new Int32Array(N * 2 + 4); let kopf = N + 2, ende = N + 2;
     const s0 = (von.r * C + von.c) * 9 + 8; dz[s0] = 0; q[ende++] = s0;
@@ -357,7 +369,6 @@
         if (hr < 8 && durchquertVerboten(r, c, hr, h)) continue;
         if (!schrittOffen(r, c, h)) continue;
         const nr = r + DR[h], nc = c + DC[h], n = nr * C + nc, frei = gleicherHafen(r, c, nr, nc);
-        if (streng) { const dn = imDurchgang(nr, nc); if (dn && dn !== dStart) continue; }
         const t = n * 9 + (frei ? hr : h), w = dz[s] + (frei ? 0 : 1);
         if (w >= dz[t]) continue;
         dz[t] = w;

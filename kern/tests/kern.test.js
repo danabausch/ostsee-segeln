@@ -538,14 +538,12 @@ function spieleBisSieg(seed) {
   const innen = [0, 1, 2, 3, 4, 5, 6, 7].map(h => M.weiter(l0, h)).find(l => l && kiel.includes(l.r * G.C + l.c));
   ok(innen && innen.d === 0, 'BUG-01: Linie innerhalb Kiel kostet 0');
 }
-// BUG-04: Distanz mit denselben Schrittregeln wie beim Ziehen (streng: keine Durchfahrt)
+// BUG-04: Distanz über Durchfahrten bleibt möglich (sonst wären Häfen dahinter unerreichbar)
 {
-  let fall = null;
-  for (let r = 0; r < 41 && !fall; r++) for (let c = 0; c < 60 && !fall; c++) {
-    if (!G.imDurchgang(r, c)) continue;
-    for (let h = 0; h < 8 && !fall; h++) { const wr = r - G.DR[h], wc = c - G.DC[h]; if (G.befahrbar(wr, wc) && !G.imDurchgang(wr, wc) && G.schrittOffen(wr, wc, h)) fall = { w: { r: wr, c: wc }, d: r * G.C + c }; }
-  }
-  ok(fall && G.distanzen(fall.w, false)[fall.d] === 1 && G.distanzen(fall.w, true)[fall.d] === -1, 'BUG-04: streng führt die Distanz nicht in eine Durchfahrt (locker schon)');
+  let unerreichbar = 0;
+  const d = G.distanzen(G.hafenNach('Kiel'), true);
+  G.HAFEN.forEach(h => { if (G.hafenDistanz(d, h.n) < 0) unerreichbar++; });
+  ok(unerreichbar === 0, `BUG-04: ab Kiel ist jeder Hafen über erlaubte Schritte erreichbar (${unerreichbar} nicht)`);
 }
 // BUG-02: quer ins VTG → kein Zugende; längs → erlaubt
 {
