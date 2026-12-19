@@ -1,0 +1,96 @@
+/* Prüfansicht (nur mit ?pruefen): Raster, Feldtypen, Häfen, Gebiete über dem Plan */
+body.pruefen .hud,
+body.pruefen .yacht,
+body.pruefen #hafenwuerfel,
+body.pruefen .windpfeil,
+body.pruefen .plan-ebene,
+body.pruefen .handkante,
+body.pruefen #ueber,
+body.pruefen .karten-buehne,
+body.pruefen .meldung { display: none }
+
+.pruef-ebene { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible }
+.pruef-ebene rect { stroke: rgba(255,255,255,.55); stroke-width: .5; fill: none }
+.pruef-ebene .typ-wasser { fill: none }
+.pruef-ebene .typ-land { fill: rgba(14,42,71,.38) }
+.pruef-ebene .typ-untiefe { fill: rgba(150,218,253,.7) }
+.pruef-ebene .typ-hafen { fill: rgba(255,212,42,.55) }
+.pruef-ebene .typ-rot { fill: rgba(248,27,80,.6) }
+.pruef-ebene .typ-f { fill: rgba(255,138,0,.6) }
+.pruef-ebene .typ-t { fill: rgba(44,44,160,.45) }
+.pruef-ebene .gebiet { opacity: .6; stroke: none }
+.pruef-ebene .ort { fill: rgba(255,255,255,.35); stroke: #fff; stroke-width: 1; stroke-dasharray: 2 2 }
+.pruef-ebene .hafen-feld { stroke: #0E2A47; stroke-width: 1.6; fill: none }
+.pruef-ebene .hafen-feld.unsicher { stroke: #F81B50; stroke-width: 2; stroke-dasharray: 3 2 }
+.pruef-ebene .hafen-ohne { stroke: #F81B50; stroke-width: 2; fill: rgba(248,27,80,.25) }
+.pruef-ebene .gewaehlt { stroke: #F81B50; stroke-width: 3; fill: rgba(255,255,255,.25) }
+.pruef-ebene text { font-family: "Barlow Semi Condensed", system-ui, sans-serif; font-weight: 700; text-anchor: middle;
+  paint-order: stroke; stroke: #fff; stroke-width: 2.4px; stroke-linejoin: round; fill: #0E2A47 }
+.pruef-ebene .hafen-name.unsicher { fill: #F81B50 }
+.pruef-ebene .nummer { font-weight: 600; fill: #24496E }
+
+.pruef-leiste {
+  position: absolute; left: 12px; top: 12px; right: 12px; z-index: 30;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start; pointer-events: none;
+  font: 600 16px/1.25 "Barlow Semi Condensed", system-ui, sans-serif; color: #0E2A47;
+}
+.pruef-leiste > * { pointer-events: auto; background: #fff; border-radius: 10px; padding: 8px 10px; box-shadow: 0 0 0 1.5px #0E2A47 }
+.pruef-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }
+.pruef-kopf strong { font: 700 20px/1 "Barlow Condensed", system-ui, sans-serif; letter-spacing: .01em }
+.pruef-gruppe { display: inline-flex; gap: 6px }
+.pruef-leiste button {
+  font: inherit; min-height: 40px; min-width: 40px; padding: 0 12px; border-radius: 8px;
+  border: 1.5px solid #0E2A47; background: #fff; color: #0E2A47; cursor: pointer;
+}
+.pruef-leiste button[aria-pressed="true"] { background: #FFD42A }
+.pruef-unsicher button { border-color: #F81B50; color: #F81B50 }
+.pruef-hinweis { color: #3F6C8F; font-weight: 500 }
+.pruef-legende { display: flex; flex-wrap: wrap; gap: 6px 14px; font-weight: 500 }
+.pruef-legende span { display: inline-flex; align-items: center; gap: 6px }
+.pruef-legende i { width: 16px; height: 16px; border-radius: 3px; border: 1px solid #0E2A47; display: inline-block }
+.pruef-legende i.typ-land { background: rgba(14,42,71,.38) }
+.pruef-legende i.typ-untiefe { background: #96DAFD }
+.pruef-legende i.typ-hafen { background: #FFD42A }
+.pruef-legende i.typ-rot { background: #F81B50 }
+.pruef-legende i.typ-f { background: #FF8A00 }
+.pruef-legende i.typ-t { background: rgba(44,44,160,.6) }
+.pruef-legende i.ort { background: #fff; border-style: dashed }
+.pruef-info { position: relative; padding-right: 48px; font-size: 18px }
+.pruef-info dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 0 }
+.pruef-info dt { color: #3F6C8F; font-weight: 500 }
+.pruef-info dd { margin: 0; font-weight: 700 }
+.pruef-leiste .pruef-zu { position: absolute; top: 6px; right: 6px; border: 0; font-size: 24px }
+
+/* Knopf zum Aus- und Einblenden der ganzen Leiste (unten rechts, über der Karte) */
+.pruef-leiste[hidden] { display: none }
+.pruef-schalter { position: fixed; right: 12px; bottom: 12px; z-index: 60; font: 600 16px "Barlow Semi Condensed", system-ui, sans-serif;
+  padding: 10px 14px; border-radius: 10px; border: 0; background: #fff; color: #0E2A47; box-shadow: 0 0 0 1.5px #0E2A47; min-height: 44px }
+
+/* Feldtypen in der Legende anklickbar: nur diesen Typ zeigen */
+.pruef-legende .pruef-typ { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; min-height: 36px; border-radius: 8px;
+  border: 1.5px solid transparent; background: none; font: inherit; color: inherit; cursor: pointer }
+.pruef-legende .pruef-typ[aria-pressed="true"] { border-color: #0E2A47; background: #FFD42A }
+.pruef-ebene .typ-nur-wasser { fill: rgba(29,95,168,.55) }
+.pruef-ebene .typ-markiert { stroke: #FF00C8; stroke-width: 4; paint-order: stroke }
+
+/* Dans Typ-Angabe pro Feld */
+.pruef-typwahl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px }
+.pruef-typwahl button.jetzt { box-shadow: 0 0 0 2px #0E2A47 inset }
+.pruef-gemeldet { width: 100%; font-weight: 500; color: #3F6C8F }
+.pruef-ebene .angabe { stroke: #FF00C8; stroke-width: 4; fill: rgba(255,0,200,.18) }
+.pruef-ebene .angabe-text { fill: #FF00C8; stroke: #fff; stroke-width: 2px }
+.pruef-kommentar { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px }
+.pruef-kommentar textarea { flex: 1; min-width: 260px; font: 500 16px/1.3 system-ui, sans-serif; padding: 6px 8px; border: 1.5px solid #0E2A47; border-radius: 8px }
+
+/* Steuerung wahlweise am unteren Kartenrand (zum Bearbeiten des Nordens), Schalter dann oben */
+body.pruef-unten .pruef-leiste { top: auto; bottom: 12px; flex-direction: column-reverse }
+body.pruef-unten .pruef-schalter { bottom: auto; top: 12px }
+
+/* Zugrichtungen: Pfeile und 3×3-Dialog */
+.pruef-ebene line.richtung { stroke: #0E2A47; stroke-width: 1.2; stroke-linecap: round }
+.pruef-ebene line.richtung.eigen { stroke: #FF00C8; stroke-width: 1.8 }
+.pruef-richtungen { margin-top: 10px }
+.pruef-rose { display: grid; grid-template-columns: repeat(3, 48px); gap: 4px; margin-top: 6px }
+.pruef-rose button { width: 48px; height: 48px; font-size: 22px; padding: 0 }
+.pruef-rose button[aria-pressed="false"] { background: #eee; color: #aaa; text-decoration: line-through }
+.pruef-ebene line.kein-durch { stroke: #F81B50; stroke-width: 3.5; stroke-linecap: round }

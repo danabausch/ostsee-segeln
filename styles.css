@@ -1,0 +1,569 @@
+/* Ostsee-Segeln · Spieltisch. Farben aus dem gedruckten Material. */
+:root{
+  --see:#1E8FC9;
+  --himmel:#96DAFD;
+  --land:#64AC41;
+  --gelb:#FFD42A;
+  --rot:#F81B50;
+  --marine:#2C2CA0;
+  --tinte:#0E2A47;
+  --tinte-2:#24496E;
+  --linie:rgba(255,255,255,.9);
+  --karte-blau:#1B3FA8;
+  --ui:"Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
+  --zahl:"Barlow Condensed", "Barlow Semi Condensed", system-ui, sans-serif;
+  --marke:"Alfa Slab One", Georgia, serif;
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  font-family:var(--ui);
+  color:var(--tinte);
+  background:#DDE6EC;
+  -webkit-font-smoothing:antialiased;
+  font-variant-numeric:tabular-nums;
+  overflow:hidden;
+}
+::selection{background:var(--gelb);color:var(--tinte)}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--gelb);outline-offset:2px;border-radius:6px}
+
+/* ---------- Werkbank (nur Prototyp) ---------- */
+.werkbank{
+  position:fixed;inset:0 0 auto 0;height:44px;z-index:50;
+  display:flex;align-items:center;gap:20px;padding:0 20px;
+  background:#fff;border-bottom:1px solid #C9D5DE;font-size:15px;
+}
+.werkbank-titel{font-weight:700;margin-right:auto}
+.werkbank-feld{display:flex;align-items:center;gap:8px;color:var(--tinte-2)}
+.werkbank-feld select{font:inherit;padding:4px 8px;border:1px solid #9FB2C2;border-radius:6px;background:#fff;color:var(--tinte)}
+.werkbank-knopf{border:1px solid #9FB2C2;background:#fff;border-radius:6px;padding:5px 12px}
+.werkbank-knopf:hover{background:#EEF3F7}
+
+/* ---------- Tisch mit drei Geräten ---------- */
+.tisch{
+  position:absolute;left:50%;top:44px;
+  display:flex;align-items:flex-start;gap:40px;
+  transform-origin:top center;
+  padding-top:16px;
+}
+.geraet{display:flex;flex-direction:column;align-items:center;gap:10px}
+.geraet-name{font-size:14px;font-weight:600;color:#4B6378;letter-spacing:.02em}
+.bildschirm{position:relative;overflow:hidden;overflow:clip;background:#000;
+  border:10px solid #15181C;box-sizing:content-box;box-shadow:0 18px 40px rgba(0,0,0,.28)}
+.phone{width:390px;height:844px;border-radius:46px}
+.ipad{width:1180px;height:820px;border-radius:22px}
+
+/* Einzelgerät (?geraet=ipad oder ?geraet=iphone&skipper=0) */
+body.einzel .werkbank,body.einzel .geraet-name{display:none}
+body.einzel .tisch{top:0;padding:0;gap:0}
+body.einzel .bildschirm{box-shadow:none;border:0;border-radius:0}
+body.einzel-ipad .tisch{left:0;width:100vw;height:100vh}
+body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{width:100vw;height:100vh}
+body.einzel-ipad .geraet-ipad{display:block}
+
+/* =========================================================
+   iPAD · SPIELPLAN
+   ========================================================= */
+.ipad{background:#fff;touch-action:none}
+.plan{
+  position:absolute;left:0;top:0;
+  transform-origin:0 0;
+  transition:transform .7s var(--ease);
+  will-change:transform;
+}
+.plan.ziehe{transition:none}
+.plan img.plan-bild{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
+.plan svg.plan-ebene{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.reich-punkt{fill:var(--gelb);stroke:#0E2A47;stroke-width:1.2}
+.ziel-ring{fill:none;stroke-width:2.4}
+.ziel-ring.puls{animation:puls 1.6s ease-in-out infinite}
+@keyframes puls{0%,100%{stroke-opacity:1}50%{stroke-opacity:.35}}
+
+.wuerfel-hafen{position:absolute;border:1.5px solid #fff;border-radius:2px;box-shadow:0 1px 1.5px rgba(0,0,0,.35)}
+.yacht{
+  position:absolute;width:40px;height:40px;margin:-20px 0 0 -20px;
+  scale:var(--k,1);
+  transition:left .6s var(--ease), top .6s var(--ease);
+  pointer-events:none;
+}
+.yacht svg{width:100%;height:100%;display:block;transition:transform .6s var(--ease);filter:drop-shadow(0 1.5px 1.5px rgba(0,0,0,.45))}
+.yacht.aktiv::before{
+  content:"";position:absolute;inset:-7px;border-radius:50%;
+  border:2px solid #fff;opacity:.9;animation:atem 2s ease-in-out infinite;
+}
+@keyframes atem{0%,100%{transform:scale(.85);opacity:.9}50%{transform:scale(1.08);opacity:.35}}
+
+.windpfeil{position:absolute;pointer-events:none}
+.windpfeil svg{width:100%;height:100%;transition:transform 1.1s var(--ease);filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
+
+/* HUD auf dem iPad */
+.hud{position:absolute;inset:0;pointer-events:none}
+.hud > *{pointer-events:auto}
+.seitenleiste{
+  position:absolute;left:12px;top:50%;transform:translateY(-50%);
+  display:flex;flex-direction:column;gap:8px;
+}
+.rundknopf{
+  width:48px;height:48px;border-radius:50%;border:0;
+  background:#fff;color:var(--tinte);display:grid;place-items:center;
+  box-shadow:0 2px 6px rgba(0,0,0,.3);
+}
+.rundknopf[aria-pressed="true"]{background:var(--marine);color:#fff}
+.rundknopf svg{width:24px;height:24px}
+
+.kante{position:absolute;left:0;right:0;display:flex;align-items:flex-end;justify-content:center;gap:12px;padding:0 76px;transition:transform .4s var(--ease)}
+.kante-unten{bottom:var(--rand,14px)}
+.kante-oben{top:var(--rand,14px);transform:rotate(180deg)}
+
+.skipper-marke{
+  display:flex;align-items:center;gap:10px;height:48px;padding:0 14px 0 8px;
+  background:#fff;border-radius:24px;box-shadow:0 1px 3px rgba(0,0,0,.3);
+  font-size:15px;white-space:nowrap;
+}
+.skipper-marke .punkt{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.skipper-marke b{font-weight:700;font-size:16px}
+.skipper-marke span{color:var(--tinte-2)}
+.skipper-marke.dran{outline:3px solid var(--gelb);outline-offset:0}
+
+.wurftafel{
+  display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 8px 8px 16px;
+  background:var(--marine);color:#fff;border-radius:16px;
+  box-shadow:0 1px 3px rgba(0,0,0,.3);
+}
+.wurftafel .tafel-text{display:flex;flex-direction:column;line-height:1.15}
+.wurftafel .tafel-text small{font-size:14px;color:#D3DAFF}
+.wurftafel .tafel-text strong{font:700 26px/1.05 var(--zahl);letter-spacing:.01em}
+.wurftafel .knopf{height:48px}
+
+.knopf{
+  height:52px;padding:0 20px;border-radius:12px;border:0;
+  font-weight:700;font-size:17px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  transition:transform .12s ease, background-color .15s ease, opacity .15s ease;
+}
+.knopf:active{transform:scale(.97)}
+.knopf-gelb{background:var(--gelb);color:var(--tinte)}
+.knopf-gelb:hover{background:#FFDD55}
+.knopf-hell{background:rgba(255,255,255,.14);color:#fff}
+.knopf-hell:hover{background:rgba(255,255,255,.22)}
+.knopf-weiss{background:#fff;color:var(--tinte)}
+.knopf[disabled]{background:rgba(255,255,255,.14);color:rgba(255,255,255,.62);cursor:not-allowed;transform:none}
+.knopf-gelb[disabled]{box-shadow:inset 0 0 0 2px var(--gelb);color:var(--gelb)}
+
+/* Karte gross auf dem Plan */
+.karten-buehne{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.karten-buehne.offen{pointer-events:auto;background:rgba(12,24,64,.28)}
+.karten-buehne .kartenhalter{transition:transform .5s var(--ease), opacity .3s ease;opacity:0;transform:translateY(40px) scale(.94)}
+.karten-buehne.offen .kartenhalter{opacity:1;transform:none}
+.karten-buehne.gegen .kartenhalter{transform:rotate(180deg) translateY(40px) scale(.94)}
+.karten-buehne.gegen.offen .kartenhalter{transform:rotate(180deg)}
+
+.ereigniskarte{display:block;width:560px;aspect-ratio:4/3;border-radius:10px;border:6px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35);background:#333}
+
+.windkarte{
+  width:400px;padding:12px;background:#FBFBF8;border-radius:10px;
+  box-shadow:0 1px 3px rgba(0,0,0,.35);color:var(--karte-blau);
+}
+.windkarte .rahmen{
+  border:2px solid var(--karte-blau);outline:1px solid var(--karte-blau);outline-offset:-6px;
+  border-radius:8px;min-height:196px;padding:26px 28px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;
+}
+.windkarte h3{margin:0;font:400 30px/1.1 "Young Serif", Georgia, serif}
+.windkarte p{margin:0;font:400 16px/1.35 "Young Serif", Georgia, serif;max-width:32ch}
+
+.meldung{
+  position:absolute;left:50%;top:18px;transform:translate(-50%,-140%);
+  background:#fff;color:var(--tinte);border-radius:12px;padding:10px 16px;font-size:16px;font-weight:600;
+  box-shadow:0 6px 18px rgba(0,0,0,.3);transition:transform .35s var(--ease), visibility 0s .35s;max-width:70%;text-align:center;
+  visibility:hidden;
+}
+.meldung.sichtbar{transform:translate(-50%,0);visibility:visible;transition:transform .35s var(--ease)}
+
+/* =========================================================
+   iPHONE · LOGBUCH
+   ========================================================= */
+.phone{background:var(--himmel);display:flex;flex-direction:column;color:var(--tinte)}
+.lb-kopf{
+  padding:52px 20px 8px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+}
+.lb-kopf .wer{font-size:15px;color:var(--tinte-2)}
+.lb-kopf .wer b{color:var(--tinte);font-size:17px}
+.lb-wind{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:15px}
+.lb-wind svg{width:22px;height:22px;transition:transform 1.1s var(--ease)}
+
+.lb-blatt{
+  position:relative;flex:none;display:grid;grid-template-columns:1fr 78px;
+  padding:0 0 0 16px;overflow:hidden;
+}
+.lb-segel{position:absolute;right:86px;top:6px;width:210px;height:250px;opacity:.28;pointer-events:none}
+.lb-rose{position:absolute;left:-30px;bottom:-60px;width:300px;height:300px;opacity:.18;pointer-events:none}
+.route{list-style:none;margin:0;padding:0;position:relative;z-index:1}
+.route li{
+  position:relative;display:grid;grid-template-columns:34px 1fr auto;align-items:center;
+  height:44px;border-bottom:2px solid var(--linie);padding-right:10px;
+  touch-action:none;user-select:none;
+}
+.route .nr{justify-self:start;min-width:26px;height:22px;padding:0 4px;border-radius:4px;background:var(--marine);color:#fff;font:600 13px/22px var(--ui);text-align:center}
+.route .ort{font-size:18px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.route .ort small{display:inline-block;font-weight:500;font-size:13px;color:#1F5580;margin-left:6px}
+.route .meta{font-size:14px;font-weight:600;color:var(--tinte-2);display:flex;align-items:center;gap:6px}
+.route li.erreicht .ort{color:#3F6C8F;font-weight:500;text-decoration:line-through;text-decoration-thickness:1.5px}
+.route li.erreicht .meta{color:#1D6B33}
+.route li.naechstes{background:rgba(255,255,255,.55)}
+.route li.naechstes .ort{font-weight:700}
+.route li.zieht{background:#fff;box-shadow:0 6px 14px rgba(0,0,0,.25);z-index:3;border-radius:8px}
+.route li.heim .ort{font-family:var(--zahl);letter-spacing:.02em}
+.griff{width:44px;height:44px;margin-right:-10px;display:grid;place-items:center;color:#1F5580;cursor:grab;border:0;background:none;padding:0}
+.griff svg{width:18px;height:18px}
+.haken{width:18px;height:18px}
+
+.mast-spalte{position:relative;display:flex;flex-direction:column;align-items:center;z-index:1}
+.mast{position:relative;width:26px;height:108px;border-radius:13px 13px 0 0;display:flex;flex-direction:column;align-items:center}
+.mast .ring{
+  position:absolute;top:14px;width:54px;height:54px;border-radius:50%;border:2px solid #fff;
+  display:grid;place-items:center;transition:background-color .2s ease;
+}
+.mast .ring.offen{animation:ring 1.8s ease-in-out infinite}
+@keyframes ring{0%,100%{outline:2px dashed rgba(255,255,255,0);outline-offset:0}50%{outline:2px dashed rgba(255,255,255,.9);outline-offset:4px}}
+.mast .mast-label{position:absolute;bottom:4px;font-size:11px;color:#fff;font-weight:600}
+.wortmarke{
+  writing-mode:vertical-rl;font:400 30px/1 var(--marke);letter-spacing:-.01em;margin:6px 0 4px;
+  flex:none;padding:6px 0;
+}
+.segelsack{
+  width:72px;flex:1;border-radius:30px 30px 0 0;padding:4px 0 8px;
+  display:flex;flex-direction:column;align-items:center;gap:5px;
+}
+.segelsack .sack-label{font-size:11px;color:#fff;font-weight:600}
+.spi{
+  width:44px;height:44px;border-radius:50%;border:2px solid rgba(255,255,255,.9);
+  background:rgba(255,255,255,.16);color:#fff;font:600 15px/1 var(--ui);
+  display:grid;place-items:center;padding:0;touch-action:none;
+  transition:transform .45s var(--ease), opacity .2s ease;
+}
+.spi.verbraucht{opacity:.3;border-style:dashed;background:none}
+.spi.leer{visibility:hidden}
+.spi.zieht{transition:none;z-index:5;box-shadow:0 6px 14px rgba(0,0,0,.3)}
+button.spi:hover{background:rgba(255,255,255,.3)}
+
+.kartenfach{display:flex;gap:8px;align-items:center;padding:8px 16px;min-height:44px;overflow-x:auto;font-size:14px;color:var(--tinte-2)}
+.kartenfach .chip{
+  flex:none;height:44px;padding:0 14px;border-radius:22px;border:2px solid var(--tinte);background:#fff;
+  font-weight:600;font-size:14px;color:var(--tinte);display:inline-flex;align-items:center;gap:6px;
+}
+
+.steuerstand{
+  background:var(--marine);color:#fff;border-radius:22px 22px 0 0;
+  padding:16px 18px 30px;display:flex;flex-direction:column;gap:10px;
+  flex:1;min-height:0;overflow-y:auto;
+}
+.steuerstand h2{margin:0;font:700 30px/1 var(--zahl);letter-spacing:.01em}
+.steuerstand .zeile{font-size:16px;color:#D3DAFF;line-height:1.3}
+.steuerstand .zeile b{color:#fff}
+.steuerstand .gross{display:flex;align-items:center;gap:16px}
+.steuerstand .felder{font:700 48px/0.9 var(--zahl)}
+.steuerstand .felder small{display:block;font:500 16px/1.2 var(--ui);color:#D3DAFF}
+.steuerstand .knoepfe{margin-top:auto;display:flex;gap:10px}
+.steuerstand .knoepfe .knopf{flex:1}
+.wuerfel{width:58px;height:58px;flex:none;border-radius:14px;background:#fff;position:relative}
+.wuerfel i{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--tinte)}
+.wuerfel.rollt{animation:rollen .5s var(--ease)}
+@keyframes rollen{0%{transform:rotate(-200deg) scale(.6)}100%{transform:none}}
+.eigenes-ziel{margin-top:auto;padding-top:12px;border-top:1px solid rgba(255,255,255,.18);font-size:16px;color:#D3DAFF}
+.eigenes-ziel b{color:#fff}
+.verlauf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:16px;color:#D3DAFF}
+.verlauf li b{color:#fff}
+.verlauf .farbe{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:0;box-shadow:0 0 0 2px #fff}
+
+/* Karte als Blatt auf dem Phone */
+.kartenblatt{
+  position:absolute;inset:0;z-index:20;background:rgba(14,42,71,.55);
+  display:flex;flex-direction:column;justify-content:flex-end;
+  animation:blatt-ein .4s var(--ease);
+}
+@keyframes blatt-ein{from{opacity:0}to{opacity:1}}
+.kartenblatt .blatt{background:#fff;border-radius:22px 22px 0 0;overflow:hidden;animation:blatt-hoch .45s var(--ease);padding-bottom:30px}
+@keyframes blatt-hoch{from{transform:translateY(40%)}to{transform:none}}
+.kartenblatt .foto{display:block;width:100%;aspect-ratio:4/3;background:#333}
+.kartenblatt .inhalt{padding:16px 20px 8px;display:flex;flex-direction:column;gap:10px}
+.kartenblatt .geschichte{margin:0;font-size:16px;line-height:1.4;color:var(--tinte-2)}
+.kartenblatt .anweisung{margin:0;font-size:19px;line-height:1.3;font-weight:700}
+.kartenblatt .wirkung{margin:0;font-size:15px;color:#1F5580}
+.kartenblatt .knoepfe{display:flex;gap:10px;padding:8px 20px 0}
+.kartenblatt .knoepfe .knopf{flex:1}
+.kartenblatt .knopf-hell{background:#E6EEF4;color:var(--tinte)}
+.kartenblatt .windkarte{width:auto;box-shadow:none;margin:20px 20px 0}
+
+.lb-hinweis{font-size:13px;color:#1F5580;padding:2px 0 6px}
+
+
+/* =========================================================
+   HOT-SEAT AUF DEM iPAD (Stufe A, ein Gerät)
+   Handkante = Logbuch + Steuerstand des aktiven Skippers,
+   an seiner Tischkante angedockt. Plan bleibt Plan.
+   ========================================================= */
+.ipad{--hand-h:296px;--hand-zu:76px}
+
+.handkante{
+  position:absolute;left:12px;right:12px;bottom:0;z-index:12;
+  height:var(--hand-h);
+  background:var(--himmel);color:var(--tinte);
+  border-radius:22px 22px 0 0;
+  box-shadow:0 -1px 3px rgba(0,0,0,.25);
+  display:grid;grid-template-rows:44px 1fr;
+  padding:0 14px 14px;
+  transition:height .35s var(--ease), transform .45s var(--ease), opacity .25s ease;
+  overflow:hidden;
+}
+.handkante.oben{bottom:auto;top:0;transform:rotate(180deg)}      /* Gegenüber: Kante zum Skipper oben */
+.handkante[data-zustand="zu"]{height:var(--hand-zu)}
+.handkante.weg{transform:translateY(105%);opacity:0}
+.handkante.oben.weg{transform:rotate(180deg) translateY(105%)}
+
+.hk-kopf{display:flex;align-items:center;gap:12px;min-width:0}
+.hk-kopf .hk-marke{font:400 24px/1 var(--marke);letter-spacing:-.01em}
+.hk-kopf .wer{font-size:16px;color:var(--tinte-2);white-space:nowrap}
+.hk-kopf .wer b{color:var(--tinte);font-size:18px}
+.hk-kopf .lb-wind{margin-left:auto}
+.hk-umschalter{
+  height:36px;padding:0 14px;border-radius:18px;border:2px solid var(--tinte);background:#fff;
+  font-weight:600;font-size:15px;display:inline-flex;align-items:center;gap:6px;
+}
+.hk-umschalter svg{width:16px;height:16px;transition:transform .3s var(--ease)}
+.handkante[data-zustand="zu"] .hk-umschalter svg{transform:rotate(180deg)}
+
+.hk-koerper{display:grid;grid-template-columns:minmax(0,1fr) 80px 400px;gap:14px;min-height:0}
+.handkante[data-zustand="zu"] .hk-koerper{display:none}
+
+/* Route kompakt: zwei Spalten à fünf Zeilen */
+.handkante .route{display:grid;grid-template-rows:repeat(5,44px);grid-auto-flow:column;column-gap:18px;align-content:start}
+.handkante .route .ort small{display:none}
+.handkante .route .meta{font-size:13px}
+.handkante .lb-hinweis{display:none}
+
+/* Mast + Segelsack kompakt (ohne senkrechte Wortmarke, die steht im Kopf) */
+.handkante .mast-spalte{justify-content:flex-start}
+.handkante .wortmarke{display:none}
+.handkante .mast{height:64px}
+.handkante .mast .ring{top:6px;width:48px;height:48px}
+.handkante .mast .mast-label{display:none}
+.handkante .segelsack{flex:none;width:72px;padding:4px 0 8px;gap:4px;border-radius:26px 26px 12px 12px}
+.handkante .spi{width:40px;height:40px;font-size:14px}
+
+/* Steuerstand als Karte in der rechten Spalte */
+.handkante .steuerstand{border-radius:16px;min-height:0;padding:14px 16px 16px;gap:8px;overflow:visible}
+.handkante .steuerstand h2{font-size:28px}
+.handkante .steuerstand .felder{font-size:44px}
+.handkante .steuerstand .anweisung{margin:0;font-size:18px;line-height:1.3;font-weight:700;color:#fff}
+.handkante .steuerstand .wirkung{margin:0;font-size:15px;color:#D3DAFF}
+
+/* zu: eine Zeile wie die Wurftafel, Plan frei zum Ziehen */
+.hk-zeile{display:none}
+.handkante[data-zustand="zu"]{grid-template-rows:1fr;padding:10px 12px 12px}
+.handkante[data-zustand="zu"] .hk-kopf{display:none}
+.handkante[data-zustand="zu"] .hk-zeile{display:flex;align-items:center;gap:14px}
+.hk-zeile .punkt{width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 2px #fff;flex:none}
+.hk-zeile .tafel-text{display:flex;flex-direction:column;line-height:1.1;margin-right:auto}
+.hk-zeile .tafel-text small{font-size:14px;color:var(--tinte-2)}
+.hk-zeile .tafel-text strong{font:700 28px/1 var(--zahl)}
+.hk-zeile .knopf{height:48px}
+.hk-zeile .knopf-hell{background:#fff;color:var(--tinte)}
+.hk-zeile .knopf-gelb[disabled]{background:rgba(255,255,255,.55);color:#3F6C8F;box-shadow:inset 0 0 0 2px #E0B400}
+
+/* Plan-Elemente weichen der Handkante aus */
+.ipad[data-hand="offen"] .karten-buehne{bottom:var(--hand-h)}
+.ipad[data-hand="offen"][data-hand-oben] .karten-buehne{bottom:0;top:var(--hand-h)}
+.ipad[data-hand] .kante{display:none}
+
+/* Skipperwechsel: kurzes Schild, zur Kante des nächsten Skippers gedreht */
+.wechsel{
+  position:absolute;inset:0;z-index:30;display:grid;place-items:center;
+  background:rgba(14,42,71,.35);animation:blatt-ein .25s ease;
+}
+.wechsel-schild{
+  display:grid;grid-template-columns:26px 1fr;gap:20px;align-items:stretch;
+  background:var(--himmel);color:var(--tinte);border-radius:18px;padding:22px 28px 22px 22px;min-width:460px;
+  box-shadow:0 2px 6px rgba(0,0,0,.3);animation:schild-ein .45s var(--ease);
+}
+.wechsel.oben .wechsel-schild{transform:rotate(180deg)}
+@keyframes schild-ein{from{opacity:0;translate:0 24px}to{opacity:1;translate:0 0}}
+.wechsel-schild .mastbalken{border-radius:14px 14px 4px 4px}
+.wechsel-schild small{display:block;font-size:16px;color:var(--tinte-2)}
+.wechsel-schild strong{display:block;font:700 52px/1 var(--zahl);margin:4px 0 10px}
+.wechsel-schild .knopf{width:100%}
+
+/* Startbildschirm „Neues Spiel“ */
+.start{
+  position:absolute;inset:0;z-index:40;background:var(--himmel);color:var(--tinte);
+  display:grid;grid-template-rows:auto auto auto;align-content:center;gap:32px;padding:28px 32px 24px;overflow:auto;
+}
+.start-kopf{display:flex;align-items:flex-end;gap:24px;flex-wrap:wrap}
+.start-kopf h1{margin:0;font:700 52px/1 var(--zahl);letter-spacing:.005em;margin-right:auto}
+.start-kopf h1 span{display:block;font:500 17px/1.3 var(--ui);color:var(--tinte-2);letter-spacing:0}
+.wahl{display:flex;flex-direction:column;gap:6px}
+.wahl > span{font-size:14px;font-weight:600;color:var(--tinte-2)}
+.segment{display:inline-flex;background:#fff;border-radius:12px;padding:4px;gap:4px}
+.segment button{height:44px;padding:0 16px;border:0;border-radius:9px;background:none;font-weight:600;font-size:16px;color:var(--tinte)}
+.segment button small{font-weight:500;color:var(--tinte-2);margin-left:6px}
+.segment button[aria-pressed="true"]{background:var(--marine);color:#fff}
+.segment button[aria-pressed="true"] small{color:#D3DAFF}
+
+.start-skipper-reihe{display:grid;grid-template-columns:1fr 1fr;gap:20px;min-height:0}
+.start[data-sitz="gegen"]{align-content:stretch;gap:16px}
+.start[data-sitz="gegen"] .start-skipper-reihe{grid-template-columns:1fr;grid-template-rows:1fr 1fr;gap:14px}
+.start[data-sitz="gegen"] .start-skipper{grid-template-rows:auto auto;grid-template-columns:1fr 1fr 56px}
+.start[data-sitz="gegen"] .start-skipper .feld-name{grid-column:1}
+.start[data-sitz="gegen"] .start-skipper .wahl{grid-column:2}
+.start[data-sitz="gegen"] .start-skipper .startwurf{grid-column:1 / span 2}
+.start[data-sitz="gegen"] .start-skipper .mastbalken{grid-column:3;grid-row:1 / span 2}
+.start[data-sitz="gegen"] .start-skipper:last-child{order:-1;transform:rotate(180deg)}
+.start-skipper{
+  position:relative;display:grid;grid-template-columns:1fr 56px;grid-template-rows:auto auto 1fr;gap:22px 18px;align-items:start;
+  background:rgba(255,255,255,.45);border-radius:18px;padding:20px 18px 18px 20px;min-height:0;
+}
+.start-skipper .mastbalken{grid-column:2;grid-row:1 / span 3;justify-self:center;align-self:stretch;width:26px;border-radius:13px 13px 4px 4px;display:flex;justify-content:center;padding-top:10px}
+.start-skipper .mastbalken .ring{flex:none;width:46px;height:46px;border-radius:50%;border:2px solid #fff}
+.start-skipper .startwurf{align-self:end}
+.startwurf .knopf-weiss{background:#fff;color:var(--tinte)}
+.startwurf .knopf-weiss[disabled]{background:rgba(255,255,255,.55);color:#3F6C8F}
+.feld-name{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:var(--tinte-2)}
+.feld-name input{
+  height:52px;border-radius:12px;border:2px solid var(--tinte);background:#fff;padding:0 14px;
+  font:600 22px var(--ui);color:var(--tinte);caret-color:var(--marine);
+}
+.feld-name input:focus-visible{outline:3px solid var(--gelb);outline-offset:1px}
+.farben{display:flex;gap:10px;flex-wrap:wrap}
+.farbe-wahl{
+  width:48px;height:48px;border-radius:50%;border:3px solid #fff;padding:0;
+  box-shadow:0 0 0 1px rgba(0,0,0,.18);display:grid;place-items:center;
+}
+.farbe-wahl[aria-pressed="true"]{box-shadow:0 0 0 3px var(--tinte)}
+.farbe-wahl[aria-pressed="true"]::after{content:"";width:14px;height:14px;border-radius:50%;background:#fff}
+.farbe-wahl[disabled]{opacity:.3;cursor:not-allowed}
+.startwurf{display:flex;align-items:center;gap:14px;min-height:64px}
+.startwurf .knopf{min-width:140px}
+.startwurf .ergebnis{font:700 22px/1.1 var(--zahl)}
+.startwurf .ergebnis small{display:block;font:500 14px/1.3 var(--ui);color:var(--tinte-2)}
+.start-fuss{display:flex;align-items:center;gap:16px}
+.start-fuss .hinweis{margin-right:auto;font-size:16px;color:var(--tinte-2)}
+.start-fuss .hinweis b{color:var(--tinte)}
+.start-fuss .knopf{min-width:320px;height:56px;font-size:18px}
+.start-fuss .knopf-gelb[disabled]{background:rgba(255,255,255,.6);color:#3F6C8F;box-shadow:inset 0 0 0 2px #E0B400}
+
+/* Siegbildschirm */
+.sieg{
+  position:absolute;inset:0;z-index:40;display:grid;place-items:center;
+  background:rgba(14,42,71,.4);animation:blatt-ein .4s ease;
+}
+.sieg-blatt{
+  display:grid;grid-template-columns:56px minmax(0,1fr);gap:24px;
+  width:min(920px,calc(100% - 64px));max-height:calc(100% - 48px);overflow:auto;
+  background:var(--himmel);color:var(--tinte);border-radius:22px;padding:28px 32px 28px 28px;
+  box-shadow:0 2px 6px rgba(0,0,0,.3);animation:schild-ein .5s var(--ease);
+}
+.sieg.oben .sieg-blatt{transform:rotate(180deg)}
+.sieg-blatt .mastbalken{justify-self:center;width:26px;border-radius:13px 13px 4px 4px;min-height:280px;display:flex;justify-content:center;padding-top:12px}
+.sieg-blatt .mastbalken .ring{flex:none;width:50px;height:50px;border-radius:50%;border:2px solid #fff}
+.sieg-blatt .griff{display:none}
+.sieg-blatt small{font-size:17px;color:var(--tinte-2)}
+.sieg-blatt h1{margin:2px 0 6px;font:700 64px/1 var(--zahl)}
+.sieg-blatt .zahlen{display:flex;gap:28px;margin:14px 0 16px;padding:0;list-style:none}
+.sieg-blatt .zahlen li{display:flex;flex-direction:column;font-size:14px;color:var(--tinte-2)}
+.sieg-blatt .zahlen b{font:700 34px/1 var(--zahl);color:var(--tinte)}
+.sieg-blatt .route{display:grid;grid-template-rows:repeat(5,40px);grid-auto-flow:column;column-gap:22px}
+.sieg-blatt .route li{height:40px}
+.sieg-blatt .route .ort small{display:none}
+.sieg-blatt .knoepfe{display:flex;gap:12px;margin-top:20px}
+.sieg-blatt .knoepfe .knopf{flex:1}
+.sieg-blatt .knopf-hell{background:#fff;color:var(--tinte)}
+.sieg-andere{margin-top:10px;font-size:16px;color:var(--tinte-2)}
+.sieg-andere b{color:var(--tinte)}
+
+
+/* Review-Korrekturen Hot-Seat */
+.steuerstand p{margin:0}
+.start-fuss .knopf-hell{background:#fff;color:var(--tinte)}
+.start-fuss .knopf-hell:hover{background:#EEF6FC}
+.hk-fach{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden}
+.hk-fach .chip{
+  flex:none;height:36px;padding:0 12px;border-radius:18px;border:2px solid var(--tinte);background:#fff;
+  font-weight:600;font-size:14px;color:var(--tinte);display:inline-flex;align-items:center;
+}
+.hk-fach .chip::before{content:"";width:10px;height:13px;margin-right:6px;border:1.5px solid currentColor;border-radius:2px}
+.sturm-feld{fill:rgba(248,27,80,.13);stroke:none}
+.windkarte .sturm-folgen{margin-top:6px;font-weight:700}
+.angebot{display:flex;flex-direction:column;gap:8px}
+.angebot-zeile{display:flex;align-items:center;gap:8px;font-size:15px;color:#D3DAFF}
+.angebot-zeile b{color:#fff}
+.angebot-zeile select{
+  height:44px;border-radius:10px;border:0;background:#fff;color:var(--tinte);
+  font:600 16px var(--ui);padding:0 10px;min-width:150px;
+}
+
+
+/* iPad-Vollbild robust (Safari-Adressleiste), nie weisser Streifen */
+body.einzel-ipad{background:var(--himmel)}
+body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{height:100vh;height:100dvh}
+.start{min-height:100%}
+.start-fuss .knopf-hell[disabled]{background:rgba(255,255,255,.5);color:#3F6C8F;box-shadow:none}
+/* Seitenleiste weicht der offenen Handkante aus (4 Rundknöpfe haben Platz) */
+.ipad[data-hand="offen"] .seitenleiste{top:calc(50% - var(--hand-h) / 2)}
+.ipad[data-hand="offen"][data-hand-oben] .seitenleiste{top:calc(50% + var(--hand-h) / 2)}
+.ipad[data-hand="zu"] .seitenleiste{top:calc(50% - var(--hand-zu) / 2)}
+.ipad[data-hand="zu"][data-hand-oben] .seitenleiste{top:calc(50% + var(--hand-zu) / 2)}
+
+
+/* Steuerstand in der Handkante: Inhalt scrollt, Hauptknopf bleibt immer sichtbar */
+.handkante{grid-template-rows:44px minmax(0,1fr)}
+.hk-koerper > *{min-height:0}
+.handkante .steuerstand{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.4) transparent}
+.handkante .steuerstand > .knoepfe:last-child{
+  position:sticky;bottom:-16px;z-index:1;margin:auto -16px -16px;padding:10px 16px 16px;
+  background:var(--marine);border-radius:0 0 16px 16px;
+}
+.handkante .steuerstand .zeile{font-size:15px;line-height:1.3}
+.angebot{gap:6px}
+.angebot .knoepfe{flex-wrap:wrap;gap:8px;margin:0}
+.angebot .knopf{flex:0 1 auto;min-width:110px;height:44px;font-size:16px}
+
+
+/* Wahl im Steuerstand (Sturm-Gleichstand, Kutterstag, Karte 043): Handkante etwas höher, alles ohne Scrollen sichtbar */
+.ipad:has(.handkante .angebot){--hand-h:352px}
+.handkante .steuerstand:has(.angebot){padding-top:12px;gap:6px}
+.handkante .steuerstand:has(.angebot) h2{font-size:24px}
+.handkante .steuerstand > .knoepfe:last-child .knopf{height:48px}
+
+.ipad:has(.handkante .angebot-zeile + .angebot-zeile){--hand-h:384px}
+.angebot-zeile{display:grid;grid-template-columns:minmax(0,1fr) auto 170px;align-items:center;gap:8px}
+.angebot-zeile b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.angebot-zeile select{height:40px;min-width:0;width:100%}
+
+
+/* Kein seitliches Verrutschen: Fokus (select, VoiceOver) darf die Fläche nicht scrollen */
+html,body{overscroll-behavior:none}
+body.einzel{overflow:hidden;overflow:clip}
+body.einzel .tisch,body.einzel .geraet{overflow:hidden;overflow:clip}
+.ipad,.plan,.handkante{overflow:hidden;overflow:clip}
+.hud,.karten-buehne{overflow:clip}
+
+/* Kartenphase: Anweisung + Erklärung haben Platz, Hauptknopf bleibt sichtbar */
+.ipad:has(.handkante .steuerstand .wirkung){--hand-h:352px}
+.handkante .steuerstand .gross .wuerfel{width:48px;height:48px;border-radius:12px}
+.handkante .steuerstand .gross .wuerfel i{width:10px;height:10px;margin:-5px 0 0 -5px}
+.handkante .steuerstand .gross .felder{font-size:38px}
+.handkante .steuerstand .anweisung{font-size:17px}
+.handkante .steuerstand .wirkung{font-size:15px;line-height:1.35}
+/* Zeigt an, dass darüber noch Text steht, wenn der Steuerstand doch scrollt */
+.handkante .steuerstand > .knoepfe:last-child::before{
+  content:"";position:absolute;left:0;right:0;top:-18px;height:18px;pointer-events:none;
+  background:linear-gradient(to bottom, rgba(44,44,160,0), var(--marine));
+}
+
+/* Abnahme-Werkbank oben rechts: Kurzmeldungen darunter */
+body:has(.werkbank-hot) .meldung{top:64px}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important}
+}

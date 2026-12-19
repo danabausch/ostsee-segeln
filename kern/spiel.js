@@ -1,0 +1,595 @@
+/* Ostsee-Segeln · Spielzustand und Aktionen (rein, ohne DOM)
+
+   Der Zustand S ist reines JSON: Er lässt sich speichern, verschicken und
+   wiederherstellen. Geändert wird er nur über anwenden(S, aktion), das einen
+   neuen Zustand zurückgibt. Zufall kommt aus einem Generator, dessen Stand im
+   Zustand liegt; derselbe Zustand und dieselbe Aktion ergeben immer dasselbe.
+
+   Aktionen: { typ, von, ... }  mit von = 'plan' oder Skipper-Index (0, 1 …).
+   Der Plan darf alles; ein Skipper nur seine eigenen Sachen und am Zug den Zug.
+
+   Ereigniskarten: Die Wirkung steht pro Kartennummer in WIRKUNG, nach der
+   Tabelle in SPIELVERSTAENDNIS.md („Ereigniskarten – Umsetzung in Stufe A“).
+   Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
+(function (OS) {
+  'use strict';
+
+  const G = OS.regeln;
+  const { C, RICHTUNG, DR, DC } = G;
+  const KARTEN = window.EREIGNISKARTEN;
+  // Dan, 2026-12-19 (Frage 9): „nächster Hafen“ heisst bei 003, 005, 036 und 043 der nächste Etappenhafen.
+  const ETAPPE_TEXT = {
+    '003': 'Beim Auslaufen aus dem nächsten Etappenhafen gewürfelte Augenzahl verdoppeln.',
+    '005': 'Setzen und im nächsten Etappenhafen 1 x aussetzen.',
+    '036': 'Im nächsten Etappenhafen 1x aussetzen.',
+    '043': 'Im nächsten Etappenhafen 2 neue Hafenkarten ziehen und auf Wunsch bis zu zwei Destinationen austauschen.'
+  };
+  (KARTEN || []).forEach(k => { if (ETAPPE_TEXT[k.nr]) k.anweisung = ETAPPE_TEXT[k.nr]; });
+  const VERSION = 2;
+
+  const FARBEN = [
+    { farbe: '#0000FE', farbname: 'Blau' }, { farbe: '#DA0B03', farbname: 'Rot' }, { farbe: '#018726', farbname: 'Grün' },
+    { farbe: '#E4CD01', farbname: 'Gelb' }, { farbe: '#515151', farbname: 'Grau' }
+  ];
+
+  const WINDKARTEN = [].concat(
+    Array(3).fill({ titel: 'Winddrehung', text: 'Der Wind dreht um 45° recht.', dreh: 1 }),
+    Array(3).fill({ titel: 'Winddrehung', text: 'Der Wind dreht um 45° rück.', dreh: -1 }),
+    Array(2).fill({ titel: 'Winddrehung', text: 'Der Wind dreht um 90° recht.', dreh: 2 }),
+    Array(2).fill({ titel: 'Winddrehung', text: 'Der Wind dreht um 90° rück.', dreh: -2 }),
+    [{ titel: 'Winddrehung', text: 'Der Wind dreht um 180°.', dreh: 4 },
+     { titel: 'Sturmwarnung', text: 'Für die Kieler Bucht (südlich Marstal und westlich Fehmarn) ist ein Sturmtief angesagt. Der Wind dreht auf West. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 6, sturm: 'Kieler Bucht' },
+     { titel: 'Sturmwarnung', text: 'Für Fehmarnbelt, Kadetrinne und Mecklenburger Bucht (östlich Bagenkop, westlich Klintholm) ist ein Sturmtief angesagt. Der Wind dreht auf Südwest. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 5, sturm: 'Fehmarnbelt' },
+     { titel: 'Sturmwarnung', text: 'Für das Kattegat (nördlich von Ballen, ohne den Øresund ab Helsingør) ist ein Sturmtief angesagt. Der Wind dreht auf Ost. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 2, sturm: 'Kattegat' },
+     { titel: 'Sturmwarnung', text: 'Für die mittlere Ostsee (Südküste Schweden, östlich Klintholm, mit der Fakse Bugt bis Præstø) ist ein Sturmtief angesagt. Der Wind dreht auf Nordwest. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 7, sturm: 'mittlere Ostsee' },
+     { titel: 'Sturmwarnung', text: 'Nordwest-Sturm bis 10 Beaufort. Der Wind dreht auf Nordwest. Alle Mitspieler laufen sofort den nächstgelegenen Hafen an!', setze: 7, sturm: 'alle' },
+     // Neue Karte von Dan (2026-12-19), hinten angehängt, damit die bisherigen Karten-ids gleich bleiben
+     { titel: 'Sturmwarnung', text: 'Für die Belte und das Smålandsfarvandet (südlich Ballen, nördlich Bagenkop, westlich Vordingborg) ist ein Sturmtief angesagt. Der Wind dreht auf Süd. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 4, sturm: 'Belte' },
+     { titel: 'Sturmwarnung', text: 'Für den Øresund (östlich Gilleleje, südlich Mölle, westlich Malmö, nördlich Rødvig) ist ein Sturmtief angesagt. Der Wind dreht auf Nord. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 0, sturm: 'Öresund' },
+     // Dan, 2026-12-19: 4 Winddrehungen mehr, damit der Sturmanteil mit 7 Sturmkarten wieder stimmt (22 Karten)
+     { titel: 'Winddrehung', text: 'Der Wind dreht um 45° recht.', dreh: 1 },
+     { titel: 'Winddrehung', text: 'Der Wind dreht um 45° rück.', dreh: -1 },
+     { titel: 'Winddrehung', text: 'Der Wind dreht um 90° recht.', dreh: 2 },
+     { titel: 'Winddrehung', text: 'Der Wind dreht um 90° rück.', dreh: -2 }]
+  ).map((k, i) => Object.assign({ id: i }, k));
+  const windkarte = id => WINDKARTEN[id];
+  const ereigniskarte = nr => KARTEN.find(k => k.nr === nr);
+
+  /* ---------- Ereigniskarten: Wirkung pro Kartennummer ----------
+     typ: punkte | aussetzen | spendieren | strom | sprungZiel | sprungLetzter |
+          sprungNaechster | ausweichen | streichen | nyhavn | merken
+     Grundsatz der Anleitung: Bezieht sich eine Karte auf Felder, zählt die 6
+     dazu; sonst verfällt die 6 (merken, streichen, nyhavn, sprung). */
+  const WIRKUNG = {};
+  const setzeW = (nrn, w) => nrn.forEach(nr => { WIRKUNG[nr] = w; });
+  setzeW(['006', '011', '013', '018', '025', '026'], { typ: 'punkte', bonus: 3 });
+  setzeW(['015', '024', '034', '041'], { typ: 'punkte', bonus: 2 });
+  setzeW(['027', '030', '037'], { typ: 'punkte', nur: 1 });
+  setzeW(['001', '004', '007', '012', '019', '028'], { typ: 'aussetzen' });
+  setzeW(['002', '010', '021'], { typ: 'punkte', nochmal: true });
+  WIRKUNG['033'] = { typ: 'spendieren' };
+  WIRKUNG['009'] = { typ: 'strom', h: 4 }; WIRKUNG['014'] = { typ: 'strom', h: 6 };
+  WIRKUNG['023'] = { typ: 'strom', h: 0 }; WIRKUNG['032'] = { typ: 'strom', h: 2 };
+  setzeW(['008', '031'], { typ: 'sprungZiel' });
+  WIRKUNG['016'] = { typ: 'sprungLetzter' };
+  WIRKUNG['022'] = { typ: 'sprungNaechster' };
+  WIRKUNG['017'] = { typ: 'ausweichen' };
+  setzeW(['020', '029'], { typ: 'streichen' });
+  WIRKUNG['042'] = { typ: 'merken' };   // Nyhavn: bleibt im Fach, bis der Skipper København aufnimmt (Frage 10)
+  WIRKUNG['038'] = { typ: 'punkte', bonus: 2, naechster: 2 };
+  WIRKUNG['040'] = { typ: 'punkte', bonus: -1, naechster: -1 };
+  WIRKUNG['005'] = { typ: 'merken', setzen: true };   // „Setzen und im nächsten Hafen 1× aussetzen“
+  setzeW(['003', '036', '039', '043', '044', '035'], { typ: 'merken' });
+  const wirkungVon = nr => Object.assign({ typ: 'punkte', bonus: 0 }, WIRKUNG[nr] || { typ: 'merken' });
+
+  /* ---------- Zufall mit Stand im Zustand (mulberry32) ---------- */
+  function zufall(S) {
+    let t = (S.rng = (S.rng + 0x6D2B79F5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function mischen(S, a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = zufall(S) * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  /* ---------- Hilfen auf dem Zustand ---------- */
+  const aktiv = S => S.skipper[S.aktiv];
+  const offeneRoute = sk => sk.route.filter(x => !x.erreicht);
+  const naechstesZiel = sk => offeneRoute(sk)[0] || null;
+  const halte = (sk, nr) => { if (!sk.gehalten.includes(nr)) sk.gehalten.push(nr); };
+  const lasse = (sk, nr) => { sk.gehalten = sk.gehalten.filter(x => x !== nr); };
+
+  function ziehe(S, stapel, ablage) {
+    if (!S[stapel].length) { S[stapel] = mischen(S, S[ablage]); S[ablage] = []; }
+    const k = S[stapel].shift(); S[ablage].push(k); return k;
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  function log(S, t, wer) { S.verlauf.push({ s: wer == null ? S.aktiv : wer, t }); if (S.verlauf.length > 40) S.verlauf.shift(); }
+  function melde(S, t) { S.meldung = { nr: ((S.meldung ? S.meldung.nr : S.rng) + 1) >>> 0, text: t }; }   // Startwert aus dem Zufall: neue Partie ≠ alte Nummer
+  function spiVerbrauchen(sk) { if (sk.spiMast) { sk.spiMast = false; const j = sk.spi.indexOf('mast'); if (j >= 0) sk.spi[j] = 'verbraucht'; } }
+
+  /* ---------- Neue Partie ----------
+     opt: { skipper: [{name, farbe, farbname}, …], variante: 'normal'|'schnell',
+            sitz: 'neben'|'gegen', beginnt: Index, seed, demo } */
+  function neuePartie(opt) {
+    opt = opt || {};
+    const demo = !!opt.demo, schnell = opt.variante === 'schnell';
+    const anzahl = schnell ? 8 : 10;
+    const S = { version: VERSION, rng: (opt.seed >>> 0) || ((Date.now() ^ (Math.random() * 4294967296)) >>> 0) };
+    S.id = S.rng;   // Partie-Kennung: die Oberfläche erkennt daran eine neue Partie
+    const deck = mischen(S, G.HAFEN.filter(h => h.n !== 'Kiel').map(h => h.n));
+    const leute = (opt.skipper && opt.skipper.length >= 2) ? opt.skipper : [
+      { name: 'Dan', farbe: '#0000FE', farbname: 'Blau' }, { name: 'Nicole', farbe: '#DA0B03', farbname: 'Rot' }];
+    const kielFelder = G.FELDER_VON_HAFEN.Kiel || [];
+    const kiel = G.hafenNach('Kiel');
+    const kielFeld = i => { const j = kielFelder[i % Math.max(1, kielFelder.length)]; return j != null ? { r: (j / C) | 0, c: j % C } : { r: kiel.r, c: kiel.c }; };
+    const demoRouten = [['Heiligenhafen', 'Burg', 'Bagenkop', 'Rødby', 'Klintholm', 'København', 'Ystad', 'Sassnitz', 'Marstal', 'Svendborg'],
+      ['Søby', 'Fåborg', 'Assens', 'Nyborg', 'Korsør', 'Omø', 'Kalundborg', 'Ballen', 'Århus', 'Gedser']];
+    let rest = deck.slice();
+    const skipper = leute.map((p, i) => {
+      let route;
+      if (demo && i < 2) { route = demoRouten[i]; rest = rest.filter(n => !route.includes(n)); } else { route = rest.slice(0, anzahl); rest = rest.slice(anzahl); }
+      return {
+        name: p.name, farbe: p.farbe, farbname: p.farbname,
+        pos: demo ? [{ r: 33, c: 32 }, { r: 24, c: 30 }][i] : kielFeld(i), kurs: 2,
+        route: route.map(n => ({ n, erreicht: false })),
+        spi: demo ? (i === 0 ? ['verbraucht', 'sack', 'sack'] : ['sack', 'sack', 'leer']) : schnell ? ['sack', 'sack', 'sack'] : ['sack', 'sack', 'leer'],
+        spiMast: false, gehalten: demo && i === 1 ? ['044'] : [], aussetzen: 0,
+        letzterHafen: demo ? ['Bagenkop', 'Nyborg'][i] : 'Kiel', besucht: ['Kiel'], burg: false, sauna: false,
+        bonusNaechster: null, angebot: null, karten: 0, spiGesetzt: 0
+      };
+    });
+    Object.assign(S, {
+      variante: schnell ? 'schnell' : 'normal', anzahlHaefen: anzahl, streng: !!opt.streng,
+      runde: demo ? 6 : 1, aktiv: Math.min(skipper.length - 1, Math.max(0, opt.beginnt | 0)), sitz: opt.sitz === 'gegen' ? 'gegen' : 'neben', zoom: false,
+      wind: 6, // Wind aus West
+      windStapel: mischen(S, WINDKARTEN.map(k => k.id)), windAblage: [],
+      karteStapel: mischen(S, KARTEN.map(k => k.nr)), karteAblage: [],
+      hafenStapel: rest,
+      skipper, zugNr: 0, zug: null, verlauf: [], karteOffen: null, meldung: null, sturm: null
+    });
+    if (demo) {
+      [0, 1, 2].forEach(i => { S.skipper[0].route[i].erreicht = true; });
+      [0, 1, 2, 3].forEach(i => { S.skipper[1].route[i].erreicht = true; });
+      S.verlauf.push({ s: 1, t: 'Nicole ist in <b>Nyborg</b> ausgelaufen und zieht 4 Felder.' });
+    } else {
+      log(S, `Neue Partie. ${esc(aktiv(S).name)} beginnt, Wind aus West.`);
+    }
+    starteZug(S);
+    return S;
+  }
+
+  function starteZug(S) {
+    const sk = aktiv(S);
+    // Regelklärung 10: Zu Beginn des eigenen Zuges prüfen, ob noch ein Kurs unter Spi geht
+    // (Wind genau oder 45° von hinten, erstes Feld befahrbar). Sonst bergen, das Plättchen verfällt.
+    if (sk.spiMast && S.wind != null) {
+      const geht = [4, 3, 5].some(o => { const h = (S.wind + o) % 8; return G.befahrbar(sk.pos.r + DR[h], sk.pos.c + DC[h]); });
+      if (!geht) { spiVerbrauchen(sk); log(S, `${esc(sk.name)}: Kein Kurs unter Spi mehr möglich. Der Spi wird geborgen, das Plättchen verfällt.`); melde(S, `${sk.name}: Spi geborgen, kein Kurs mit Wind von hinten.`); }
+    }
+    S.zugNr = (S.zugNr || 0) + 1;
+    S.sturm = null;
+    S.zug = { phase: sk.aussetzen > 0 ? 'aussetzen' : 'start', augen: 0, wurfNr: S.zug ? S.zug.wurfNr : 0, bonus: 0, nur: 0, basis: 0, punkte: 0,
+      karte: null, wirkung: null, spi: false, nochmal: false, start: { ...sk.pos }, startKurs: sk.kurs, sauna: false, bonusAlt: 0,
+      erreichtJetzt: null, gezogen: false, sprung: false, ziele: null, zieleVorher: null, windkarte: null, nachher: null };
+    S.zoom = false;
+  }
+
+  /* ---------- Texte zur Ereigniskarte ---------- */
+  function punkteText(S, basis) {
+    const sk = aktiv(S), f = basis === 6 ? '6' : `6 ${basis > 6 ? '+ ' + (basis - 6) : '− ' + (6 - basis)}`;
+    return sk.spiMast ? `(${f}) × 2 = ${basis * 2} Felder unter Spi` : `${f === '6' ? '' : f + ' = '}${basis} Felder`;
+  }
+  function wirkungText(S, w) {
+    const sk = aktiv(S), nr = S.zug && S.zug.karte;
+    switch (w.typ) {
+      case 'aussetzen': return 'Du setzt diesen Zug aus.';
+      case 'spendieren': return 'Runde spendiert: Du ziehst 6 Felder. Sonst setzt du aus.';
+      case 'strom': return `Du ziehst ${punkteText(S, 6)}. Danach treibt die Yacht 2 Felder nach ${RICHTUNG[w.h]}. Endet das auf Land oder Untiefe, setzt du im nächsten Zug aus.`;
+      case 'sprungZiel': { const z = naechstesZiel(sk); return z ? `Die Yacht springt nach ${z.n}. Die Etappe gilt als erreicht.` : 'Kein geplanter Hafen offen.'; }
+      case 'sprungNaechster': { const n = G.naechsteHaefen(sk.pos); return !n ? '' : n.haefen.length > 1 ? `Gleich nah (${n.v} Felder): ${n.haefen.join(', ')}. Wähle den Hafen.` : `Nächstgelegener Hafen: ${n.haefen[0]} (${n.v} Felder). Die Yacht springt dorthin.`; }
+      case 'sprungLetzter': return `Die Yacht springt zurück nach ${sk.letzterHafen}.`;
+      case 'ausweichen': return `Du ziehst ${punkteText(S, 6)}. Danach weichst du 3 Felder um 90° nach Backbord oder Steuerbord aus (ohne Wind). Endet das auf Land oder Untiefe, setzt du im nächsten Zug aus.`;
+      case 'streichen': { const z = naechstesZiel(sk); return z ? `${z.n} wird aus der Route gestrichen. Die 6 verfällt.` : 'Keine Etappe offen. Die 6 verfällt.'; }
+      case 'merken': {
+        const wann = { '003': 'Beim Auslaufen aus dem nächsten Hafen zählt der Wurf doppelt.', '005': 'Im nächsten Hafen setzt du 1× aus.',
+          '036': 'Im nächsten Hafen setzt du 1× aus.', '039': 'Sobald du in Burg warst, ziehst du jeden Zug 1 Feld mehr.',
+          '043': 'Im nächsten Hafen ziehst du 2 neue Hafenkarten und kannst bis zu 2 Etappen tauschen.',
+          '044': 'Beim nächsten Sturm, der dich trifft, musst du nicht in den Hafen.',
+          '035': 'Sobald du im Grossen Belt bist, kannst du zu Zugbeginn 3 Felder nach Nord oder Süd vorrücken.',
+          '042': sk.route.some(x => x.n === 'København') ? 'København ist schon Etappe: Die Karte verfällt.' : 'Wann du willst, nimmst du København als Etappe auf und streichst dafür einen offenen Hafen.' }[nr] || '';
+        if (nr === '042' && sk.route.some(x => x.n === 'København')) return `${wann} Die 6 verfällt.`;
+        return `Die Karte kommt in dein Kartenfach. ${wann} ${w.setzen ? `Jetzt ziehst du ${punkteText(S, 6)}.` : 'Die 6 verfällt.'}`.trim();
+      }
+    }
+    if (w.nur) return 'Du ziehst nur 1 Feld.';
+    let t = `Du ziehst ${punkteText(S, 6 + (w.bonus || 0))}.`;
+    if (w.naechster) t += ` Auch im nächsten Zug ${w.naechster > 0 ? '+' : '−'}${Math.abs(w.naechster)}.`;
+    if (w.nochmal) t += ' Danach würfelst du noch einmal.';
+    return t;
+  }
+
+  /* ---------- Zugablauf ---------- */
+  function rechne(S) {
+    const sk = aktiv(S), z = S.zug;
+    let basis;
+    if (z.nur) basis = z.nur;
+    else {
+      basis = z.augen * (z.sauna ? 2 : 1) + (z.bonus || 0);
+      if (sk.bonusNaechster && sk.bonusNaechster.ab < S.zugNr) { z.bonusAlt = sk.bonusNaechster.wert; basis += z.bonusAlt; }
+      if (sk.gehalten.includes('039') && sk.burg) basis += 1;   // Shelter
+    }
+    basis = Math.max(0, basis);
+    z.punkte = (z.spi && !z.nur) ? basis * 2 : basis;
+    z.basis = basis;
+    z.ziele = G.reichweite(S, S.aktiv, z.punkte, z.spi, { streng: !!S.streng, augen: z.nur ? 0 : z.augen, route: sk.route.map(x => x.n) });
+  }
+
+  function wuerfeln(S, vorgabe) {
+    const sk = aktiv(S), z = S.zug;
+    if (z.phase !== 'start') return;
+    z.augen = vorgabe >= 1 && vorgabe <= 6 ? vorgabe : 1 + (zufall(S) * 6 | 0);
+    z.wurfNr++;
+    z.spi = sk.spiMast;
+    // Fass-Sauna: Auslaufen aus dem Hafen nach der Karte zählt doppelt
+    if (sk.sauna && G.hafenAuf(sk.pos.r, sk.pos.c)) { z.sauna = true; sk.sauna = false; lasse(sk, '003'); }
+    log(S, `${esc(sk.name)} würfelt eine <b>${z.augen}</b>${z.spi ? ' unter Spi' : ''}${z.sauna ? ' (Fass-Sauna: doppelt)' : ''}.`);
+    // Stufe B: Auf einem Wartefeld vor einer Durchfahrt braucht es eine 1. Andere Würfe sind
+    // Warte-Würfe (bis zu 3 pro Zug) und lösen keine Wind- oder Ereigniskarte aus.
+    const dWarte = S.streng && G.wartefeld(z.start.r, z.start.c);
+    if (dWarte && G.SF().durchFelder(dWarte).length && z.augen !== 1) {
+      z.warten = (z.warten || 0) + 1;
+      log(S, `${esc(sk.name)} wartet vor der Durchfahrt ${esc(dWarte.name)} (Wurf ${z.warten} von 3).`);
+      rechne(S); z.phase = 'ziehen'; S.zoom = true;
+      return;
+    }
+    if (z.augen === 6) {
+      z.karte = ziehe(S, 'karteStapel', 'karteAblage');
+      sk.karten++;
+      const k = ereigniskarte(z.karte);
+      z.wirkung = wirkungVon(z.karte);
+      z.phase = 'karte';
+      S.karteOffen = { art: 'ereignis', nr: z.karte };
+      log(S, `Ereigniskarte <b>${esc(k.titel)}</b>: ${esc(k.anweisung)}`);
+    } else {
+      rechne(S); z.phase = 'ziehen'; S.zoom = true;
+    }
+  }
+
+  function besetztFuerYacht(S, r, c) {
+    if (G.hafenAuf(r, c)) return false;   // im Hafen haben mehrere Yachten Platz
+    return G.besetzt(S, r, c, S.aktiv);
+  }
+
+  function setze(S, r, c, sprung) {
+    const sk = aktiv(S), z = S.zug;
+    if (!G.befahrbar(r, c)) { melde(S, 'Dort ist Land oder eine Untiefe.'); return false; }
+    if (besetztFuerYacht(S, r, c)) { melde(S, 'Auf diesem Feld liegt schon eine Yacht.'); return false; }
+    if (!sprung && z.ziele && !z.ziele.includes(r * C + c)) melde(S, 'Ausserhalb der berechneten Reichweite gesetzt.');
+    const dr = Math.sign(r - sk.pos.r), dc = Math.sign(c - sk.pos.c);
+    for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
+    if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
+    sk.pos = { r, c }; z.gezogen = true;
+    const h = G.hafenAuf(r, c);
+    if (h) {
+      const j = sk.route.findIndex(x => x.n === h.n && !x.erreicht);
+      if (j >= 0) {
+        sk.route[j].erreicht = true; z.erreichtJetzt = j;
+        if (sk.spiMast) { spiVerbrauchen(sk); z.spiGeborgen = true; }
+        melde(S, `Etappenhafen ${h.n} erreicht. Restliche Punkte verfallen.`);
+        S.zoom = false; z.zieleVorher = z.ziele; z.ziele = null;
+      }
+    }
+    return true;
+  }
+
+  /* Yacht schrittweise versetzen (Strom, Ausweichen, Grosser Belt). Liefert die Zahl der Schritte. */
+  function treibe(S, sk, h, schritte) {
+    let { r, c } = sk.pos, n = 0;
+    for (let i = 0; i < schritte; i++) {
+      const nr = r + DR[h], nc = c + DC[h];
+      if (!G.befahrbar(nr, nc)) break;
+      r = nr; c = nc; n++;
+    }
+    sk.pos = { r, c };
+    return n;
+  }
+
+  /* Versetzen ohne Wind und ohne Kursänderung: zählt nur das Zielfeld. */
+  function versetze(S, i, h, n) {
+    const sk = S.skipper[i], r = sk.pos.r + DR[h] * n, c = sk.pos.c + DC[h] * n;
+    if (!G.befahrbar(r, c) || (!G.hafenAuf(r, c) && G.besetzt(S, r, c, i))) return false;
+    sk.pos = { r, c }; return true;
+  }
+  /* Nach dem Ziehen: Stromversetzung oder Ausweichen (Karten 009/014/023/032 und 017). */
+  function nachDemZiehen(S, seite) {
+    const sk = aktiv(S), z = S.zug, n = z.nachher;
+    if (!n) return true;
+    let h, weit, was;
+    if (n.typ === 'strom') { h = n.h; weit = 2; was = `Der Strom versetzt ${esc(sk.name)} 2 Felder nach ${RICHTUNG[h]}`; }
+    else {
+      if (seite !== 'backbord' && seite !== 'steuerbord') { z.phase = 'ausweichen'; S.zoom = true; return false; }
+      h = (sk.kurs + (seite === 'backbord' ? -2 : 2) + 8) % 8; weit = 3; was = `${esc(sk.name)} weicht 3 Felder nach ${seite === 'backbord' ? 'Backbord' : 'Steuerbord'} aus (${RICHTUNG[h]})`;
+    }
+    z.nachher = null;
+    if (versetze(S, S.aktiv, h, weit)) { log(S, was + '.'); melde(S, was.replace(/<[^>]+>/g, '') + '.'); }
+    else { sk.aussetzen++; log(S, `${was}: Das Ziel ist Land oder Untiefe. ${esc(sk.name)} setzt im nächsten Zug aus.`); melde(S, `Versetzung endet auf Land oder Untiefe: ${sk.name} setzt im nächsten Zug aus.`); }
+    return true;
+  }
+
+  function karteAusfuehren(S, wahl) {
+    const sk = aktiv(S), z = S.zug, w = z.wirkung, nr = z.karte;
+    if (z.phase !== 'karte') return;
+    let gleich = null;
+    if (w.typ === 'sprungNaechster') { gleich = G.naechsteHaefen(sk.pos); if (gleich && gleich.haefen.length > 1 && !gleich.haefen.includes(wahl)) return; }
+    S.karteOffen = null;
+    const nichts = text => { z.phase = 'nichts'; z.notiz = text; S.zoom = false; };
+    const ziehen = () => { rechne(S); z.phase = 'ziehen'; S.zoom = true; };
+
+    if (w.typ === 'aussetzen' || (w.typ === 'spendieren' && wahl === 'aussetzen')) {
+      log(S, `${esc(sk.name)} setzt aus.`); z.phase = 'nichts'; return zugFertig(S);
+    }
+    if (w.typ === 'spendieren') { log(S, `${esc(sk.name)} spendiert eine Runde.`); return ziehen(); }
+    if (w.typ === 'merken') {
+      if (nr === '042' && sk.route.some(x => x.n === 'København')) return nichts('København ist schon Etappe. Die Karte verfällt, die 6 auch.');
+      halte(sk, nr);
+      return w.setzen ? ziehen() : nichts('Karte im Kartenfach. Die 6 verfällt.');
+    }
+    if (w.typ === 'streichen') {
+      const n = naechstesZiel(sk);
+      if (n) { n.erreicht = true; n.gestrichen = true; log(S, `${esc(sk.name)} streicht <b>${esc(n.n)}</b>.`); }
+      return nichts(n ? `${n.n} ist gestrichen. Die 6 verfällt.` : 'Die 6 verfällt.');
+    }
+    if (w.typ === 'strom' || w.typ === 'ausweichen') {   // Fragen 5 und 6: erst 6 Felder ziehen, dann versetzen bzw. ausweichen
+      z.nachher = w.typ === 'strom' ? { typ: 'strom', h: w.h } : { typ: 'ausweichen' };
+      return ziehen();
+    }
+    if (w.typ.startsWith('sprung')) {
+      let ziel;
+      if (w.typ === 'sprungZiel') { const n = naechstesZiel(sk); ziel = n && G.hafenNach(n.n); }
+      if (w.typ === 'sprungNaechster' && gleich) ziel = G.hafenNach(gleich.haefen.length > 1 ? wahl : gleich.haefen[0]);
+      if (w.typ === 'sprungLetzter') ziel = G.hafenNach(sk.letzterHafen);
+      if (ziel) setze(S, ziel.r, ziel.c, true);
+      z.phase = 'gesetzt'; z.gezogen = true; z.sprung = true; S.zoom = false; z.ziele = null;
+      return;
+    }
+    // punkte
+    z.bonus = w.bonus || 0; z.nur = w.nur || 0; z.nochmal = !!w.nochmal;
+    if (w.naechster) { sk.bonusNaechster = { wert: w.naechster, nr, ab: S.zugNr }; halte(sk, nr); }
+    ziehen();
+  }
+
+  function zugZurueck(S) {
+    const sk = aktiv(S), z = S.zug;
+    if (z.phase !== 'ziehen' && z.phase !== 'gesetzt') return;
+    if (z.sprung) return;
+    if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
+    if (z.spiGeborgen) { const j = sk.spi.lastIndexOf('verbraucht'); if (j >= 0) { sk.spi[j] = 'mast'; sk.spiMast = true; } z.spiGeborgen = false; }
+    sk.pos = { ...z.start }; sk.kurs = z.startKurs; z.gezogen = false;
+    if (!z.ziele && z.zieleVorher) z.ziele = z.zieleVorher;
+    if (z.phase === 'gesetzt') z.phase = 'ziehen';
+    S.zoom = true;
+  }
+
+  /* Die Yacht ist in einem Hafen angekommen (Zugende, Sturm). Gemerkte Karten greifen. */
+  function ankunft(S, i, name) {
+    const sk = S.skipper[i];
+    sk.letzterHafen = name;
+    if (!sk.besucht.includes(name)) sk.besucht.push(name);
+    if (name === 'Burg') sk.burg = true;
+    const et = sk.route.find(x => x.n === name && !x.erreicht);
+    if (et) { et.erreicht = true; spiVerbrauchen(sk); }
+    if (!et) return;   // 003, 005, 036, 043 wirken nur im nächsten Etappenhafen (Dan, Frage 9)
+    ['005', '036'].forEach(nr => {
+      if (sk.gehalten.includes(nr)) { sk.aussetzen++; lasse(sk, nr); log(S, `${esc(sk.name)} setzt in ${esc(name)} 1× aus (${esc(ereigniskarte(nr).titel)}).`, i); }
+    });
+    if (sk.gehalten.includes('003') && !sk.sauna) { sk.sauna = true; log(S, `${esc(sk.name)}: Fass-Sauna in ${esc(name)}. Beim Auslaufen zählt der Wurf doppelt.`, i); }
+    if (sk.gehalten.includes('043')) {
+      lasse(sk, '043');
+      const neu = [];
+      for (let k = 0; k < 2; k++) { if (!S.hafenStapel.length) break; const j = zufall(S) * S.hafenStapel.length | 0; neu.push(S.hafenStapel.splice(j, 1)[0]); }
+      if (neu.length) { sk.angebot = neu; log(S, `${esc(sk.name)}: Hilfe unter Seglern in ${esc(name)}. Neue Hafenkarten: <b>${neu.map(esc).join(', ')}</b>.`, i); }
+    }
+  }
+
+  function istSieg(sk) { return sk.route.every(x => x.erreicht) && G.imHafen(sk.pos, 'Kiel'); }
+
+  /* Sturmkarte: alle Yachten im Gebiet laufen den nächstgelegenen Hafen an.
+     Gleich nahe Häfen und Kutterstag (044) brauchen einen Entscheid des Skippers (S.sturm.wahl). */
+  function insHafen(S, i, name, felder) {
+    const sk = S.skipper[i], h = G.hafenNach(name);
+    sk.pos = { r: h.r, c: h.c };
+    spiVerbrauchen(sk);
+    ankunft(S, i, name);
+    S.sturm.folgen.push({ i, hafen: name, felder, text: `${sk.name} läuft ${name} an (${felder} Felder).` });
+    log(S, `${esc(sk.name)} läuft wegen Sturm <b>${esc(name)}</b> an.`, i);
+  }
+  function stuerme(S, k) {
+    S.sturm = { karte: k.sturm, folgen: [], wahl: [] };
+    S.skipper.forEach((sk, i) => {
+      if (!G.imSturm(k.sturm, sk.pos.r, sk.pos.c)) return;
+      const hier = G.hafenAuf(sk.pos.r, sk.pos.c);
+      if (hier) { S.sturm.folgen.push({ i, text: `${sk.name} liegt in ${hier.n} und bleibt dort.` }); return; }
+      const n = G.naechsteHaefen(sk.pos);
+      if (!n) return;
+      if (sk.gehalten.includes('044')) {
+        S.sturm.wahl.push({ i, art: 'kutterstag', haefen: n.haefen, felder: n.v, ziele: G.reichweite(S, i, 3, false) });
+        return;
+      }
+      if (n.haefen.length > 1) { S.sturm.wahl.push({ i, art: 'hafen', haefen: n.haefen, felder: n.v }); return; }
+      insHafen(S, i, n.haefen[0], n.v);
+    });
+    if (!S.sturm.folgen.length && !S.sturm.wahl.length) S.sturm.folgen.push({ i: -1, text: 'Keine Yacht im Sturmgebiet.' });
+  }
+  function sturmWahl(S, i) { return S.sturm && S.sturm.wahl ? S.sturm.wahl.find(w => w.i === i) : null; }
+  function sturmHafen(S, i, name) {
+    const w = sturmWahl(S, i); if (!w || !w.haefen.includes(name)) return;
+    S.sturm.wahl = S.sturm.wahl.filter(x => x !== w);
+    if (w.art === 'kutterstag') lasse(S.skipper[i], '044');
+    insHafen(S, i, name, w.felder);
+  }
+  function sturmSetzen(S, i, r, c) {
+    const w = sturmWahl(S, i); if (!w || w.art !== 'kutterstag' || !w.ziele.includes(r * C + c)) return;
+    const sk = S.skipper[i];
+    S.sturm.wahl = S.sturm.wahl.filter(x => x !== w);
+    lasse(sk, '044');
+    const dr = Math.sign(r - sk.pos.r), dc = Math.sign(c - sk.pos.c);
+    for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
+    sk.pos = { r, c };
+    const h = G.hafenAuf(r, c); if (h) ankunft(S, i, h.n);
+    S.sturm.folgen.push({ i, text: `${sk.name}: Kutterstag, 3 Felder statt Hafen.` });
+    log(S, `${esc(sk.name)} nutzt das <b>Kutterstag</b> und rückt 3 Felder vor.`, i);
+  }
+
+  /* Nyhavn (042): København statt einer offenen Etappe aufnehmen. */
+  function nyhavn(S, i, zeile) {
+    const sk = S.skipper[i];
+    if (!sk.gehalten.includes('042') || sk.route.some(x => x.n === 'København') || !sk.route[zeile] || sk.route[zeile].erreicht) return;
+    const alt = sk.route[zeile].n;
+    sk.route[zeile] = { n: 'København', erreicht: false };
+    S.hafenStapel = S.hafenStapel.filter(x => x !== 'København').concat([alt]);
+    lasse(sk, '042');
+    log(S, `${esc(sk.name)} nimmt <b>København</b> auf und streicht ${esc(alt)}.`, i);
+  }
+
+  /* Werkbank (Abnahme): eine bestimmte Karte oben auf den Stapel legen. */
+  function stapelOben(S, art, id) {
+    const [st, ab] = art === 'wind' ? ['windStapel', 'windAblage'] : ['karteStapel', 'karteAblage'];
+    const wert = art === 'wind' ? +id : String(id);
+    S[st] = S[st].filter(x => x !== wert); S[ab] = S[ab].filter(x => x !== wert);
+    if (art === 'wind' ? !WINDKARTEN[wert] : !ereigniskarte(wert)) return;
+    S[st].unshift(wert);
+  }
+
+  function zugFertig(S) {
+    const sk = aktiv(S), z = S.zug;
+    if (['start', 'karte', 'sieg', 'ausweichen'].includes(z.phase)) return;
+    if (z.phase === 'windkarte' && S.sturm && S.sturm.wahl && S.sturm.wahl.length) return;   // erst alle Sturm-Entscheide
+    // Ohne Ziehen geht der Zug nur zu Ende, wenn kein Feld erreichbar ist (liegen bleiben ist dann erlaubt).
+    if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.gezogen && !(z.ziele && z.ziele.length === 0)) return;
+    if (z.phase !== 'windkarte') {
+      // Frage 16 (Vorschlag, Dan entscheidet noch): Im Etappenhafen endet der Zug, keine Versetzung mehr.
+      if (z.nachher && z.erreichtJetzt != null) { log(S, `${esc(sk.name)} ist im Etappenhafen, die Versetzung entfällt.`); z.nachher = null; }
+      if (z.nachher && !nachDemZiehen(S)) return;
+      const bewegt = z.sprung || sk.pos.r !== z.start.r || sk.pos.c !== z.start.c;
+      const h = G.hafenAuf(sk.pos.r, sk.pos.c);
+      if (z.gezogen) log(S, `${esc(sk.name)} ${h ? 'läuft <b>' + esc(h.n) + '</b> an' : 'segelt weiter'}.`);
+      if (h && bewegt) ankunft(S, S.aktiv, h.n);
+      if (z.bonusAlt && (z.phase === 'ziehen' || z.phase === 'gesetzt')) { if (sk.bonusNaechster) lasse(sk, sk.bonusNaechster.nr); sk.bonusNaechster = null; }
+      if (z.phase === 'aussetzen' && sk.aussetzen > 0) sk.aussetzen--;
+      if (istSieg(sk)) { z.phase = 'sieg'; S.karteOffen = null; S.zoom = false; log(S, `<b>${esc(sk.name)} ist zurück in Kiel und gewinnt!</b>`); return; }
+      if (z.augen === 5 && !z.warten && (z.phase === 'ziehen' || z.phase === 'gesetzt')) {
+        const k = windkarte(ziehe(S, 'windStapel', 'windAblage'));
+        z.windkarte = k.id; z.phase = 'windkarte'; S.zoom = false;
+        if (k.dreh) S.wind = (S.wind + k.dreh + 8) % 8; else S.wind = k.setze;
+        S.karteOffen = { art: 'wind', id: k.id };
+        log(S, `Windkarte: <b>${k.titel}</b>. Wind jetzt aus ${RICHTUNG[S.wind]}.`);
+        if (k.sturm) stuerme(S, k);
+        return;
+      }
+    }
+    S.karteOffen = null;
+    if (z.nochmal && z.phase !== 'windkarte') {
+      Object.assign(z, { nochmal: false, phase: 'start', augen: 0, bonus: 0, nur: 0, karte: null, wirkung: null, gezogen: false, sprung: false, sauna: false, bonusAlt: 0,
+        start: { ...sk.pos }, startKurs: sk.kurs, erreichtJetzt: null, ziele: null, zieleVorher: null, windkarte: null, notiz: null });
+      log(S, `${esc(sk.name)} würfelt noch einmal.`);
+      return;
+    }
+    S.aktiv = (S.aktiv + 1) % S.skipper.length;
+    if (S.aktiv === 0) S.runde++;
+    starteZug(S);
+  }
+
+  function spiSetzen(S, i) {
+    const sk = S.skipper[i];
+    if (i !== S.aktiv || S.zug.phase !== 'start') return;
+    const j = sk.spi.indexOf('sack'); if (j < 0 || sk.spiMast) return;
+    sk.spi[j] = 'mast'; sk.spiMast = true; sk.spiGesetzt++;
+    log(S, `${esc(sk.name)} setzt den <b>Spinnaker</b>.`);
+  }
+  function spiBergen(S, i) {
+    const sk = S.skipper[i]; if (!sk.spiMast) return;
+    spiVerbrauchen(sk);
+    log(S, `${esc(sk.name)} birgt den Spi. Das Plättchen verfällt.`);
+    if (S.zug.phase === 'ziehen' && i === S.aktiv) { S.zug.spi = false; rechne(S); }
+  }
+
+  /* Grosser-Belt-Passage (035): zu Zugbeginn im Grossen Belt 3 Felder nach Nord oder Süd. */
+  function kannBelt(S) { const sk = aktiv(S); return S.zug.phase === 'start' && sk.gehalten.includes('035') && !!G.ortsgebiet(sk.pos.r, sk.pos.c, 'grosser-belt'); }
+  function belt(S, richtung) {
+    if (!kannBelt(S)) return;
+    const sk = aktiv(S), h = richtung === 'sued' ? 4 : 0;
+    const n = treibe(S, sk, h, 3);
+    lasse(sk, '035'); S.zug.start = { ...sk.pos }; sk.kurs = h;
+    log(S, `${esc(sk.name)} nutzt die <b>Grosse Belt-Passage</b>: ${n} Felder nach ${RICHTUNG[h]}.`);
+  }
+
+  /* Offenen Hafen in der Route verschieben (nur zwischen offenen Zeilen). */
+  function routeOrdnen(S, i, von, nach) {
+    const r = S.skipper[i].route;
+    if (!(von >= 0 && von < r.length && nach >= 0 && nach < r.length) || r[von].erreicht || r[nach].erreicht) return;
+    const [x] = r.splice(von, 1); r.splice(nach, 0, x);
+  }
+  /* Hilfe unter Seglern (043): angebotenen Hafen gegen eine offene Etappe tauschen. */
+  function tausche(S, i, neu, zeile) {
+    const sk = S.skipper[i];
+    if (!sk.angebot || !sk.angebot.includes(neu) || !sk.route[zeile] || sk.route[zeile].erreicht) return;
+    const alt = sk.route[zeile].n;
+    sk.route[zeile] = { n: neu, erreicht: false };
+    sk.angebot = sk.angebot.filter(x => x !== neu);
+    S.hafenStapel.push(alt);
+    if (!sk.angebot.length) sk.angebot = null;
+    log(S, `${esc(sk.name)} tauscht ${esc(alt)} gegen <b>${esc(neu)}</b>.`, i);
+  }
+
+  /* ---------- Rechte ---------- */
+  const ZUG = new Set(['wuerfeln', 'karte', 'setzen', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten']);
+  const EIGEN = new Set(['spi_setzen', 'spi_bergen', 'route', 'ablegen', 'tausch', 'angebot_ende', 'sturm_hafen', 'sturm_setzen', 'nyhavn']);
+  function erlaubt(S, a) {
+    if (a.von === 'plan') return true;
+    if (ZUG.has(a.typ)) return a.von === S.aktiv;
+    if (EIGEN.has(a.typ)) return a.von === a.skipper;
+    return a.typ === 'sitz' || a.typ === 'zoom';
+  }
+
+  /* ---------- Einstieg: Aktion anwenden ---------- */
+  function anwenden(alt, a) {
+    if (a.typ === 'neu') return a.von === 'plan' ? neuePartie(a.optionen || { demo: a.demo, seed: a.seed }) : alt;
+    if (!alt || !erlaubt(alt, a)) return alt;
+    const S = JSON.parse(JSON.stringify(alt));
+    switch (a.typ) {
+      case 'wuerfeln': wuerfeln(S, a.vorgabe); break;
+      case 'karte': karteAusfuehren(S, a.wahl); break;
+      case 'setzen':
+        if (S.zug.phase === 'ziehen' || S.zug.phase === 'gesetzt') { if (setze(S, a.r, a.c)) S.zug.phase = 'gesetzt'; }
+        break;
+      case 'zurueck': zugZurueck(S); break;
+      case 'fertig': zugFertig(S); break;
+      case 'belt': belt(S, a.richtung); break;
+      case 'warten':   // nochmal würfeln vor der Durchfahrt (bis zu 3 Würfe)
+        if (S.zug.warten && S.zug.warten < 3 && S.zug.phase === 'ziehen' && !S.zug.gezogen) Object.assign(S.zug, { phase: 'start', augen: 0, ziele: null });
+        break;
+      case 'ausweichen': if (S.zug.phase === 'ausweichen' && nachDemZiehen(S, a.seite)) { S.zug.phase = 'gesetzt'; zugFertig(S); } break;
+      case 'sturm_hafen': sturmHafen(S, a.skipper, a.hafen); break;
+      case 'sturm_setzen': sturmSetzen(S, a.skipper, a.r, a.c); break;
+      case 'nyhavn': nyhavn(S, a.skipper, a.zeile); break;
+      case 'stapel': if (a.von === 'plan') stapelOben(S, a.art, a.id); break;
+      case 'spi_setzen': spiSetzen(S, a.skipper); break;
+      case 'spi_bergen': spiBergen(S, a.skipper); break;
+      case 'route': routeOrdnen(S, a.skipper, a.von_zeile, a.nach_zeile); break;
+      case 'tausch': tausche(S, a.skipper, a.neu, a.zeile); break;
+      case 'angebot_ende': S.skipper[a.skipper].angebot = null; break;
+      case 'ablegen': lasse(S.skipper[a.skipper], a.nr); break;
+      case 'sitz': S.sitz = S.sitz === 'neben' ? 'gegen' : 'neben'; break;
+      case 'zoom': S.zoom = !S.zoom; break;
+      case 'karte_schliessen': if (S.karteOffen && S.zug.phase !== 'karte') S.karteOffen = null; break;
+      default: return alt;
+    }
+    return S;
+  }
+
+  OS.spiel = {
+    VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon,
+    neuePartie, anwenden, erlaubt, kannBelt, istSieg, sturmWahl,
+    aktiv, offeneRoute, naechstesZiel, wirkungText
+  };
+})(window.OS = window.OS || {});

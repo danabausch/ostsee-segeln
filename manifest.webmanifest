@@ -1,0 +1,28 @@
+{
+  "name": "Ostsee-Segeln",
+  "short_name": "Ostsee-Segeln",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1E8FC9",
+  "theme_color": "#1E8FC9",
+  "icons": [
+    {
+      "src": "assets/icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,138 @@
+/* Kopplung iPad ↔ iPhones (WebRTC per QR).
+   Gestaltung IMPECCABLE, Markup und Logik DEV (kopplung.js).
+   Klassen: .kopplung, .kopplung-*, .kopplung-hand-ansicht, .kopplung-band */
+
+/* =========================================================
+   iPAD: Blatt „Handys koppeln“ über dem Plan
+   ========================================================= */
+.kopplung {
+  position: fixed; inset: 0; z-index: 70; display: grid; place-items: center;
+  background: rgba(14, 42, 71, .4);
+  animation: blatt-ein .25s ease;
+}
+.kopplung[hidden] { display: none }
+.kopplung-blatt {
+  width: min(960px, calc(100% - 48px)); max-height: calc(100% - 40px); overflow: auto;
+  background: var(--himmel); color: var(--tinte);
+  border-radius: 22px; padding: 22px 26px 24px; box-shadow: 0 2px 6px rgba(0, 0, 0, .3);
+  display: grid; gap: 14px; overscroll-behavior: contain;
+  animation: schild-ein .4s var(--ease);
+}
+.kopplung-kopf { display: flex; align-items: center; gap: 16px }
+.kopplung-kopf h2 { margin: 0 auto 0 0; font: 700 36px/1 var(--zahl); letter-spacing: .005em }
+.kopplung-kopf .knopf { min-width: 120px; height: 48px }
+.kopplung-kopf .knopf-hell { background: #fff; color: var(--tinte) }
+.kopplung-hinweis { margin: 0; font-size: 16px; line-height: 1.4; color: var(--tinte-2); max-width: 70ch }
+.kopplung-hinweis b { color: var(--tinte) }
+
+/* Eine Zeile pro Skipper; Zustand als Punkt + Text */
+.kopplung-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+.kopplung-zeile {
+  display: grid; grid-template-columns: 22px minmax(110px, auto) 1fr auto auto; align-items: center; gap: 12px;
+  background: rgba(255, 255, 255, .55); border-radius: 14px; padding: 8px 10px 8px 16px; min-height: 64px; font-size: 17px;
+}
+.kopplung-zeile::before {
+  content: ""; width: 16px; height: 16px; border-radius: 50%;
+  box-shadow: inset 0 0 0 2.5px var(--tinte-2);
+}
+.kopplung-zeile b { font-size: 19px }
+.kopplung-zeile span { color: var(--tinte-2); font-size: 16px }
+.kopplung-zeile .knopf { height: 48px; min-width: 128px }
+.kopplung-zeile .knopf-hell { background: #fff; color: var(--tinte); box-shadow: inset 0 0 0 2px var(--tinte) }
+.kopplung-zeile[data-zustand="koppelt"] { background: #fff; box-shadow: inset 0 0 0 2px var(--gelb) }
+.kopplung-zeile[data-zustand="koppelt"]::before { background: var(--gelb); box-shadow: inset 0 0 0 2px #C9A200; animation: atem 1.6s ease-in-out infinite }
+.kopplung-zeile[data-zustand="verbunden"]::before { background: #1D6B33; box-shadow: none }
+.kopplung-zeile[data-zustand="verbunden"] span { color: #1D6B33; font-weight: 700 }
+.kopplung-zeile[data-zustand="getrennt"]::before { background: var(--rot); box-shadow: none }
+.kopplung-zeile[data-zustand="getrennt"] span { color: #A3112F; font-weight: 600 }
+
+/* Ablauf: zwei Schrittkarten nebeneinander */
+.kopplung-ablauf:empty { display: none }
+.kopplung-ablauf { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start }
+.kopplung-schritt {
+  background: rgba(255, 255, 255, .55); border-radius: 16px; padding: 16px 18px 18px;
+  display: grid; gap: 10px; align-content: start; min-height: 100%;
+}
+.kopplung-schritt p { margin: 0; font-size: 16px; line-height: 1.35 }
+.kopplung-schritt p b:first-child {
+  display: inline-block; min-width: 26px; height: 24px; margin-right: 8px; padding: 0 6px; border-radius: 5px;
+  background: var(--marine); color: #fff; font: 600 14px/24px var(--ui); text-align: center;
+}
+.kopplung-qr-platz { display: grid; gap: 8px; justify-items: start; font-size: 15px; color: var(--tinte-2) }
+.kopplung-qr {
+  width: min(300px, 100%); height: auto; image-rendering: pixelated;
+  background: #fff; padding: 14px; border-radius: 12px; box-sizing: border-box;
+}
+/* Der Code als Text: eine Zeile, ein Tipp markiert alles (zum Kopieren ohne Kamera) */
+.kopplung-code {
+  display: block; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 12px/1.4 ui-monospace, "SF Mono", monospace; color: var(--tinte-2);
+  user-select: all; -webkit-user-select: all;
+}
+.kopplung-video { width: 100%; max-width: 360px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: var(--tinte) }
+.kopplung-video[hidden] { display: none }
+.kopplung-hand summary {
+  cursor: pointer; font-size: 15px; font-weight: 600; color: var(--tinte-2);
+  min-height: 44px; display: flex; align-items: center; gap: 8px; list-style: none;
+}
+.kopplung-hand summary::-webkit-details-marker { display: none }
+.kopplung-hand summary::before { content: ""; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .2s var(--ease) }
+.kopplung-hand[open] summary::before { transform: rotate(45deg) }
+.kopplung-hand textarea {
+  width: 100%; box-sizing: border-box; font: 13px/1.4 ui-monospace, "SF Mono", monospace; margin: 4px 0 8px;
+  border-radius: 10px; border: 2px solid var(--tinte); padding: 8px 10px; background: #fff; color: var(--tinte); resize: vertical;
+}
+.kopplung-hand textarea:focus-visible { outline: 3px solid var(--gelb); outline-offset: 1px }
+.kopplung-hand .knopf { height: 44px }
+.kopplung-hand .knopf-hell { background: #fff; color: var(--tinte) }
+.kopplung-fehler { margin: 0; padding: 10px 14px; border-radius: 10px; background: #fff; color: #A3112F; font-weight: 700; box-shadow: inset 0 0 0 2px var(--rot) }
+.kopplung-fehler:empty { display: none }
+
+/* =========================================================
+   iPHONE: „Mit dem iPad koppeln“
+   Oben das Logbuch-Wort auf Himmel, unten der Steuerstand.
+   ========================================================= */
+.kopplung-hand-ansicht { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; background: var(--himmel) }
+.kopplung-hand-ansicht .lb-kopf { order: 0 }
+.kopplung-hand-ansicht::before {
+  content: "Logbuch"; order: 1; align-self: center; justify-self: center;
+  font: 400 64px/1 var(--marke); letter-spacing: -.01em; color: var(--marine);
+  overflow: hidden;
+}
+.kopplung-hand-ansicht .steuerstand {
+  order: 2; flex: none; min-height: 0; max-height: 78dvh; overflow: auto; gap: 12px;
+  padding: 22px 20px 34px;
+}
+.kopplung-hand-ansicht .steuerstand .knoepfe { margin-top: 6px }
+.kopplung-hand-ansicht .kopplung-qr-platz:empty { display: none }
+.kopplung-hand-ansicht .kopplung-qr-platz { justify-items: center; color: #D3DAFF }
+.kopplung-hand-ansicht .kopplung-qr { width: min(280px, 100%) }
+.kopplung-hand-ansicht .kopplung-code { color: #D3DAFF; max-width: 280px }
+.kopplung-hand-ansicht .kopplung-video { justify-self: center; background: #000 }
+.kopplung-hand-ansicht .kopplung-hand summary { color: #D3DAFF }
+.kopplung-hand-ansicht .kopplung-hand .knopf-hell { background: #fff; color: var(--tinte) }
+
+/* Hinweisband bei Unterbruch, oben im Logbuch */
+.kopplung-band {
+  position: absolute; left: 12px; right: 12px; top: 48px; z-index: 20;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--gelb); color: var(--tinte); border-radius: 12px;
+  padding: 10px 14px; font-weight: 700; font-size: 15px; box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+}
+.kopplung-band::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--tinte); animation: atem 1.6s ease-in-out infinite }
+
+
+/* Im Zug bei schlechtem Licht: grosser QR, während der Kopplung nur das Nötige */
+.kopplung-blatt:has(.kopplung-ablauf:not(:empty)) .kopplung-hinweis { display: none }
+.kopplung-blatt:has(.kopplung-ablauf:not(:empty)) .kopplung-zeile { min-height: 56px; padding-top: 4px; padding-bottom: 4px }
+.kopplung-schritt .kopplung-qr { width: min(400px, 100%); padding: 18px }
+.kopplung-schritt p { font-size: 18px; font-weight: 600 }
+.kopplung-hand-ansicht .kopplung-qr { width: min(340px, 100%); padding: 16px }
+.kopplung-hand-ansicht .steuerstand .zeile { font-size: 17px; color: #fff }
+
+@media (max-width: 760px) {
+  .kopplung-ablauf { grid-template-columns: 1fr }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kopplung, .kopplung-blatt, .kopplung-zeile::before, .kopplung-band::before { animation: none }
+}

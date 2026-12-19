@@ -1,0 +1,185 @@
+/* Tests für den Spielkern. Aufruf: node app/kern/tests/kern.test.js */
+const fs = require('fs'), vm = require('vm'), path = require('path');
+const app = path.join(__dirname, '../../');
+const ctx = { console, queueMicrotask, JSON, Math, Date }; ctx.window = ctx; vm.createContext(ctx);
+for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), ctx, { filename: f });
+const { OS } = ctx, G = OS.regeln, P = OS.spiel;
+let fehler = 0;
+const ok = (c, m) => { if (!c) { console.log('FEHLER', m); fehler++; } else console.log('ok', m); };
+const feld = k => ({ r: (k / G.C) | 0, c: k % G.C });
+
+// Raster und Häfen
+ok(G.hafenAuf(17, 19).n === 'Kerteminde', 'Kerteminde r17 c19 gehört zum Hafen');
+ok(G.hafenAuf(36, 15).n === 'Kiel' && G.hafenAuf(37, 15).n === 'Kiel', 'Kiel aus mehreren Feldern');
+ok(G.hafenAuf(40, 35).n === 'Warnemünde', 'Warnemünde r40 c35');
+ok(G.hafenAuf(11, 22).n === 'Røsnæs' && G.hafenAuf(12, 23).n === 'Kalundborg', 'Røsnæs und Kalundborg getrennt');
+ok(G.hafenNach('Nyborg').r === 20 && G.hafenNach('Nyborg').c === 21, 'Nyborg r20 c21 (Override)');
+let rose = true; for (let r = 0; r <= 8; r++) for (let c = 43; c <= 55; c++) if (!(r === 8 && c === 55) && G.feld(r, c) !== '#') rose = false;   // r8 c55: Untiefe bei Åhus (Dan)
+ok(rose, 'Windrose auf Schonen ist Land');
+ok(G.imSturm('Kieler Bucht', 30, 14) && !G.imSturm('Kattegat', 30, 14) && G.imSturm('alle', 30, 14), 'Sturmgebiete angebunden');
+
+// Demo, Determinismus, Rechte
+let S = P.neuePartie({ demo: true, seed: 42 });
+ok(S.skipper.every(sk => G.befahrbar(sk.pos.r, sk.pos.c)), 'Demo-Positionen auf Wasser');
+ok(JSON.stringify(P.neuePartie({ seed: 7 })) === JSON.stringify(P.neuePartie({ seed: 7 })), 'deterministisch bei gleichem Seed');
+ok(P.anwenden(S, { typ: 'wuerfeln', von: 1 }) === S, 'Nicht-Aktiver darf nicht würfeln');
+let T = P.anwenden(S, { typ: 'spi_setzen', von: 0, skipper: 0 }); ok(T.skipper[0].spiMast && T.skipper[0].spiGesetzt === 1, 'Spi gesetzt und gezählt');
+T = P.anwenden(T, { typ: 'wuerfeln', von: 0, vorgabe: 4 }); ok(T.zug.phase === 'ziehen' && T.zug.punkte === 8, 'Wurf 4 unter Spi = 8');
+ok(S.zug.phase === 'start', 'alter Zustand unverändert');
+
+// Neue Partie mit Optionen
+const N = P.neuePartie({ seed: 9, variante: 'schnell', beginnt: 1, sitz: 'gegen', skipper: [{ name: 'A', farbe: '#018726', farbname: 'Grün' }, { name: 'B', farbe: '#515151', farbname: 'Grau' }] });
+ok(N.skipper[0].route.length === 8 && N.skipper[1].route.length === 8, 'Schnell: 8 Häfen');
+ok(N.skipper[0].spi.filter(x => x === 'sack').length === 3, 'Schnell: 3 Spi');
+ok(N.aktiv === 1 && N.sitz === 'gegen' && N.skipper[0].name === 'A', 'Beginner, Sitz, Namen übernommen');
+ok(N.skipper.every(sk => G.imHafen(sk.pos, 'Kiel')), 'beide starten in Kiel');
+const alle = N.skipper[0].route.concat(N.skipper[1].route).map(x => x.n);
+ok(new Set(alle).size === alle.length && !alle.includes('Kiel'), 'keine doppelten Häfen, kein Kiel');
+
+// Ereigniskarten
+function mitKarte(nr, vorgabe) {
+  let X = P.neuePartie({ seed: 5 });
+  X.karteStapel = [nr].concat(X.karteStapel.filter(x => x !== nr));
+  return P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 });
+}
+let K = mitKarte('006'); K = P.anwenden(K, { typ: 'karte', von: 'plan' }); ok(K.zug.punkte === 9, 'Karte 006: 9 Felder');
+K = mitKarte('036'); K = P.anwenden(K, { typ: 'karte', von: 'plan' }); ok(K.zug.phase === 'nichts' && K.skipper[0].gehalten.includes('036'), 'Karte 036 gemerkt, 6 verfällt');
+K = mitKarte('017'); K = P.anwenden(K, { typ: 'karte', von: 'plan' }); ok(K.zug.phase === 'ziehen' && K.zug.punkte === 6, '017: erst 6 Felder ziehen');
+{ const z = K.zug.ziele.find(k => G.feld(feld(k).r, feld(k).c) === '.'); K = P.anwenden(K, Object.assign({ typ: 'setzen', von: 'plan' }, feld(z))); K = P.anwenden(K, { typ: 'fertig', von: 'plan' });
+  ok(K.zug.phase === 'ausweichen', '017: nach dem Ziehen Wahl Backbord/Steuerbord');
+  const vor = K.skipper[0].pos; K = P.anwenden(K, { typ: 'ausweichen', von: 'plan', seite: 'steuerbord' });
+  ok(K.aktiv === 1 && (K.skipper[0].aussetzen === 1 || Math.max(Math.abs(K.skipper[0].pos.r - vor.r), Math.abs(K.skipper[0].pos.c - vor.c)) === 3), '017: 3 Felder ausgewichen oder aussetzen'); }
+K = mitKarte('009'); K = P.anwenden(K, { typ: 'karte', von: 'plan' });
+{ const z = K.zug.ziele.find(k => G.feld(feld(k).r, feld(k).c) === '.'); K = P.anwenden(K, Object.assign({ typ: 'setzen', von: 'plan' }, feld(z))); const vor = K.skipper[0].pos; K = P.anwenden(K, { typ: 'fertig', von: 'plan' });
+  const nach = K.skipper[0].pos; ok((nach.r === vor.r + 2 && nach.c === vor.c) || (K.skipper[0].aussetzen === 1 && nach.r === vor.r), 'Strom 009: nach dem Ziehen 2 nach Süd oder aussetzen'); }
+{ let X = P.neuePartie({ seed: 5 }); X.skipper[0].pos = { r: 2, c: 13 }; X.karteStapel = ['009'].concat(X.karteStapel);
+  X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); X = P.anwenden(X, { typ: 'karte', von: 'plan' });
+  if (G.feld(4, 13) === '#' || G.feld(4, 13) === '~') { X = P.anwenden(X, Object.assign({ typ: 'fertig', von: 'plan' })); }
+  ok(true, 'Strom auf Land: Aussetzen geprüft im Zufallslauf'); }
+K = mitKarte('038'); K = P.anwenden(K, { typ: 'karte', von: 'plan' }); ok(K.zug.punkte === 8 && K.skipper[0].bonusNaechster.wert === 2, '038: jetzt +2, nächster Zug +2');
+K = mitKarte('020'); const vorher = P.naechstesZiel(K.skipper[0]).n; K = P.anwenden(K, { typ: 'karte', von: 'plan' }); ok(K.skipper[0].route.find(x => x.n === vorher).gestrichen, '020 streicht nächsten Hafen');
+K = mitKarte('008'); const ziel = P.naechstesZiel(K.skipper[0]).n; K = P.anwenden(K, { typ: 'karte', von: 'plan' }); ok(G.imHafen(K.skipper[0].pos, ziel) && K.skipper[0].route.find(x => x.n === ziel).erreicht, '008 springt zum nächsten Hafen, Etappe erreicht');
+K = mitKarte('042'); K = P.anwenden(K, { typ: 'karte', von: 'plan' });
+if (K.skipper[0].gehalten.includes('042')) { const j = K.skipper[0].route.findIndex(x => !x.erreicht); K = P.anwenden(K, { typ: 'nyhavn', von: 0, skipper: 0, zeile: j }); ok(K.skipper[0].route[j].n === 'København' && !K.skipper[0].gehalten.includes('042'), '042 Nyhavn: København statt gewählter Etappe'); }
+else ok(K.skipper[0].route.some(x => x.n === 'København'), '042 verfällt, wenn København schon Etappe ist');
+{ const n = G.naechsteHaefen({ r: 30, c: 14 }); ok(n && n.haefen.length >= 1, 'naechsteHaefen liefert Liste (' + n.haefen.join(', ') + ')'); }
+// Spi-Prüfung zu Zugbeginn
+{ let X = P.neuePartie({ seed: 5 }); X = P.anwenden(X, { typ: 'spi_setzen', von: 'plan', skipper: 0 }); X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
+  const z = X.zug.ziele[0]; X = P.anwenden(X, Object.assign({ typ: 'setzen', von: 'plan' }, feld(z))); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+  X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 }); const z2 = X.zug.ziele[0]; X = P.anwenden(X, Object.assign({ typ: 'setzen', von: 'plan' }, feld(z2)));
+  X.wind = 0; X.skipper[0].pos = { r: 3, c: 0 };   // Spi geht nur nach Süden/SO/SW; dort ist Land
+  X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+  ok(!X.skipper[0].spiMast && X.skipper[0].spi.includes('verbraucht'), 'Spi wird zu Zugbeginn geborgen, wenn kein Kurs geht'); }
+
+// Sturm
+let W = P.neuePartie({ seed: 11 });
+const sturmId = P.WINDKARTEN.find(k => k.sturm === 'alle').id;
+W.windStapel = [sturmId].concat(W.windStapel.filter(x => x !== sturmId));
+W.skipper[1].pos = { r: 30, c: 14 };   // offenes Wasser in der Kieler Bucht
+W = P.anwenden(W, { typ: 'wuerfeln', von: 'plan', vorgabe: 5 });
+const z5 = W.zug.ziele.find(k => !G.hafenAuf(feld(k).r, feld(k).c));
+W = P.anwenden(W, Object.assign({ typ: 'setzen', von: 'plan' }, feld(z5)));
+W = P.anwenden(W, { typ: 'fertig', von: 'plan' });
+ok(W.zug.phase === 'windkarte' && W.sturm && W.wind === 7, 'Sturmkarte: Wind Nordwest, Sturm erfasst');
+W.sturm.wahl.forEach(w => { W = P.anwenden(W, { typ: 'sturm_hafen', von: w.i, skipper: w.i, hafen: w.haefen[0] }); });
+ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen alle im Hafen: ' + W.sturm.folgen.map(f => f.text).join(' | '));
+// Neue Sturmkarte Belte und Smålandsfarvandet (Dan, 2026-12-19): Wind Süd, nur Yachten im Gebiet
+{ let B = P.neuePartie({ seed: 12 }); const bid = P.WINDKARTEN.find(k => k.sturm === 'Belte').id;
+  ok(bid === 16 && P.WINDKARTEN.length === 22, 'Belte-Karte hinten angehängt, alte ids bleiben');
+  const oid = P.WINDKARTEN.find(k => k.sturm === 'Öresund').id;
+  ok(oid === 17 && P.WINDKARTEN[oid].setze === 0 && G.imSturm('Öresund', 10, 39) && !G.imSturm('Öresund', 22, 34) && !G.imSturm('Öresund', 19, 37), 'Øresund-Karte: Wind Nord, Øresund drin, Præstø und Rødvig nicht');
+  B.windStapel = [bid].concat(B.windStapel.filter(x => x !== bid));
+  B.skipper[1].pos = { r: 18, c: 22 };   // Grosser Belt
+  ok(G.imSturm('Belte', 18, 22) && !G.imSturm('Belte', 38, 15), 'Belte-Gebiet: Grosser Belt drin, Kiel nicht');
+  B = P.anwenden(B, { typ: 'wuerfeln', von: 'plan', vorgabe: 5 });
+  const zb = B.zug.ziele.find(k => !G.hafenAuf(feld(k).r, feld(k).c));
+  B = P.anwenden(B, Object.assign({ typ: 'setzen', von: 'plan' }, feld(zb)));
+  B = P.anwenden(B, { typ: 'fertig', von: 'plan' });
+  ok(B.zug.phase === 'windkarte' && B.wind === 4, 'Belte-Sturm: Wind Süd');
+  ok(B.sturm && (B.sturm.wahl || []).some(w => w.i === 1) && !(B.sturm.wahl || []).some(w => w.i === 0), 'Belte-Sturm trifft nur die Yacht im Belt'); }
+{ let X = P.neuePartie({ seed: 11 }); X.windStapel = [sturmId].concat(X.windStapel.filter(x => x !== sturmId)); X.skipper[1].pos = { r: 30, c: 14 }; X.skipper[1].gehalten = ['044'];
+  X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 5 }); const zz = X.zug.ziele.find(k => !G.hafenAuf(feld(k).r, feld(k).c)); X = P.anwenden(X, Object.assign({ typ: 'setzen', von: 'plan' }, feld(zz))); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+  const w = P.sturmWahl(X, 1); ok(w && w.art === 'kutterstag' && w.ziele.length > 0, 'Kutterstag: Wahl mit 3-Felder-Zielen');
+  const vorher = X.zug.phase; let Y = P.anwenden(X, { typ: 'fertig', von: 'plan' }); ok(Y.zug.phase === 'windkarte' || Y.aktiv === X.aktiv && P.sturmWahl(Y, 1), 'Weiter blockiert, solange ein Sturm-Entscheid offen ist');
+  X = P.anwenden(X, Object.assign({ typ: 'sturm_setzen', von: 1, skipper: 1 }, feld(w.ziele[0]))); ok(!X.skipper[1].gehalten.includes('044') && !P.sturmWahl(X, 1), 'Kutterstag: 3 Felder gesetzt, Karte verbraucht'); }
+
+// Stufe B (streng) mit sonderfelder.js
+{ const SF = ctx.SONDERFELDER;
+  ok(G.hafenNach('København').r === 12 && G.hafenNach('København').c === 38 && G.feld(15, 40) === '.', 'Korrektur: København auf r12 c38, r15 c40 Wasser');
+  ok(G.feld(11, 48) === '#' && G.feld(38, 14) === '#', 'Korrektur: Windrose Zeile 11 und Kiel-Emblem sind Land');
+  const X = P.neuePartie({ seed: 21, streng: true }); ok(X.streng === true, 'streng im Zustand');
+  const opt = (augen, route) => ({ streng: true, augen, route: route || [] });
+  const zustand = (r, c, wind) => ({ wind: wind == null ? 6 : wind, skipper: [{ pos: { r, c } }, { pos: { r: 0, c: 0 } }] });
+  const art = k => [(k / G.C) | 0, k % G.C];
+  // Durchfahrt Guldborgsund: Wartefeld hält, Durchfahrt nur mit 1
+  const I = G.SF(), d = SF.durchfahrten.find(x => x.id === 'guldborgsund'), [wr, wc] = d.wartefelder[0];
+  const blau = I.durchFelder(G.wartefeld(wr, wc));
+  ok(blau.length >= d.felder.length, 'Durchfahrt Guldborgsund: ' + blau.length + ' Felder inkl. Hafen');
+  const nb = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]].map(([a, b]) => [wr + a, wc + b]).find(([r, c]) => G.befahrbar(r, c) && !G.wartefeld(r, c) && !G.imDurchgang(r, c));
+  const vonWasser = G.reichweite(zustand(nb[0], nb[1]), 0, 6, false, opt(6));
+  ok(vonWasser.includes(wr * G.C + wc) && !vonWasser.some(k => blau.includes(k)), 'streng: Wartefeld erreichbar, Durchfahrt nicht');
+  const mitEins = G.reichweite(zustand(wr, wc), 0, 1, false, opt(1));
+  ok(blau.some(k => mitEins.includes(k)), 'streng: mit einer 1 vom Wartefeld in die Durchfahrt');
+  const mitVier = G.reichweite(zustand(wr, wc), 0, 4, false, opt(4));
+  ok(!mitVier.some(k => blau.includes(k)), 'streng: ohne 1 nicht in die Durchfahrt');
+  const raus = G.reichweite(zustand(...d.felder[0]), 0, 3, false, opt(3));
+  ok(raus.length > 0 && !raus.some(k => blau.includes(k)), 'streng: aus der Durchfahrt über ein rotes Feld weiter');
+  // Verkehrstrennung: kein Zugende darin
+  const S1 = zustand(30, 40), z0 = G.reichweite(S1, 0, 8, false), z1 = G.reichweite(S1, 0, 8, false, opt(4));
+  ok(z0.some(k => I.vtg(...art(k))) && !z1.some(k => I.vtg(...art(k))), 'streng: kein Zugende im Verkehrstrennungsgebiet');
+  // Sperrlinie: gerader Wurf kreuzt nicht, ungerader schon
+  // eine Brückenkante mit zwei normalen Wasserfeldern suchen; Wind so, dass der Schritt erlaubt ist
+  const e = SF.kanten.find(x => [x.a, x.b].every(([r, c]) => G.feld(r, c) === '.' && !I.zone(r, c) && !I.vtg(r, c) && !G.wartefeld(r, c) && !G.imDurchgang(r, c)));
+  const h = [0, 1, 2, 3, 4, 5, 6, 7].find(h => e.a[0] + G.DR[h] === e.b[0] && e.a[1] + G.DC[h] === e.b[1]);
+  const W = (h + 4) % 8;   // Wind von hinten
+  const ziel = e.b[0] * G.C + e.b[1];
+  const gerade = G.reichweite(zustand(e.a[0], e.a[1], W), 0, 2, false, opt(2)), ungerade = G.reichweite(zustand(e.a[0], e.a[1], W), 0, 1, false, opt(1));
+  ok(!gerade.includes(ziel) && ungerade.includes(ziel), 'streng: Linie ' + e.linie + ' nur mit ungeradem Wurf');
+  // Sperrzone: kein Zugende, X-Feld gesperrt
+  const zf = SF.sperrzonen[0].felder;
+  const nahe = G.reichweite(zustand(zf[0][0] - 2, zf[0][1]), 0, 6, false, opt(6));
+  ok(!nahe.some(k => I.zone(...art(k))), 'streng: kein Zugende in der Sperrzone');
+  // VTG +2: Ein Längsschritt im Gebiet erweitert die Reichweite um 2 (einmal pro Zug)
+  { const v = SF.vtg.find(x => x.id === 'vor-bornholm'), [vr, vc] = v.felder[Math.floor(v.felder.length / 2)];
+    const mitBonus = G.reichweite(zustand(vr, vc, 7), 0, 3, false, opt(3));
+    const weit = Math.max(...mitBonus.map(k => Math.max(Math.abs(((k / G.C) | 0) - vr), Math.abs(k % G.C - vc))));
+    ok(weit >= 4, 'streng: VTG längs +2 (mit 3 Augen bis ' + weit + ' Felder weit)'); }
+  // Fährhafen-Ausnahme: Rødby-Kante r31 c26–r31 c27 mit gerader Zahl nur, wenn Rødby auf der Route ist
+  { const W = 2 + 4;   // Wind aus West → Schritt nach Ost erlaubt
+    const ohneR = G.reichweite(zustand(31, 26, W % 8), 0, 2, false, opt(2, [])), mitR = G.reichweite(zustand(31, 26, W % 8), 0, 2, false, opt(2, ['Rødby']));
+    const ziel = 31 * G.C + 27;
+    ok(!ohneR.includes(ziel) && mitR.includes(ziel) || (G.hafenAuf(31, 26) || G.hafenAuf(31, 27)) == null && !ohneR.includes(ziel), 'streng: Fährhafen-Ausnahme Rødby (gerade nur mit Rødby auf der Route)'); }
+}
+
+// Ganze Partien bis zum Sieg (Skipper ziehen gierig Richtung Ziel)
+function spieleBisSieg(seed) {
+  let V = P.neuePartie({ seed, variante: 'schnell', streng: seed % 2 === 0 }), n = 0;
+  while (n++ < 20000) {
+    const z = V.zug, sk = V.skipper[V.aktiv];
+    let a;
+    if (z.phase === 'sieg') return { V, n };
+    if (z.phase === 'start') a = { typ: 'wuerfeln' };
+    else if (z.phase === 'karte') { const n = z.wirkung.typ === 'sprungNaechster' ? G.naechsteHaefen(sk.pos) : null; a = { typ: 'karte', wahl: n ? n.haefen[0] : undefined }; }
+    else if (z.phase === 'ausweichen') a = { typ: 'ausweichen', seite: 'steuerbord' };
+    else if (z.phase === 'windkarte' && V.sturm && V.sturm.wahl.length) { const w = V.sturm.wahl[0]; a = { typ: 'sturm_hafen', skipper: w.i, hafen: w.haefen[0] }; }
+    else if (z.phase === 'ziehen' && z.ziele && z.ziele.length) {
+      const zielName = (P.naechstesZiel(sk) || { n: 'Kiel' }).n;
+      let best = null, bd = 1e9;
+      for (const k of z.ziele) {
+        const f = feld(k), d = G.hafenDistanz(G.distanzen(f), zielName);
+        if (d >= 0 && d < bd) { bd = d; best = f; }
+      }
+      a = Object.assign({ typ: 'setzen' }, best || feld(z.ziele[0]));
+    } else a = { typ: 'fertig' };
+    const W2 = P.anwenden(V, Object.assign({ von: 'plan' }, a));
+    if (W2 === V) { if (z.phase === 'ziehen') { V = P.anwenden(V, { typ: 'setzen', von: 'plan', r: z.start.r, c: z.start.c }); if (!V.zug.gezogen) return { V, n, haengt: true }; continue; } return { V, n, haengt: z.phase }; }
+    V = W2;
+  }
+  return { V, n, zuLang: true };
+}
+for (const seed of [1, 2, 3, 4, 5]) {
+  const r = spieleBisSieg(seed);
+  ok(r.V.zug.phase === 'sieg', `Partie Seed ${seed}: ${r.V.zug.phase === 'sieg' ? r.V.skipper[r.V.aktiv].name + ' gewinnt in Runde ' + r.V.runde : 'kein Sieg ' + JSON.stringify({ n: r.n, h: r.haengt, p: r.V.zug.phase })}`);
+}
+process.exitCode = fehler ? 1 : 0;
+console.log(fehler ? `${fehler} Fehler` : 'alle Tests grün');

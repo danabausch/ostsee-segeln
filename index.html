@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1E8FC9">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ostsee-Segeln">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<title>Ostsee-Segeln · Spieltisch</title>
+<!-- ?v=… ist die Version (werkzeuge/version.sh): Safari lädt nach einer Änderung sicher den neuen Stand. -->
+<link rel="stylesheet" href="fonts.css?v=20261219151512">
+<link rel="stylesheet" href="styles.css?v=20261219151512">
+<link rel="stylesheet" href="kopplung.css?v=20261219151512">
+</head>
+<body>
+<header class="werkbank" id="werkbank">
+  <span class="werkbank-titel">Ostsee-Segeln · Prototyp Stufe A</span>
+  <label class="werkbank-feld">Nächster Wurf
+    <select id="wurf-vorgabe">
+      <option value="">zufällig</option>
+      <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option>
+    </select>
+  </label>
+  <button type="button" class="werkbank-knopf" id="partie-neu">Partie neu mischen</button>
+</header>
+
+<main class="tisch" id="tisch">
+  <section class="geraet geraet-phone" data-skipper="0" aria-label="iPhone von Dan">
+    <div class="geraet-name">iPhone · Dan</div>
+    <div class="bildschirm phone" id="phone-0"></div>
+  </section>
+  <section class="geraet geraet-ipad" aria-label="iPad Spielplan">
+    <div class="geraet-name">iPad · Spielplan</div>
+    <div class="bildschirm ipad" id="ipad"></div>
+  </section>
+  <section class="geraet geraet-phone" data-skipper="1" aria-label="iPhone von Nicole">
+    <div class="geraet-name">iPhone · Nicole</div>
+    <div class="bildschirm phone" id="phone-1"></div>
+  </section>
+</main>
+
+<noscript>Der Spieltisch braucht JavaScript.</noscript>
+<script src="data.js?v=20261219151512"></script>
+<script src="sonderfelder.js?v=20261219151512"></script>
+<script src="kern/regeln.js?v=20261219151512"></script>
+<script src="kern/spiel.js?v=20261219151512"></script>
+<script src="kern/transport.js?v=20261219151512"></script>
+<script src="kern/sitzung.js?v=20261219151512"></script>
+<script src="kern/sdp.js?v=20261219151512"></script>
+<script src="kern/webrtc.js?v=20261219151512"></script>
+<script src="lib/qrcode.js"></script>
+<script src="lib/jsQR.js"></script>
+<script src="sturmgebiete.js?v=20261219151512"></script>
+<script src="pruefen.js?v=20261219151512"></script>
+<script src="kopplung.js?v=20261219151512"></script>
+<script src="app.js?v=20261219151512"></script>
+<script src="offline.js?v=20261219151512"></script>
+</body>
+</html>

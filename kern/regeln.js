@@ -1,0 +1,299 @@
+/* Ostsee-Segeln · Regeln und Plan (rein, ohne DOM)
+   Alles hier hängt nur vom Raster (window.BOARD) und vom übergebenen Zustand ab.
+   Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
+(function (OS) {
+  'use strict';
+
+  const B = window.BOARD;
+  const R = B.rows, C = B.cols;
+
+  /* Lage des Rasters auf dem Planbild assets/spielplan.jpg (IMPECCABLE, 2026-12-19): Das Bild
+     zeigt nur 2 der 5 Landspalten links (passt auf das 4:3-iPad). Die Spalten 0–2 liegen links
+     ausserhalb des Bildes (x0 negativ), die Spaltennummern bleiben gleich. Hier festgehalten,
+     damit ein neu erzeugtes data.js die Werte nicht zurücksetzt. Bild und Werte gehören zusammen. */
+  Object.assign(B, {
+    bild: { w: 7283, h: 5315 },
+    cell: { x0: -0.025894137031443085, y0: 0.0333584195672625, w: 0.016686667582040366, h: 0.022784571966133583 },
+    kompass: { x: 0.7962353700398187, y: 0.179 },
+    original: { x0: 0.0269119868186187, x1: 1.0 }
+  });
+
+  /* ---------- Handkorrekturen am erkannten Raster (Raster 60 × 41) ----------
+     data.js wird aus dem Planbild erzeugt. Was die Erkennung falsch macht, wird
+     hier beim Laden überschrieben, damit es ein neuer Lauf nicht zurückbringt.
+     Quelle: SPIELVERSTAENDNIS.md, Offene Fragen (Prüfung 2026-12-19). */
+  (function korrigiere() {
+    const setze = (r, c, z) => { const row = B.grid[r]; if (row && row[c] !== undefined && row[c] !== z) B.grid[r] = row.slice(0, c) + z + row.slice(c + 1); };
+    // Windrose auf Schonen (Zeilen 0–8, Spalten 43–55): gedruckte Rose, kein Wasser
+    for (let r = 0; r <= 8; r++) for (let c = 43; c <= 55; c++) setze(r, c, '#');
+    // gelbe Buchstaben NW/SW der Windrose
+    setze(1, 44, '#'); setze(11, 44, '#');
+    // Hafenpunkte auf die gelben Hafenfelder
+    const verschiebe = (n, r, c) => { const h = B.harbors.find(x => x.n === n); if (h) { h.r = r; h.c = c; h.sicher = true; setze(r, c, 'H'); } };   // geprüft und korrigiert
+    verschiebe('Nyborg', 20, 21);
+    verschiebe('Warnemünde', 40, 36);   // Dan, Feldprüfung 2026-12-19: Hafenfeld r40 c36, r39 c36 ist Wasser
+    // Korrekturen aus sonderfelder.js (USER-INTERACTION): Windrose Zeilen 9–12, Kiel-Emblem,
+    // Hafenfeld København, Sperrzonen-Felder, Durchfahrten. Gelten für jede Partie.
+    // Zuerst diese, danach Dans Feldprüfung: Dans Angaben haben Vorrang.
+    const SF = window.SONDERFELDER;
+    if (SF && SF.korrekturen) SF.korrekturen.forEach(k => { if (k.hafen) verschiebe(k.hafen, k.r, k.c); else setze(k.r, k.c, k.zu); });
+    // Küste südlich Maasholm (Dan, 2026-12-19): h10 v9 mit dem schmalen dunkelblauen Streifen ist Untiefe
+    setze(32, 12, '~');
+    // Küste Langeland (Dan, 2026-12-19): h19 v14 und h19 v13 sind befahrbare Teilquadrate, kein Land
+    setze(27, 21, '.'); setze(28, 21, '.');
+    // Dans Feldprüfung (2026-12-19, pruefung/dan-feldtypen.jsonl): reine Untiefen und Wasser ohne Kommentar,
+    // [Zeile, Spalte, Typ]. Spezialfelder mit Kommentar sind hier nicht dabei.
+    [[1, 41, '~'], [2, 19, '~'], [4, 35, '~'], [6, 57, '~'], [7, 28, '~'], [7, 29, '~'], [8, 28, '~'], [8, 55, '~'], [9, 27, '~'], [9, 42, '.'], [10, 11, '~'], [11, 25, '~'], [11, 43, '.'], [13, 36, '.'], [13, 37, '~'], [14, 9, '~'], [14, 14, '~'], [14, 15, '~'], [15, 19, '~'], [15, 56, '~'], [16, 11, '~'], [16, 25, '~'], [17, 9, '~'], [17, 25, '~'], [17, 34, '.'], [17, 46, '~'], [17, 53, '~'], [17, 54, '~'], [18, 20, '~'], [19, 25, '~'], [23, 14, '~'], [23, 32, '~'], [23, 35, '~'], [24, 9, '~'], [24, 16, '~'], [24, 22, '~'], [24, 37, '~'], [24, 38, '~'], [25, 19, '~'], [25, 22, '~'], [25, 37, '~'], [26, 12, '~'], [27, 9, '~'], [30, 26, '~'], [31, 48, '~'], [32, 46, '.'], [34, 25, '~'], [35, 13, '~'], [35, 24, '~'], [35, 45, '~'], [38, 49, '~'], [40, 49, '~']].forEach(([r, c, z]) => setze(r, c, z));
+    // Spezialfeld h47 v10 (Dan): befahrbar, nur nach Osten offen (Richtungen in richtungen.js)
+    setze(31, 49, '.');
+    // Dans Feldprüfung, dritte Runde (2026-12-19): befahrbare Küstenteilquadrate (Land → Wasser, im Plan bleibt
+    // der Druck unverändert) und zwei Untiefen bei Malmö/Dragør.
+    [[19, 7, '.'], [27, 24, '.'], [2, 17, '.'], [2, 14, '.'], [4, 13, '.'], [6, 37, '.'], [15, 42, '~'], [14, 42, '~'], [18, 37, '.'], [13, 55, '.'], [24, 39, '.'], [40, 34, '.'], [27, 12, '.']].forEach(([r, c, z]) => setze(r, c, z));   // r27 c12 = h10 v14 (Als)
+    // Dans Feldprüfung, zweite Runde (2026-12-19): Häfen, Durchfahrten, Wartefelder, Umfärbungen.
+    // Hafenfelder gehören über die Nachbarschaft zu Vejle, Åbenrå, Nykøbing und Heiligenhafen.
+    [[1, 15, '~'], [13, 7, 'H'], [16, 6, 'F'], [17, 6, 'F'], [24, 6, 'H'], [24, 7, '.'], [24, 8, '.'], [24, 18, 'F'], [25, 7, '.'], [25, 8, 'R'], [27, 32, 'F'], [29, 9, 'R'], [29, 32, 'H'], [30, 32, 'F'], [36, 47, 'F'], [37, 24, 'H'], [37, 47, 'F'], [39, 36, '.'], [39, 48, 'F']].forEach(([r, c, z]) => setze(r, c, z));
+  })();
+  const RICHTUNG = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
+  const KURZ = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+  const DR = [-1, -1, 0, 1, 1, 1, 0, -1], DC = [0, 1, 1, 1, 0, -1, -1, -1];
+  const BEFAHRBAR = new Set(['.', 'H', 'R', 'F', 'T']);
+  const HAFEN = B.harbors;
+
+  const feld = (r, c) => (r >= 0 && r < R && c >= 0 && c < C) ? B.grid[r][c] : '#';
+  const befahrbar = (r, c) => BEFAHRBAR.has(feld(r, c));
+  const hafenNach = name => HAFEN.find(h => h.n === name);
+
+  /* ---------- Hafenfelder (Regelklärung 11) ----------
+     Zusammenhängende gelbe Felder (auch über Ecken) bilden einen Hafen, wenn
+     genau ein Hafen darin liegt (Kerteminde, Kiel, Warnemünde …). Liegen zwei
+     Häfen in einer Gruppe (Røsnæs/Kalundborg, Korsør/Agersø), behält jeder sein
+     eigenes Feld; Felder ohne Hafen bleiben dann ohne Zuordnung. */
+  const HAFEN_VON_FELD = new Array(R * C).fill(null);   // Index → Hafenname
+  const FELDER_VON_HAFEN = {};                          // Hafenname → [Index]
+  (function gruppiere() {
+    const amFeld = {};
+    HAFEN.forEach(h => { amFeld[h.r * C + h.c] = h.n; FELDER_VON_HAFEN[h.n] = [h.r * C + h.c]; });
+    const gesehen = new Uint8Array(R * C);
+    for (let i = 0; i < R * C; i++) {
+      const r0 = (i / C) | 0, c0 = i % C;
+      if (gesehen[i] || feld(r0, c0) !== 'H') continue;
+      const gruppe = [], stapel = [i]; gesehen[i] = 1;
+      while (stapel.length) {
+        const j = stapel.pop(), r = (j / C) | 0, c = j % C; gruppe.push(j);
+        for (let h = 0; h < 8; h++) {
+          const nr = r + DR[h], nc = c + DC[h], k = nr * C + nc;
+          if (feld(nr, nc) === 'H' && !gesehen[k]) { gesehen[k] = 1; stapel.push(k); }
+        }
+      }
+      const namen = gruppe.filter(j => amFeld[j]).map(j => amFeld[j]);
+      if (namen.length === 1) { gruppe.forEach(j => { HAFEN_VON_FELD[j] = namen[0]; }); FELDER_VON_HAFEN[namen[0]] = gruppe.slice(); }
+      else gruppe.forEach(j => { if (amFeld[j]) HAFEN_VON_FELD[j] = amFeld[j]; });
+    }
+    // Häfen, deren Punkt nicht auf einem H-Feld liegt, behalten wenigstens ihr eigenes Feld
+    HAFEN.forEach(h => { const j = h.r * C + h.c; if (!HAFEN_VON_FELD[j]) HAFEN_VON_FELD[j] = h.n; });
+  })();
+  const hafenAuf = (r, c) => { const n = (r >= 0 && r < R && c >= 0 && c < C) ? HAFEN_VON_FELD[r * C + c] : null; return n ? hafenNach(n) : null; };
+  const imHafen = (pos, name) => { const h = hafenAuf(pos.r, pos.c); return !!h && h.n === name; };
+
+  function besetzt(S, r, c, ausser) { return S.skipper.some((sk, i) => i !== ausser && sk.pos.r === r && sk.pos.c === c); }
+
+  /* ---------- Reichweite (Stufe A: ohne Sonderfelder) ----------
+     Liefert die Feldindizes (r * cols + c), die mit `punkte` erreichbar sind. */
+  /* ---------- Reichweite ----------
+     Liefert die Feldindizes (r * cols + c), die mit `punkte` erreichbar sind (Wind, Aufkreuzen,
+     Kursänderung 1 Punkt, unter Spi 2 Punkte und nur Wind von hinten).
+     Stufe B (opt-in, opt.streng) mit den Daten aus sonderfelder.js (Vorschläge zu den Fragen 17–24):
+     - Wartefeld (rot): Wer es erreicht, hält dort. Durchfahrt (blau + Hafen darin) = 1 Feld, nur mit
+       einer 1 vom Wartefeld aus (RK 4). Aus der Durchfahrt: Yacht auf ein rotes Feld derselben
+       Durchfahrt, von dort normal ziehen.
+     - Brücke/Fähre: Kante nur mit ungeradem Wurf (Würfel selbst). Ausnahme: Fährhafen auf der Route.
+     - Sperrzone: X-Feld gesperrt, sonst nur in der Achse (N/S bzw. O/W), kein Zugende darin.
+     - Verkehrstrennung: Schritte hinein, heraus und darin nur längs (NO/SW) oder quer (NW/SO);
+       einmal pro Zug +2 (unter Spi +4), sobald ein Schritt längs im Gebiet liegt; kein Zugende darin.
+     opt = { streng, augen, route } */
+  /* Abfragen auf sonderfelder.js (Format DEV/USER-INTERACTION), einmal aufgebaut */
+  let SFI = null;
+  function SF() {
+    if (SFI !== null) return SFI || null;
+    const D = window.SONDERFELDER;
+    if (!D) { SFI = false; return null; }
+    const k = (r, c) => r * C + c;
+    const kanten = new Map(), zonen = new Map(), vtg = new Map(), rot = new Map(), durch = new Map();
+    const paar = (a, b) => { const x = k(a[0], a[1]), y = k(b[0], b[1]); return x < y ? x + '-' + y : y + '-' + x; };
+    (D.kanten || []).forEach(e => kanten.set(paar(e.a, e.b), e));
+    (D.sperrzonen || []).forEach(z => z.felder.forEach(([r, c]) => zonen.set(k(r, c), {
+      zone: z, gesperrt: !!z.gesperrt || z.richtung == null,
+      richtungen: z.richtung == null ? [] : (z.beideRichtungen ? [z.richtung, (z.richtung + 4) % 8] : [z.richtung])
+    })));
+    (D.vtg || []).forEach(v => {
+      const laengs = [v.laengs, v.laengs + 4], quer = [(v.laengs + 2) % 8, (v.laengs + 6) % 8];
+      v.felder.forEach(([r, c]) => vtg.set(k(r, c), { v, laengs, quer }));
+    });
+    (D.durchfahrten || []).forEach(d => {
+      (d.wartebloecke || (d.wartefelder || []).map(f => [f])).forEach((blk, i) => blk.forEach(([r, c]) => rot.set(k(r, c), { d, block: i })));
+      (d.felder || []).forEach(([r, c]) => durch.set(k(r, c), d));
+      // Hafenfelder der Durchfahrt gehören dazu (Mehrfeld-Häfen vollständig)
+      (d.haefen || []).forEach(n => (FELDER_VON_HAFEN[n] || []).forEach(j => { if (!durch.has(j)) durch.set(j, d); }));
+    });
+    SFI = {
+      D, faehrhaefen: D.faehrhaefen || [],
+      kante: (r1, c1, r2, c2) => kanten.get(paar([r1, c1], [r2, c2])) || null,
+      zone: (r, c) => zonen.get(k(r, c)) || null,
+      vtg: (r, c) => vtg.get(k(r, c)) || null,
+      rot: (r, c) => rot.get(k(r, c)) || null,
+      durch: (r, c) => durch.get(k(r, c)) || null,
+      durchFelder: d => [...durch.entries()].filter(([, x]) => x === d).map(([j]) => j),
+      rotFelder: d => [...rot.entries()].filter(([, x]) => x.d === d).map(([j]) => j)
+    };
+    return SFI;
+  }
+  function imDurchgang(r, c) { const sf = SF(); return sf ? sf.durch(r, c) : null; }
+  function wartefeld(r, c) { const sf = SF(), x = sf && sf.rot(r, c); return x ? x.d : null; }
+
+  function reichweite(S, i, punkte, spi, opt) {
+    opt = opt || {};
+    const streng = !!opt.streng && !!SF();
+    const sk = S.skipper[i];
+    if (!streng) return suche(S, i, sk.pos, punkte, spi, null);
+    const sf = SF();
+    // Start in einer Durchfahrt: auf ein rotes Feld derselben Durchfahrt setzen, von dort normal
+    const dIn = imDurchgang(sk.pos.r, sk.pos.c);
+    if (dIn && sf.rotFelder(dIn).length) {
+      const ziele = new Set();
+      sf.rotFelder(dIn).forEach(j => {
+        const r = (j / C) | 0, c = j % C;
+        if (!besetzt(S, r, c, i)) ziele.add(j);
+        suche(S, i, { r, c }, punkte, spi, opt).forEach(x => ziele.add(x));
+      });
+      sf.durchFelder(dIn).forEach(x => ziele.delete(x));
+      return [...ziele];
+    }
+    const ziele = suche(S, i, sk.pos, punkte, spi, opt);
+    // Auf dem Wartefeld mit einer 1: genau 1 Feld, auch in die Durchfahrt
+    const dWarte = wartefeld(sk.pos.r, sk.pos.c);
+    if (dWarte && opt.augen === 1) sf.durchFelder(dWarte).forEach(k => { if (!ziele.includes(k)) ziele.push(k); });
+    return ziele;
+  }
+
+  function suche(S, i, start, punkte, spi, opt) {
+    const streng = !!opt, sf = streng ? SF() : null;
+    const wf = S.wind, legal = [];
+    for (let h = 0; h < 8; h++) {
+      if (h === wf) continue;                                   // nicht gegen den Wind
+      if (spi && ![(wf + 4) % 8, (wf + 3) % 8, (wf + 5) % 8].includes(h)) continue;
+      legal.push(h);
+    }
+    const ungerade = streng && opt.augen % 2 === 1;
+    const route = streng ? (opt.route || []) : [];
+    const faehre = (r, c) => { const h = hafenAuf(r, c); return !!h && sf.faehrhaefen.includes(h.n) && route.includes(h.n); };
+    const bonus = streng ? (spi ? 4 : 2) : 0;
+    const vtg = (r, c) => streng ? sf.vtg(r, c) : null;
+    const zone = (r, c) => streng ? sf.zone(r, c) : null;
+    // Darf der Schritt von (r,c) in Richtung h nach (nr,nc) gemacht werden?
+    function schritt(r, c, h, nr, nc) {
+      if (!befahrbar(nr, nc)) return false;
+      if (!streng) return true;
+      const zn = zone(nr, nc), za = zone(r, c);
+      if (zn && zn.gesperrt) return false;
+      for (const z of [za, zn]) if (z && !z.gesperrt && !z.richtungen.includes(h)) return false;   // nur in Pfeilrichtung
+      const v = vtg(nr, nc) || vtg(r, c);
+      if (v && !v.laengs.concat(v.quer).includes(h)) return false;   // längs oder rechtwinklig quer
+      if (imDurchgang(nr, nc)) return false;                  // Durchfahrt nur mit einer 1 vom Wartefeld
+      if (sf.kante(r, c, nr, nc) && !ungerade && !faehre(r, c) && !faehre(nr, nc)) return false;   // Brücke/Fähre
+      return true;
+    }
+    const laengsIm = (r, c, h, nr, nc) => { if (!streng) return false; const v = vtg(nr, nc) && vtg(r, c); return !!v && v.laengs.includes(h); };
+    const haelt = (r, c) => streng && !!wartefeld(r, c);
+    // Zustand: Feld, Kurs, Bonus schon genommen (b). Grenze: punkte (b=0) bzw. punkte + bonus (b=1).
+    const grenze = b => punkte + (b ? bonus : 0), maxP = punkte + bonus;
+    const N = R * C * 16, dist = new Int16Array(N).fill(32000), best = new Int16Array(R * C).fill(32000);
+    const eimer = Array.from({ length: maxP + 4 }, () => []);
+    const idx = (r, c, h, b) => ((((r * C + c) << 3) | h) << 1) | b;
+    for (const h of legal) {
+      const r = start.r + DR[h], c = start.c + DC[h];
+      if (!schritt(start.r, start.c, h, r, c)) continue;
+      const b = laengsIm(start.r, start.c, h, r, c) ? 1 : 0;
+      if (1 <= grenze(b)) { dist[idx(r, c, h, b)] = 1; eimer[1].push(idx(r, c, h, b)); }
+    }
+    const wechsel = spi ? 2 : 1;
+    for (let d = 1; d <= maxP; d++) {
+      for (const s of eimer[d]) {
+        if (dist[s] !== d) continue;
+        const b = s & 1, h = (s >> 1) & 7, cell = s >> 4, r = (cell / C) | 0, c = cell % C;
+        if (d < best[cell]) best[cell] = d;
+        if (haelt(r, c)) continue;   // Wartefeld: hier ist Schluss
+        for (const h2 of legal) {
+          const nr = r + DR[h2], nc = c + DC[h2];
+          if (!schritt(r, c, h2, nr, nc)) continue;
+          const nb = b || (laengsIm(r, c, h2, nr, nc) ? 1 : 0);
+          const nd = d + 1 + (h2 !== h ? wechsel : 0); if (nd > grenze(nb)) continue;
+          const t = idx(nr, nc, h2, nb); if (nd < dist[t]) { dist[t] = nd; eimer[nd].push(t); }
+        }
+      }
+    }
+    const ziele = [];
+    for (let k = 0; k < R * C; k++) {
+      if (best[k] > maxP) continue;
+      const r = (k / C) | 0, c = k % C;
+      if ((besetzt(S, r, c, i) && !hafenAuf(r, c)) || (r === start.r && c === start.c)) continue;   // im Hafen haben mehrere Platz
+      if (streng && (feld(r, c) === 'T' || vtg(r, c) || zone(r, c))) continue;   // kein Zugende im VTG oder in der Sperrzone
+      ziele.push(k);
+    }
+    return ziele;
+  }
+
+  /* Felder bis zu jedem Feld, ohne Wind (Regelklärung 5). -1 = unerreichbar. */
+  function distanzen(von) {
+    const d = new Int16Array(R * C).fill(-1), q = [von.r * C + von.c]; d[q[0]] = 0;
+    for (let i = 0; i < q.length; i++) {
+      const cell = q[i], r = (cell / C) | 0, c = cell % C;
+      for (let h = 0; h < 8; h++) { const nr = r + DR[h], nc = c + DC[h]; if (befahrbar(nr, nc) && d[nr * C + nc] < 0) { d[nr * C + nc] = d[cell] + 1; q.push(nr * C + nc); } }
+    }
+    return d;
+  }
+  /* Kürzeste Distanz zu irgendeinem Feld des Hafens. */
+  function hafenDistanz(d, name) {
+    let best = -1;
+    for (const j of FELDER_VON_HAFEN[name] || []) if (d[j] >= 0 && (best < 0 || d[j] < best)) best = d[j];
+    return best;
+  }
+  /* Alle gleich nahen Häfen (Regelklärung 5: bei Gleichstand wählt der Spieler). */
+  function naechsteHaefen(pos) {
+    const d = distanzen(pos), hier = hafenAuf(pos.r, pos.c); let v = -1, haefen = [];
+    for (const h of HAFEN) {
+      if (hier && hier.n === h.n) continue;
+      const x = hafenDistanz(d, h.n); if (x <= 0) continue;
+      if (v < 0 || x < v) { v = x; haefen = [h.n]; } else if (x === v) haefen.push(h.n);
+    }
+    return v < 0 ? null : { v, haefen };
+  }
+  function naechsterHafen(pos) {
+    const d = distanzen(pos), hier = hafenAuf(pos.r, pos.c); let best = null;
+    for (const h of HAFEN) {
+      if (hier && hier.n === h.n) continue;
+      const v = hafenDistanz(d, h.n); if (v > 0 && (!best || v < best.v)) best = { h, v };
+    }
+    return best;
+  }
+
+  /* ---------- Sturm- und Ortsgebiete (Vorschlag in sturmgebiete.js) ---------- */
+  const STURM_VON_KARTE = { 'Kieler Bucht': 'kieler-bucht', Fehmarnbelt: 'fehmarnbelt', Kattegat: 'kattegat', 'mittlere Ostsee': 'mittlere-ostsee', Belte: 'belte', Öresund: 'oeresund', alle: 'alle' };
+  const sturmgebiet = (r, c) => (window.sturmgebietVon ? window.sturmgebietVon(r, c) : null);
+  const ortsgebiet = (r, c, id) => (window.ortsgebietVon ? window.ortsgebietVon(r, c, id) : null);
+  /* Liegt das Feld im Gebiet der Sturmkarte? (sturm = Kartenwert 'Kieler Bucht' … 'alle') */
+  function imSturm(sturm, r, c) {
+    const id = STURM_VON_KARTE[sturm];
+    if (id === 'alle') return true;
+    // Gebiete dürfen sich überlappen: Es zählt, ob das Feld zum Gebiet dieser Karte gehört.
+    const alle = window.sturmgebieteVon ? window.sturmgebieteVon(r, c) : [sturmgebiet(r, c)].filter(Boolean);
+    return alle.some(g => g.id === id);
+  }
+
+  OS.regeln = {
+    B, R, C, RICHTUNG, KURZ, DR, DC, HAFEN,
+    feld, befahrbar, hafenNach, hafenAuf, imHafen, besetzt,
+    reichweite, distanzen, hafenDistanz, naechsterHafen, naechsteHaefen,
+    FELDER_VON_HAFEN, HAFEN_VON_FELD, wartefeld, imDurchgang, SF,
+    STURM_VON_KARTE, sturmgebiet, ortsgebiet, imSturm
+  };
+})(window.OS = window.OS || {});

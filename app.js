@@ -1,0 +1,910 @@
+/* Ostsee-Segeln · Spieltisch (Stufe A) · Oberfläche
+
+   Die Spiellogik steckt in kern/ (regeln.js, spiel.js). Diese Datei zeichnet nur
+   und schickt Absichten. Der Plan (iPad) hält den verbindlichen Zustand, die
+   Hände (iPhones) bitten um Aktionen (kern/sitzung.js).
+
+   Aufruf:
+     index.html                          Hot-Seat: ein iPad, beide Skipper (gespeichert)
+     index.html?hand                     Handy, per QR mit dem iPad gekoppelt (WebRTC)
+     index.html?geraet=iphone&skipper=1  Handy von Skipper 1 in einem zweiten Tab (BroadcastChannel)
+     index.html?tisch                    Prototyp: alle drei Geräte auf einer Seite (Demo)
+     ?szene=ziehen|karte|wind|gegen      Demo-Zustand zum Anschauen (wird nicht gespeichert);
+                                         ohne ?hotseat im Drei-Geräte-Tisch, mit ?hotseat im Hot-Seat
+     ?pruefen                            Raster, Feldtypen, Häfen und Gebiete zum Prüfen
+   Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
+(function () {
+  'use strict';
+
+  const OS = window.OS, G = OS.regeln, P = OS.spiel;
+  const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
+  const { RICHTUNG } = G;
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const mitte = (r, c) => ({ x: (B.cell.x0 + (c + 0.5) * B.cell.w) * BW, y: (B.cell.y0 + (r + 0.5) * B.cell.h) * BH });
+  const KOMPASS = B.kompass;   // Mitte der gedruckten Kompassrose
+  const MITTE_ORIGINAL = (B.original.x0 + B.original.x1) / 2;   // Übersicht zeigt den Originalplan mittig
+
+  /* Der Zustand, den die gerade zeichnende Ansicht kennt (wird vor jedem Zeichnen gesetzt). */
+  let S;
+  const aktiv = () => S.skipper[S.aktiv];
+  const { offeneRoute, naechstesZiel } = P;
+
+  /* ---------- Modus: was ist dieses Fenster? ---------- */
+  const q = new URLSearchParams(location.search);
+  const szene = q.get('szene');
+  const geraet = q.get('geraet'), rolle = q.get('rolle');
+  let handNr = +(q.get('skipper') || 0);
+  const MODUS = q.has('tisch') || (szene && !q.has('hotseat')) ? 'tisch'
+    : (rolle === 'hand' || geraet === 'iphone' || q.has('hand')) ? 'hand' : 'hotseat';
+  const RTC = 'RTCPeerConnection' in window && !!OS.transport.webrtcPlan;
+  const HAND_RTC = MODUS === 'hand' && q.has('hand') && RTC;
+  const HOT = MODUS === 'hotseat';
+  const einzel = MODUS === 'hotseat' ? 'ipad' : MODUS === 'hand' ? 'iphone' : geraet;
+  const vorgabe = () => +(($('#wb-wurf') || {}).value || ($('#wurf-vorgabe') || {}).value) || 0;
+
+  let planSitzung = null, rtcPlan = null, rtcHand = null;
+  const handSitzung = {};
+  if (MODUS === 'hotseat') {
+    if (szene) planSitzung = OS.sitzung.plan(OS.transport.lokal().teilnehmer(), P.neuePartie({ demo: true }), { speichern: false });
+    else {
+      // Plan: Tabs desselben Browsers (BroadcastChannel) und gekoppelte Handys (WebRTC)
+      rtcPlan = RTC ? OS.transport.webrtcPlan() : null;
+      const t = rtcPlan ? OS.transport.mehrere([OS.transport.broadcast(), rtcPlan]) : OS.transport.broadcast();
+      planSitzung = OS.sitzung.plan(t, OS.sitzung.laden());
+    }
+  } else if (HAND_RTC) {
+    rtcHand = OS.transport.webrtcHand({ id: q.get('id') });
+    handSitzung[handNr] = OS.sitzung.hand(rtcHand, handNr);
+  } else if (MODUS === 'hand') {
+    handSitzung[handNr] = OS.sitzung.hand(OS.transport.broadcast(), handNr);
+  } else {
+    const t = OS.transport.lokal();
+    planSitzung = OS.sitzung.plan(t.teilnehmer(), P.neuePartie({ demo: true }), { speichern: false });
+    handSitzung[0] = OS.sitzung.hand(t.teilnehmer(), 0);
+    handSitzung[1] = OS.sitzung.hand(t.teilnehmer(), 1);
+  }
+  const planAktion = a => planSitzung && planSitzung.aktion(a);
+  const handAktion = (i, a) => handSitzung[i] && handSitzung[i].aktion(a);
+  window.OSTSEE = { plan: planSitzung, hand: handSitzung, modus: MODUS, rtcPlan, rtcHand };   // zum Testen in der Konsole
+
+  /* ---------- Bühne: welche Geräte zeigt dieses Fenster? ---------- */
+  if (einzel) {
+    document.body.classList.add('einzel', 'einzel-' + einzel);
+    if (HOT) document.body.classList.add('hotseat');
+    document.querySelectorAll('.geraet').forEach(g => {
+      const istIpad = g.classList.contains('geraet-ipad');
+      const passt = einzel === 'ipad' ? istIpad : (!istIpad && g.dataset.skipper === String(handNr));
+      if (!passt) g.remove();
+    });
+  }
+
+  /* =========================================================
+     iPAD
+     ========================================================= */
+  const ipad = $('#ipad');
+  let VW = 1180, VH = 820, BW = BILD_A * 820, BH = 820, CW = 0, CH = 0;
+  function masse() {
+    VW = ipad.clientWidth || 1180; VH = ipad.clientHeight || 820;
+    // Plan ganz einpassen: alle vier Gradskalen bleiben sichtbar (auch auf dem 4:3-iPad)
+    if (VW / VH < BILD_A) { BW = VW; BH = VW / BILD_A; } else { BH = VH; BW = VH * BILD_A; }
+    CW = B.cell.w * BW; CH = B.cell.h * BH;
+  }
+  let windWinkel = null, planEl, ebeneEl, yachtEls = [], windEl, hudEl, buehneEl, meldungEl, handEl, ueberEl, letzteMeldung = 0, gebautFuer = -1;
+  function baueIpad() {
+    const anzahl = S ? S.skipper.length : 0;
+    ipad.innerHTML = `
+      <div class="plan" id="plan">
+        <img class="plan-bild" src="assets/spielplan.jpg" alt="Spielplan Ostsee von Kiel bis Bornholm" draggable="false">
+        <div id="hafenwuerfel"></div>
+        <svg class="plan-ebene" id="ebene" aria-hidden="true"></svg>
+        <div class="windpfeil" id="windpfeil">
+          <svg viewBox="0 0 100 100" role="img" aria-label="Windpfeil"><g>
+            <path d="M50 4 L74 36 L58.5 33.5 L58.5 90 L41.5 90 L41.5 33.5 L26 36 Z" fill="#96DAFD" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>
+            <path d="M41.5 81 L50 72 L58.5 81" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>
+          </g></svg>
+        </div>
+        ${S ? S.skipper.map((sk, i) => `<div class="yacht" id="yacht-${i}">${yachtSvg(sk.farbe)}</div>`).join('') : ''}
+      </div>
+      <div class="hud" id="hud"></div>
+      <div class="karten-buehne" id="buehne"><div class="kartenhalter" id="kartenhalter"></div></div>
+      ${HOT ? '<aside class="handkante" id="handkante" data-zustand="offen"></aside><div id="ueber"></div>' : ''}
+      <div class="meldung" id="meldung" role="status" aria-live="polite"></div>`;
+    planEl = $('#plan', ipad); ebeneEl = $('#ebene', ipad); windEl = $('#windpfeil svg', ipad); hudEl = $('#hud', ipad);
+    buehneEl = $('#buehne', ipad); meldungEl = $('#meldung', ipad); handEl = $('#handkante', ipad); ueberEl = $('#ueber', ipad);
+    buehneEl.addEventListener('click', () => { if (fachKarte) { fachKarte = null; return zeichneAlles(); } planAktion({ typ: 'karte_schliessen' }); });
+    windWinkel = null;
+    yachtEls = S ? S.skipper.map((_, i) => $('#yacht-' + i, ipad)) : [];
+    gebautFuer = anzahl;
+    if (!ipad._gebunden) { bindePlan(); ipad._gebunden = true; }
+    if (OS.pruefen) {
+      OS.pruefen.baue(planEl);
+      OS.pruefen.verbinde({
+        zeige(r, c, s) { const m = mitte(r, c); eigeneKamera = true; setzeKamera({ s, tx: VW / 2 - m.x * s, ty: VH / 2 - m.y * s }); },
+        zoom(schritt) {
+          const s = Math.min(6, Math.max(1, kamera.s + schritt)), f = s / kamera.s;
+          eigeneKamera = true; setzeKamera({ s, tx: VW / 2 - (VW / 2 - kamera.tx) * f, ty: VH / 2 - (VH / 2 - kamera.ty) * f });
+        }
+      });
+    }
+  }
+  function yachtSvg(farbe) {
+    return `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 C27 11 29 19 28 27 C27.5 32 25 36 20 37 C15 36 12.5 32 12 27 C11 19 13 11 20 3 Z" fill="${farbe}" stroke="#fff" stroke-width="2.4"/><path d="M20 10 V30" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M20 12 L25.5 27 H20" fill="#fff" opacity=".85"/></svg>`;
+  }
+
+  let kamera = { s: 1, tx: 0, ty: 0 }, zoomZuletzt = null, eigeneKamera = false, kameraFuer = null;
+  // Gürtel und Hosenträger: das iPad-Element darf nie scrollen (fokussierte Felder ziehen sonst den Plan weg)
+  if (ipad) ipad.addEventListener('scroll', () => { ipad.scrollLeft = 0; ipad.scrollTop = 0; });
+  function setzeKamera(k, sofort) {
+    const s = k.s;
+    k.tx = BW * s <= VW ? (VW - BW * s) / 2 : Math.min(0, Math.max(VW - BW * s, k.tx));
+    k.ty = BH * s <= VH ? (VH - BH * s) / 2 : Math.min(0, Math.max(VH - BH * s, k.ty));
+    kamera = k;
+    planEl.classList.toggle('ziehe', !!sofort);
+    planEl.style.transform = `translate(${k.tx}px, ${k.ty}px) scale(${s})`;
+    planEl.style.setProperty('--k', (1 / Math.pow(s, 0.65)).toFixed(3));
+  }
+  function kameraNachZustand() {
+    const zoom = !!(S && S.zoom);
+    // Hot-Seat: Liegt die aktive Yacht unter der offenen Handkante (z. B. in Kiel beim Start),
+    // fährt der Plan etwas heran, sodass sie über dem Logbuch zu sehen ist.
+    const handHoehe = HOT && ipad.dataset.hand === 'offen' ? 296 : HOT && ipad.dataset.hand === 'zu' ? 76 : 0;
+    const oben = HOT && ipad.hasAttribute('data-hand-oben');
+    // Massgebend sind die aktive Yacht und alle Yachten in ihrer Nähe (z. B. beide in Kiel beim Start)
+    const nah = S ? S.skipper.filter(o => Math.abs(o.pos.r - aktiv().pos.r) <= 3 && Math.abs(o.pos.c - aktiv().pos.c) <= 3).map(o => mitte(o.pos.r, o.pos.c)) : [];
+    const yMax = nah.length ? Math.max(...nah.map(m => m.y)) + CH : 0, yMin = nah.length ? Math.min(...nah.map(m => m.y)) - CH : 0;
+    const versteckt = HOT && S && !zoom && handHoehe > 100 && !startOffen && S.zug.phase !== 'sieg' && (oben ? yMin < handHoehe + 30 : yMax > VH - handHoehe - 30);
+    // Die Kamera bewegt sich nur, wenn sich dieser Schlüssel ändert: Eintritt in „ziehen“ (neuer Wurf),
+    // in „ausweichen“, Sitzwechsel usw. In „gesetzt“ bleibt sie stehen, damit ein zweiter Tipp trifft.
+    const schluessel = zoom ? 'zoom:' + S.id + ':' + S.zugNr + ':' + S.zug.wurfNr + (S.zug.phase === 'ausweichen' ? ':ausweichen' : '') : versteckt ? 'hand:' + S.aktiv + ':' + S.zugNr : 'plan';
+    if (zoomZuletzt === schluessel && kameraFuer === planEl) return;
+    eigeneKamera = false; zoomZuletzt = schluessel; kameraFuer = planEl;
+    if (versteckt) {
+      // Vergrösserung so wählen, dass die Yacht trotz Plankante über (bzw. unter) dem Logbuch liegt
+      const m = mitte(aktiv().pos.r, aktiv().pos.c), frei = VH - handHoehe;
+      const y = oben ? yMin : yMax;   // äusserste Yacht (plus ein Feld) muss frei liegen
+      const s = Math.min(4, Math.max(1.6, oben ? (handHoehe + 80) / Math.max(1, y) : (handHoehe + 80) / Math.max(1, BH - y)));
+      return setzeKamera({ s, tx: VW / 2 - m.x * s, ty: oben ? handHoehe + frei * 0.45 - m.y * s : frei * 0.5 - m.y * s });
+    }
+    if (zoom && S.zug.phase === 'ausweichen') {
+      // Yacht und beide Ausweichziele über der Handkante einpassen
+      const pts = [aktiv().pos].concat(ausweichZiele()).map(p => mitte(p.r, p.c));
+      const hk = HOT && handEl ? (handEl.offsetHeight || 90) : 0, obenHk = HOT && ipad.hasAttribute('data-hand-oben');
+      const x0 = Math.min(...pts.map(p => p.x)) - 2 * CW, x1 = Math.max(...pts.map(p => p.x)) + 2 * CW;
+      const y0 = Math.min(...pts.map(p => p.y)) - 2 * CH, y1 = Math.max(...pts.map(p => p.y)) + 2 * CH;
+      const frei = VH - hk, s = Math.max(1, Math.min(44 / CW, (VW - 140) / (x1 - x0), frei / (y1 - y0)));
+      return setzeKamera({ s, tx: VW / 2 - (x0 + x1) / 2 * s, ty: (obenHk ? hk : 0) + frei / 2 - (y0 + y1) / 2 * s });
+    }
+    if (zoom) {
+      // Im Hot-Seat liegt unten die Handkante (zu): Yacht etwas höher zeigen
+      const sk = aktiv(), m = mitte(sk.pos.r, sk.pos.c), s = Math.max(2, 44 / CW);
+      const hk = HOT && handEl ? (handEl.offsetHeight || 90) : 0, obenHk = HOT && ipad.hasAttribute('data-hand-oben');
+      const frei = VH - hk;
+      setzeKamera({ s, tx: VW / 2 - m.x * s, ty: (obenHk ? hk : 0) + frei / 2 - m.y * s });
+    } else setzeKamera({ s: 1, tx: VW / 2 - MITTE_ORIGINAL * BW, ty: (VH - BH) / 2 });
+  }
+  function bindePlan() {
+    let start = null;
+    ipad.addEventListener('pointerdown', e => {
+      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *')) return;
+      start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
+      try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
+    });
+    ipad.addEventListener('pointermove', e => {
+      if (!start) return;
+      const dx = (e.clientX - start.x) / start.sc, dy = (e.clientY - start.y) / start.sc;
+      if (Math.hypot(dx, dy) > 8) start.bewegt = true;
+      if (start.bewegt && (BW * kamera.s > VW + 1 || BH * kamera.s > VH + 1)) { eigeneKamera = true; setzeKamera({ s: start.k.s, tx: start.k.tx + dx, ty: start.k.ty + dy }, true); }
+    });
+    ipad.addEventListener('pointerup', e => {
+      if (!start) return;
+      const war = start; start = null;
+      if (war.bewegt || !S) return;
+      const rect = planEl.getBoundingClientRect();
+      const bx = (e.clientX - rect.left) / rect.width * BW, by = (e.clientY - rect.top) / rect.height * BH;
+      const c = Math.floor((bx / BW - B.cell.x0) / B.cell.w), r = Math.floor((by / BH - B.cell.y0) / B.cell.h);
+      if (OS.pruefen && OS.pruefen.an()) return OS.pruefen.tippe(r, c);
+      const z = S.zug;
+      if (z.phase === 'ziehen' || z.phase === 'gesetzt') planAktion({ typ: 'setzen', r, c });
+      const kw = z.phase === 'windkarte' && S.sturm && (S.sturm.wahl || []).find(w => w.art === 'kutterstag' && w.ziele.includes(r * C + c));
+      if (kw) planAktion({ typ: 'sturm_setzen', skipper: kw.i, r, c });
+    });
+  }
+
+  function renderIpad(neu) {
+    S = neu || null;
+    if (!planEl || gebautFuer !== (S ? S.skipper.length : 0)) baueIpad();
+    masse();
+    planEl.style.width = BW + 'px'; planEl.style.height = BH + 'px';
+    ipad.style.setProperty('--rand', Math.max(14, (1 - 5136 / 5315) * BH + 8) + 'px');   // HUD über der Gradskala
+    ebeneEl.setAttribute('viewBox', `0 0 ${BW} ${BH}`);
+    const wp = $('#windpfeil', ipad), wg = BH * 0.2;
+    Object.assign(wp.style, { left: KOMPASS.x * BW + 'px', top: KOMPASS.y * BH + 'px', width: wg + 'px', height: wg + 'px', margin: `${-wg / 2}px 0 0 ${-wg / 2}px` });
+    if (!S) {   // noch keine Partie: nur der Plan und der Startbildschirm
+      windEl.style.transform = 'rotate(90deg)';
+      $('#hafenwuerfel', ipad).innerHTML = ''; ebeneEl.innerHTML = ''; hudEl.innerHTML = ''; buehneEl.classList.remove('offen');
+      kameraNachZustand();
+      if (HOT) renderHotseat();
+      if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
+      return;
+    }
+    const z = S.zug, sk = aktiv();
+    // Yachten (mehrere im selben Hafenfeld leicht versetzt)
+    const belegt = {};
+    S.skipper.forEach((s, i) => {
+      const m = mitte(s.pos.r, s.pos.c), el = yachtEls[i], k = s.pos.r * C + s.pos.c, n = belegt[k] = (belegt[k] || 0) + 1;
+      el.style.left = (m.x + (n - 1) * CW * 0.45) + 'px'; el.style.top = (m.y - (n - 1) * CH * 0.2) + 'px';
+      el.firstElementChild.style.transform = `rotate(${s.kurs * 45}deg)`;
+      el.classList.toggle('aktiv', i === S.aktiv);
+    });
+    // Wind: Pfeil zeigt, wohin der Wind weht
+    const ziel = (S.wind * 45 + 180) % 360;
+    if (windWinkel === null) windWinkel = ziel;
+    else { let d = ((ziel - windWinkel) % 360 + 540) % 360 - 180; if (d === -180 && z.windkarte != null && P.windkarte(z.windkarte).dreh > 0) d = 180; windWinkel += d; }
+    windEl.style.transform = `rotate(${windWinkel}deg)`;
+    // Hafenwürfel
+    const w = [];
+    S.skipper.forEach((s, i) => s.route.forEach(x => {
+      if (x.erreicht) return; const h = G.hafenNach(x.n); if (!h) return;
+      const g = CW * 0.62, left = (B.cell.x0 + h.c * B.cell.w) * BW - g * 0.35 + i * g * 0.75, top = (B.cell.y0 + h.r * B.cell.h) * BH - g * 0.35 + i * g * 0.3;
+      w.push(`<span class="wuerfel-hafen" title="${esc(x.n)} · ${esc(s.name)}" style="left:${left}px;top:${top}px;width:${g}px;height:${g}px;background:${s.farbe}"></span>`);
+    }));
+    $('#hafenwuerfel', ipad).innerHTML = w.join('');
+    // Ebene: Sturmgebiet, Reichweite, Zielringe
+    let svg = '';
+    if (z.phase === 'windkarte' && S.sturm) {
+      for (let r = 0; r < G.R; r++) for (let c = 0; c < C; c++) {
+        if (G.feld(r, c) === '#' || !G.imSturm(S.sturm.karte, r, c)) continue;
+        svg += `<rect class="sturm-feld" x="${(B.cell.x0 + c * B.cell.w) * BW}" y="${(B.cell.y0 + r * B.cell.h) * BH}" width="${CW}" height="${CH}" fill="rgba(248,27,80,.3)"/>`;
+      }
+      S.sturm.folgen.forEach(f => { if (!f.hafen) return; const h = G.hafenNach(f.hafen), m = mitte(h.r, h.c); svg += `<circle class="ziel-ring" cx="${m.x}" cy="${m.y}" r="${CW * 0.85}" stroke="#fff"/>`; });
+      (S.sturm.wahl || []).forEach(w => {
+        w.haefen.forEach(n => { const h = G.hafenNach(n), m = mitte(h.r, h.c); svg += `<circle class="ziel-ring puls" cx="${m.x}" cy="${m.y}" r="${CW * 0.85}" stroke="#fff"/>`; });
+        if (w.art === 'kutterstag') w.ziele.forEach(k => { const m = mitte((k / C) | 0, k % C); svg += `<circle class="reich-punkt" cx="${m.x}" cy="${m.y}" r="${CW * 0.17}"/>`; });
+      });
+    }
+    if (z.phase === 'ausweichen') {   // 017: die beiden möglichen Zielfelder; Land/Untiefe rot mit „Aussetzen“
+      ausweichZiele().forEach(t => {
+        const m = mitte(t.r, t.c);
+        if (t.ok) svg += `<circle class="ziel-ring" cx="${m.x}" cy="${m.y}" r="${CW * 0.85}" stroke="#fff"/>`;
+        else svg += `<circle class="ziel-ring ziel-land" cx="${m.x}" cy="${m.y}" r="${CW * 0.85}" stroke="#F81B50" stroke-dasharray="${CW * 0.3} ${CW * 0.2}"/>`
+          + `<text class="ziel-land-text" x="${m.x}" y="${m.y + CW * 1.5}" text-anchor="middle" font-size="${CW * 0.7}" font-weight="700" fill="#F81B50" stroke="#fff" stroke-width="${CW * 0.12}" paint-order="stroke">Aussetzen</text>`;
+      });
+    }
+    if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && z.ziele) {
+      z.ziele.forEach(i => { const m = mitte((i / C) | 0, i % C); svg += `<circle class="reich-punkt" cx="${m.x}" cy="${m.y}" r="${CW * 0.17}"/>`; });
+      const ziele = offeneRoute(sk).map(x => x.n);
+      if (!ziele.length) ziele.push('Kiel');
+      ziele.forEach(n => {
+        const felder = G.FELDER_VON_HAFEN[n] || [], h = G.hafenNach(n);
+        if (h && felder.some(j => z.ziele.includes(j))) { const m = mitte(h.r, h.c); svg += `<circle class="ziel-ring puls" cx="${m.x}" cy="${m.y}" r="${CW * 0.85}" stroke="#fff"/>`; }
+      });
+      const st = mitte(z.start.r, z.start.c);
+      svg += `<circle cx="${st.x}" cy="${st.y}" r="${CW * 0.22}" fill="none" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 2"/>`;
+    }
+    ebeneEl.innerHTML = svg;
+    kameraNachZustand();
+
+    // HUD
+    const gegen = S.sitz === 'gegen';
+    const marke = (s, i) => `<div class="skipper-marke${i === S.aktiv ? ' dran' : ''}"><span class="punkt" style="background:${s.farbe}"></span><b>${esc(s.name)}</b><span>${s.route.filter(x => x.erreicht).length}/${s.route.length} Häfen · ${s.spi.filter(x => x === 'sack').length} Spi im Sack${s.spiMast ? ' · Spi gesetzt' : ''}</span></div>`;
+    const tafel = HOT ? '' : wurftafel();
+    const unten = gegen ? [0] : [0, 1], oben = gegen ? [1] : [];
+    const tafelUnten = !gegen || S.aktiv === 0;
+    const siegKnopf = HOT && z.phase === 'sieg' && siegVersteckt
+      ? `<button type="button" class="rundknopf" data-aktion="sieg-zeigen" aria-label="Sieger zeigen" title="Sieger zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0zM12 13v4M8 20h8M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/></svg></button>` : '';
+    const koppelnKnopf = rtcPlan ? `<button type="button" class="rundknopf" data-aktion="koppeln" aria-label="Handys koppeln" title="Handys koppeln"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button>` : '';
+    const neuKnopf = HOT ? `<button type="button" class="rundknopf" data-aktion="neues-spiel" aria-label="Neues Spiel" title="Neues Spiel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg></button>` : '';
+    hudEl.innerHTML = `
+      <div class="seitenleiste">
+        <button type="button" class="rundknopf" data-aktion="sitz" aria-pressed="${gegen}" aria-label="Sitzordnung: ${gegen ? 'gegenüber' : 'nebeneinander'}" title="Sitzordnung umschalten">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${gegen ? '<path d="M8 3h8M8 21h8M4 8v8h16V8z"/>' : '<path d="M6 20h4M14 20h4M4 7v9h16V7z"/>'}</svg>
+        </button>
+        <button type="button" class="rundknopf" data-aktion="zoom" aria-pressed="${S.zoom}" aria-label="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}" title="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${S.zoom ? '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>' : '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>'}</svg>
+        </button>${siegKnopf}${koppelnKnopf}${neuKnopf}
+      </div>
+      <div class="kante kante-unten">${unten.map(i => marke(S.skipper[i], i)).join('')}${tafelUnten ? tafel : ''}</div>
+      ${gegen ? `<div class="kante kante-oben">${oben.map(i => marke(S.skipper[i], i)).join('')}${!tafelUnten ? tafel : ''}</div>` : ''}`;
+
+    // grosse Karte auf dem Plan (Ereignis- oder Windkarte, oder eine Karte aus dem Kartenfach)
+    const ko = fachKarte ? { art: 'ereignis', nr: fachKarte } : S.karteOffen;
+    buehneEl.classList.toggle('offen', !!ko);
+    if (ko) buehneEl.removeAttribute('aria-hidden'); else { buehneEl.setAttribute('aria-hidden', 'true'); $('#kartenhalter', ipad).innerHTML = ''; }
+    buehneEl.classList.toggle('gegen', gegen && S.aktiv === 1);
+    if (ko) $('#kartenhalter', ipad).innerHTML = ko.art === 'ereignis' ? ereignisKarte(P.ereigniskarte(ko.nr)) : windKarte(P.windkarte(ko.id));
+
+    // Meldung (jede neue Meldung genau einmal)
+    if (S.meldung && S.meldung.nr !== letzteMeldung) { if (letzteMeldung !== 0) melde(S.meldung.text); letzteMeldung = S.meldung.nr; }
+    else if (letzteMeldung === 0) letzteMeldung = -1;   // erster Stand: alte Meldung nicht wiederholen
+    if (HOT) { renderHotseat(); kameraNachZustand(); }
+    if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
+  }
+
+  /* 017 Ausweichen: die beiden Zielfelder 3 Felder quer zum Kurs (ok = befahrbar, sonst aussetzen) */
+  function ausweichZiele() {
+    const sk = aktiv();
+    return [-2, 2].map(d => {
+      const h = (sk.kurs + d + 8) % 8, r = sk.pos.r + G.DR[h] * 3, c = sk.pos.c + G.DC[h] * 3;
+      return { r: Math.max(0, Math.min(G.R - 1, r)), c: Math.max(0, Math.min(C - 1, c)), ok: G.befahrbar(r, c), seite: d < 0 ? 'backbord' : 'steuerbord' };
+    });
+  }
+
+  function wurftafel() {
+    const z = S.zug, sk = aktiv();
+    let klein = `Runde ${S.runde} · ${esc(sk.name)}`, gross = 'ist am Zug', knoepfe = '';
+    if (z.phase === 'aussetzen') gross = 'setzt aus';
+    if (z.phase === 'karte') gross = `6 · ${esc(P.ereigniskarte(z.karte).titel)}`;
+    if (z.phase === 'ziehen' || z.phase === 'gesetzt') {
+      gross = z.ziele ? `${z.punkte} Felder` : 'Etappe erreicht';
+      klein += ` · Wurf ${z.augen}${z.karte ? ' + Karte' : ''}${z.spi ? ' · unter Spi' : ''}`;
+      knoepfe = zugKnoepfe();
+    }
+    if (z.phase === 'windkarte') gross = 'Wind dreht';
+    if (z.phase === 'sieg') gross = 'gewinnt!';
+    return `<div class="wurftafel"><span class="punkt" style="width:14px;height:14px;border-radius:50%;background:${sk.farbe};box-shadow:0 0 0 2px #fff"></span>
+      <div class="tafel-text"><small>${klein}</small><strong>${gross}</strong></div>${knoepfe}</div>`;
+  }
+  const kannFertig = z => z.gezogen || (z.ziele && z.ziele.length === 0);
+  function zugKnoepfe() {
+    const z = S.zug;
+    const warten = z.warten && z.warten < 3 && !z.gezogen ? `<button type="button" class="knopf knopf-hell" data-aktion="warten">Nochmal würfeln (${z.warten}/3)</button>` : '';
+    return warten + `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>
+        <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>Zug fertig</button>`;
+  }
+
+  function ereignisKarte(k) {
+    return `<img class="ereigniskarte" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)} ${esc(k.anweisung)}">`;
+  }
+  function windKarte(k) {
+    const folgen = k.sturm && S.sturm ? `<p class="sturm-folgen">${S.sturm.folgen.map(f => esc(f.text)).join('<br>')}</p>` : '';
+    return `<div class="windkarte"><div class="rahmen"><h3>${esc(k.titel)}</h3><p>${esc(k.text)}</p>${folgen}</div></div>`;
+  }
+
+  let meldungTimer;
+  function melde(t) {
+    if (!meldungEl) return;
+    meldungEl.textContent = t; meldungEl.classList.add('sichtbar');
+    clearTimeout(meldungTimer); meldungTimer = setTimeout(() => meldungEl.classList.remove('sichtbar'), 2600);
+  }
+
+  /* =========================================================
+     HOT-SEAT: Handkante, Wechsel, Neues Spiel, Sieg
+     ========================================================= */
+  const CHEVRON = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 8l5 5 5-5"/></svg>';
+  let handManuell = null;          // { k: Schlüssel der Zugphase, z: 'offen'|'zu' }
+  let wechsel = null;              // { von, aus } während das Wechselschild steht
+  let bekannt = null;              // { id, zugNr, aktiv } zuletzt gezeichneter Stand
+  let siegVersteckt = false, startOffen = false, fachKarte = null;
+  let startWahl = null;            // Eingaben auf dem Startbildschirm (nur lokal)
+
+  function renderHotseat() {
+    // Skipperwechsel erkennen
+    if (S && bekannt && bekannt.id === S.id && S.zugNr !== bekannt.zugNr && S.aktiv !== bekannt.aktiv) {
+      wechsel = { von: S.skipper[bekannt.aktiv].name, aus: S.zug.phase === 'aussetzen' };
+      fachKarte = null;
+    }
+    if (S && bekannt && bekannt.id !== S.id) { wechsel = null; siegVersteckt = false; handManuell = null; }
+    bekannt = S ? { id: S.id, zugNr: S.zugNr, aktiv: S.aktiv } : null;
+
+    const zeigeStart = !S || startOffen;
+    let ueber = '';
+    if (zeigeStart) ueber = startHtml();
+    else if (S.zug.phase === 'sieg' && !siegVersteckt) ueber = siegHtml();
+    else if (wechsel) ueber = wechselHtml();
+    ueberEl.innerHTML = ueber;
+
+    if (!S || zeigeStart) { ipad.removeAttribute('data-hand'); ipad.removeAttribute('data-hand-oben'); handEl.className = 'handkante weg'; handEl.innerHTML = ''; return; }
+    const z = S.zug, i = S.aktiv;
+    const k = `${S.id}:${S.zugNr}:${z.phase}:${z.wurfNr}`;
+    const auto = (z.phase === 'ziehen' || z.phase === 'gesetzt' || z.phase === 'ausweichen') ? 'zu' : 'offen';
+    const zustand = handManuell && handManuell.k === k ? handManuell.z : auto;
+    const oben = S.sitz === 'gegen' && i === 1;
+    ipad.dataset.hand = zustand;
+    if (oben) ipad.dataset.handOben = ''; else ipad.removeAttribute('data-hand-oben');
+    handEl.className = 'handkante' + (oben ? ' oben' : '') + (wechsel || z.phase === 'sieg' ? ' weg' : '');
+    handEl.dataset.zustand = zustand;
+    handEl.dataset.k = k;
+    handEl.setAttribute('aria-label', `Logbuch und Steuerstand von ${aktiv().name}`);
+    handEl.innerHTML = handHtml(i, zustand);
+    bindeRoute(i, handEl); bindeSpi(i, handEl);
+  }
+
+  function windHtml() {
+    const rot = (S.wind * 45 + 180) % 360;
+    return `<span class="lb-wind" title="Wind aus ${RICHTUNG[S.wind]}"><svg viewBox="0 0 24 24" style="transform:rotate(${rot}deg)" aria-hidden="true"><path d="M12 3l5 7h-3.5v11h-3V10H7z" fill="#F81B50"/></svg>Wind aus ${RICHTUNG[S.wind]}</span>`;
+  }
+
+  function handHtml(i, zustand) {
+    const sk = S.skipper[i], z = S.zug;
+    const fach = sk.gehalten.length ? `<span class="hk-fach">${sk.gehalten.map(nr => `<button type="button" class="chip" data-fach="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('')}</span>` : '';
+    const kopf = `<div class="hk-kopf"><span class="hk-marke" style="color:${sk.farbe}">Logbuch</span><span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>${fach}${windHtml()}
+      <button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}${zustand === 'offen' ? 'Plan frei' : 'Logbuch'}</button></div>`;
+    let gross = '', knoepfe = '';
+    if (z.phase === 'ziehen' || z.phase === 'gesetzt') { gross = z.ziele ? `${z.punkte} Felder` : 'Etappe erreicht'; knoepfe = zugKnoepfe(); }
+    else if (z.phase === 'ausweichen') {
+      gross = 'Ausweichen';
+      knoepfe = ausweichZiele().map(t => `<button type="button" class="knopf ${t.ok ? 'knopf-gelb' : 'knopf-hell'}" data-aktion="ausweichen" data-wert="${t.seite}">${t.seite === 'backbord' ? 'Backbord' : 'Steuerbord'}${t.ok ? '' : ' (aussetzen)'}</button>`).join('');
+    }
+    else gross = { start: 'ist am Zug', aussetzen: 'setzt aus', karte: 'Ereigniskarte', windkarte: 'Wind dreht', nichts: 'Zug beenden', ausweichen: 'Ausweichen', sieg: 'gewinnt!' }[z.phase] || '';
+    const zeile = `<div class="hk-zeile"><span class="punkt" style="background:${sk.farbe}"></span><div class="tafel-text"><small>Runde ${S.runde} · ${esc(sk.name)}${z.augen ? ' · Wurf ' + z.augen : ''}${z.spi ? ' · unter Spi' : ''}</small><strong>${gross}</strong></div>
+      <button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}Logbuch</button>${knoepfe}</div>`;
+    const d = G.distanzen(sk.pos);
+    return `${kopf}${zeile}<div class="hk-koerper">${routeHtml(i, d)}${mastHtml(i)}${steuerstand(i, rolltJetzt(i), true)}</div>`;
+  }
+
+  function wechselHtml() {
+    const sk = aktiv(), oben = S.sitz === 'gegen' && S.aktiv === 1;
+    return `<div class="wechsel${oben ? ' oben' : ''}" role="status" data-aktion="los"><div class="wechsel-schild"><div class="mastbalken" style="background:${sk.farbe}"></div>
+      <div><small>Runde ${S.runde} · Zug von ${esc(wechsel.von)} beendet</small><strong>${esc(sk.name)} ${wechsel.aus ? 'setzt aus' : 'ist am Zug'}</strong><button type="button" class="knopf knopf-gelb" data-aktion="los">Los</button></div></div></div>`;
+  }
+
+  function siegHtml() {
+    const sk = aktiv(), oben = S.sitz === 'gegen' && S.aktiv === 1;
+    const andere = S.skipper.filter((_, j) => j !== S.aktiv).map(o => {
+      const dk = G.hafenDistanz(G.distanzen(o.pos), 'Kiel');
+      return `<p class="sieg-andere"><b>${esc(o.name)}</b> · ${o.route.filter(x => x.erreicht).length} von ${o.route.length} Etappen, ${dk} Felder bis Kiel</p>`;
+    }).join('');
+    const route = `<ol class="route">${sk.route.map((x, j) => `<li class="erreicht"><span class="nr">${ROEM[j]}</span><span class="ort">${esc(x.n)}</span><span class="meta">${x.gestrichen ? 'gestrichen' : HAKEN + 'erreicht'}</span></li>`).join('')}</ol>`;
+    return `<div class="sieg${oben ? ' oben' : ''}"><div class="sieg-blatt"><div class="mastbalken" style="background:${sk.farbe}"><span class="ring"></span></div>
+      <div><small>Runde ${S.runde} · Kiel erreicht</small><h1>${esc(sk.name)} gewinnt</h1>
+      <ul class="zahlen"><li><b>${sk.route.filter(x => x.erreicht && !x.gestrichen).length}/${sk.route.length}</b>Etappen</li><li><b>${S.runde}</b>Runden</li><li><b>${sk.spiGesetzt}</b>Spi gesetzt</li><li><b>${sk.karten}</b>Ereigniskarten</li></ul>
+      ${route}${andere}
+      <div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="plan-ansehen">Plan ansehen</button><button type="button" class="knopf knopf-gelb" data-aktion="neues-spiel">Neue Partie</button></div></div></div></div>`;
+  }
+
+  /* ---------- Startbildschirm ---------- */
+  function neueStartWahl() {
+    const alt = S ? S.skipper : null;
+    return {
+      variante: S ? S.variante || 'normal' : 'normal', sitz: S ? S.sitz : 'neben',
+      namen: alt ? alt.map(s => s.name) : ['Dan', 'Nicole'],
+      farben: alt ? alt.map(s => s.farbe) : ['#0000FE', '#DA0B03'],
+      wuerfe: [null, null], gleich: false
+    };
+  }
+  function startHtml() {
+    if (!startWahl) startWahl = neueStartWahl();
+    const w = startWahl, n = w.variante === 'schnell' ? 8 : 10;
+    const beide = w.wuerfe[0] != null && w.wuerfe[1] != null && !w.gleich;
+    const beginnt = beide ? (w.wuerfe[0] > w.wuerfe[1] ? 0 : 1) : -1;
+    const seg = (name, wert, inhalt) => `<button type="button" data-aktion="${name}" data-wert="${wert}" aria-pressed="${(name === 'variante' ? w.variante : w.sitz) === wert}">${inhalt}</button>`;
+    const karte = i => {
+      const wurf = w.wuerfe[i];
+      const ergebnis = wurf == null ? '' : `<div class="wuerfel">${augenHtml(wurf)}</div><div class="ergebnis">${wurf}<small>${w.gleich ? 'Gleichstand: nochmal' : beide ? (beginnt === i ? 'höchster Wurf: beginnt' : 'zweiter') : ''}</small></div>`;
+      const gewuerfelt = wurf != null && !w.gleich;
+      return `<div class="start-skipper"><div class="mastbalken" style="background:${w.farben[i]}"><span class="ring"></span></div>
+        <label class="feld-name">Skipper ${i + 1}<input value="${esc(w.namen[i])}" autocomplete="off" data-name="${i}" maxlength="20"></label>
+        <div class="wahl"><span>Yacht</span><div class="farben">${P.FARBEN.map(f => `<button type="button" class="farbe-wahl" data-aktion="farbe" data-wer="${i}" data-farbe="${f.farbe}" style="background:${f.farbe}" aria-label="${f.farbname}" aria-pressed="${w.farben[i] === f.farbe}" ${w.farben[1 - i] === f.farbe ? 'disabled' : ''}></button>`).join('')}</div></div>
+        <div class="startwurf"><button type="button" class="knopf knopf-weiss" data-aktion="startwurf" data-wer="${i}" ${gewuerfelt ? 'disabled' : ''}>${gewuerfelt ? 'Gewürfelt' : 'Würfeln'}</button>${ergebnis}</div></div>`;
+    };
+    const hinweis = beide ? `<b>${esc(w.namen[beginnt] || 'Skipper ' + (beginnt + 1))} beginnt.</b> Jeder zieht ${n} Hafenkarten, Start in Kiel, Wind aus West.` : 'Beide würfeln. Der höhere Wurf beginnt.';
+    const streng = q.has('streng') ? ' Strenge Regeln: Wartefelder, Durchfahrten, Brücken und Fähren, Sperrzonen und Verkehrstrennung werden geprüft.' : '';
+    return `<section class="start" data-sitz="${w.sitz}" aria-label="Neues Spiel">
+      <div class="start-kopf"><h1>Neues Spiel<span>Ostsee-Segeln · ab Kiel, alle Etappen, zurück nach Kiel</span></h1>
+        <div class="wahl"><span>Variante</span><div class="segment">${seg('variante', 'normal', 'Normal<small>10 Häfen · 2 Spi</small>')}${seg('variante', 'schnell', 'Schnell<small>8 Häfen · 3 Spi</small>')}</div></div>
+        <div class="wahl"><span>Sitzordnung</span><div class="segment">${seg('sitzwahl', 'neben', 'Nebeneinander')}${seg('sitzwahl', 'gegen', 'Gegenüber')}</div></div></div>
+      <div class="start-skipper-reihe">${karte(0)}${karte(1)}</div>
+      <div class="start-fuss"><p class="hinweis">${hinweis}${streng}</p>${S ? '<button type="button" class="knopf knopf-hell" data-aktion="start-abbrechen">Zurück zur Partie</button>' : ''}<button type="button" class="knopf knopf-gelb" data-aktion="auslaufen" ${beide ? '' : 'disabled'}>Häfen ziehen und auslaufen</button></div>
+    </section>`;
+  }
+  function startwurf(i) {
+    const w = startWahl;
+    if (w.gleich) { w.wuerfe = [null, null]; w.gleich = false; }
+    w.wuerfe[i] = 1 + (Math.random() * 6 | 0);
+    if (w.wuerfe[0] != null && w.wuerfe[1] != null && w.wuerfe[0] === w.wuerfe[1]) w.gleich = true;
+  }
+  function auslaufen() {
+    const w = startWahl;
+    const beginnt = w.wuerfe[0] > w.wuerfe[1] ? 0 : 1;
+    const skipper = [0, 1].map(i => {
+      const f = P.FARBEN.find(x => x.farbe === w.farben[i]) || P.FARBEN[i];
+      return { name: (w.namen[i] || '').trim() || `Skipper ${i + 1}`, farbe: f.farbe, farbname: f.farbname };
+    });
+    startOffen = false; startWahl = null; siegVersteckt = false; wechsel = null; handManuell = null; fachKarte = null;
+    planAktion({ typ: 'neu', optionen: { skipper, variante: w.variante, sitz: w.sitz, beginnt, streng: q.has('streng') } });
+  }
+
+  /* =========================================================
+     LOGBUCH-TEILE (Handy und Handkante)
+     ========================================================= */
+  const ROEM = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const HAKEN = '<svg class="haken" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>';
+  const GRIFF = '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="7" cy="5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="7" cy="10" r="1.6"/><circle cx="13" cy="10" r="1.6"/><circle cx="7" cy="15" r="1.6"/><circle cx="13" cy="15" r="1.6"/></svg>';
+
+  function routeHtml(i, d) {
+    const sk = S.skipper[i], naechstes = naechstesZiel(sk);
+    const rows = sk.route.map((x, j) => {
+      const dist = G.hafenDistanz(d, x.n), h = G.hafenNach(x.n);
+      const cls = [x.erreicht ? 'erreicht' : '', naechstes === x ? 'naechstes' : ''].join(' ');
+      const meta = x.gestrichen ? 'gestrichen' : x.erreicht ? `${HAKEN}erreicht`
+        : `${dist > 0 ? dist + ' Felder' : ''}<button type="button" class="griff" data-griff="${j}" aria-label="${esc(x.n)} verschieben">${GRIFF}</button>`;
+      return `<li class="${cls}" data-zeile="${j}"><span class="nr">${ROEM[j]}</span><span class="ort">${esc(x.n)}${h ? `<small>${esc(h.reg.split(' ')[0] || '')}</small>` : ''}</span><span class="meta">${meta}</span></li>`;
+    }).join('');
+    return `<ol class="route" id="route-${i}" aria-label="Route">${rows}</ol>`;
+  }
+
+  function mastHtml(i) {
+    const sk = S.skipper[i], z = S.zug, dran = i === S.aktiv;
+    const sackKann = dran && z.phase === 'start' && !sk.spiMast && sk.spi.includes('sack');
+    const spiTokens = sk.spi.map((st, j) => {
+      if (st === 'mast') return `<span class="spi leer" aria-hidden="true">Spi ${j + 1}</span>`;
+      if (st === 'leer') return `<span class="spi leer" aria-hidden="true"></span>`;
+      if (st === 'verbraucht') return `<span class="spi verbraucht" aria-label="Spi ${j + 1} verbraucht">Spi ${j + 1}</span>`;
+      return sackKann ? `<button type="button" class="spi" data-spi="${j}" aria-label="Spi ${j + 1} an den Mast setzen">Spi ${j + 1}</button>`
+        : `<span class="spi">Spi ${j + 1}</span>`;
+    }).join('');
+    return `<div class="mast-spalte">
+          <div class="mast" style="background:${sk.farbe}">
+            <div class="ring${sackKann ? ' offen' : ''}" id="ring-${i}" style="${sk.spiMast ? 'background:rgba(255,255,255,.25)' : ''}">${sk.spiMast ? `<span class="spi" style="width:44px;height:44px">Spi</span>` : ''}</div>
+            <span class="mast-label">Mast</span>
+          </div>
+          <div class="wortmarke" style="color:${sk.farbe}">Logbuch</div>
+          <div class="segelsack" style="background:${sk.farbe}"><span class="sack-label">Segelsack</span>${spiTokens}</div>
+        </div>`;
+  }
+
+  /* =========================================================
+     iPHONE
+     ========================================================= */
+  const letzterWurf = {};
+  function rolltJetzt(i) {
+    const z = S.zug, dran = i === S.aktiv;
+    const r = dran && z.augen && letzterWurf[i] !== undefined && letzterWurf[i] !== z.wurfNr;
+    letzterWurf[i] = z.wurfNr;
+    return r;
+  }
+  function renderPhone(i, neu) {
+    const el = $('#phone-' + i); if (!el) return;
+    if (!neu) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Warte auf den Spielplan …</span></div>'; return; }
+    S = neu;
+    if (!S.skipper[i]) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Dieser Skipper spielt in der Partie nicht mit.</span></div>'; return; }
+    const sk = S.skipper[i];
+    const d = G.distanzen(sk.pos);
+    const alleDa = sk.route.every(x => x.erreicht);
+    const dk = G.hafenDistanz(d, 'Kiel');
+    el.innerHTML = `
+      <div class="lb-kopf">
+        <span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>
+        ${windHtml()}
+      </div>
+      <div class="lb-blatt">
+        <svg class="lb-segel" viewBox="0 0 210 250" aria-hidden="true"><path d="M200 0 V240 H0 Z" fill="#fff"/></svg>
+        <svg class="lb-rose" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#fff" stroke-width="1.2"><circle cx="50" cy="50" r="44"/><circle cx="50" cy="50" r="14"/><path d="M50 2 L56 44 L98 50 L56 56 L50 98 L44 56 L2 50 L44 44 Z"/></svg>
+        <div>
+          ${routeHtml(i, d)}
+          <div class="lb-hinweis">${alleDa ? `Alle Häfen erreicht: zurück nach Kiel (${dk} Felder).` : 'Am Griff ziehen ändert die Reihenfolge.'}</div>
+        </div>
+        ${mastHtml(i)}
+      </div>
+      <div class="kartenfach">${sk.gehalten.length ? 'Kartenfach' + sk.gehalten.map(nr => `<button type="button" class="chip" data-zeige="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('') : ''}</div>
+      ${steuerstand(i, rolltJetzt(i), false)}
+      ${kartenblatt(i)}`;
+    bindeRoute(i, el); bindeSpi(i, el);
+  }
+
+  function augenHtml(n) {
+    const P6 = { 1: [[50, 50]], 2: [[28, 28], [72, 72]], 3: [[25, 25], [50, 50], [75, 75]], 4: [[28, 28], [72, 28], [28, 72], [72, 72]], 5: [[25, 25], [75, 25], [50, 50], [25, 75], [75, 75]], 6: [[28, 22], [72, 22], [28, 50], [72, 50], [28, 78], [72, 78]] }[n] || [];
+    return P6.map(([x, y]) => `<i style="left:${x}%;top:${y}%"></i>`).join('');
+  }
+
+  function kartenKnoepfe(w) {
+    const k = (wahl, text, hell) => `<button type="button" class="knopf ${hell ? 'knopf-hell' : 'knopf-gelb'}" data-aktion="karte"${wahl ? ` data-wahl="${wahl}"` : ''}>${text}</button>`;
+    switch (w.typ) {
+      case 'spendieren': return k('aussetzen', 'Aussetzen', true) + k('', 'Runde spendiert');
+      case 'sprungNaechster': { const n = G.naechsteHaefen(S.skipper[S.aktiv].pos); if (n && n.haefen.length > 1) return n.haefen.map(h => k(esc(h), esc(h))).join(''); return k('', 'Ausführen'); }
+      case 'aussetzen': return k('', 'Aussetzen');
+      case 'streichen': case 'sprungZiel': case 'sprungLetzter': return k('', 'Ausführen');
+    }
+    return k('', 'Weiter');
+  }
+
+  function angebotHtml(i) {
+    const sk = S.skipper[i];
+    if (!sk.angebot) return '';
+    const offen = sk.route.map((x, j) => ({ x, j })).filter(o => !o.x.erreicht);
+    return `<div class="angebot"><p class="zeile">Hilfe unter Seglern: neue Hafenkarten. Tauschen?</p>${sk.angebot.map(n => `<label class="angebot-zeile"><b>${esc(n)}</b> statt
+      <select data-tausch="${esc(n)}" data-wer="${i}"><option value="">– behalten –</option>${offen.map(o => `<option value="${o.j}">${esc(o.x.n)}</option>`).join('')}</select></label>`).join('')}
+      <div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="angebot-ende" data-wer="${i}">Nichts tauschen</button></div></div>`;
+  }
+
+  /* Sturm: offene Entscheide (gleich nahe Häfen, Kutterstag) für Skipper i, oder für alle (i = null). */
+  function sturmWahlHtml(i) {
+    if (!S.sturm || !S.sturm.wahl || !S.sturm.wahl.length) return '';
+    return S.sturm.wahl.filter(w => i == null || w.i === i).map(w => {
+      const sk = S.skipper[w.i];
+      const knoepfe = w.haefen.map(h => `<button type="button" class="knopf knopf-hell" data-aktion="sturm-hafen" data-wer="${w.i}" data-hafen="${esc(h)}">${esc(h)}</button>`).join('');
+      const text = w.art === 'kutterstag'
+        ? `<b>${esc(sk.name)}</b>: Kutterstag. Auf dem Plan einen gelben Punkt antippen (3 Felder) oder doch in den Hafen (${w.felder} Felder):`
+        : `<b>${esc(sk.name)}</b>: Gleich nah (${w.felder} Felder). Welcher Hafen?`;
+      return `<div class="angebot"><p class="zeile">${text}</p><div class="knoepfe">${knoepfe}</div></div>`;
+    }).join('');
+  }
+  function nyhavnHtml(i) {
+    const sk = S.skipper[i];
+    if (!sk.gehalten.includes('042') || sk.route.some(x => x.n === 'København')) return '';
+    const offen = sk.route.map((x, j) => ({ x, j })).filter(o => !o.x.erreicht);
+    if (!offen.length) return '';
+    return `<div class="angebot"><label class="angebot-zeile">Nyhavn: <b>København</b> statt
+      <select data-nyhavn="${i}"><option value="">– noch nicht –</option>${offen.map(o => `<option value="${o.j}">${esc(o.x.n)}</option>`).join('')}</select></label></div>`;
+  }
+
+  function steuerstand(i, rollt, hot) {
+    const sk = S.skipper[i], z = S.zug, dran = i === S.aktiv, a = aktiv();
+    if (!dran) {
+      const ziel = naechstesZiel(sk), zd = ziel ? G.hafenDistanz(G.distanzen(sk.pos), ziel.n) : -1;
+      const eigen = ziel ? `<p class="eigenes-ziel">Dein nächstes Ziel: <b>${esc(ziel.n)}</b>${zd > 0 ? ` · ${zd} Felder` : ''}</p>` : '<p class="eigenes-ziel">Alle Etappen gesegelt: <b>zurück nach Kiel</b>.</p>';
+      const zeilen = S.verlauf.slice(-4).map(v => `<li><span class="farbe" style="background:${(S.skipper[v.s] || a).farbe}"></span>${v.t}</li>`).join('');
+      return `<section class="steuerstand" aria-live="polite"><h2>${esc(a.name)} ${z.phase === 'sieg' ? 'gewinnt' : 'ist am Zug'}</h2><ul class="verlauf">${zeilen}</ul>${sturmWahlHtml(i)}${angebotHtml(i)}${nyhavnHtml(i)}${eigen}</section>`;
+    }
+    const bergen = sk.spiMast ? `<button type="button" class="knopf knopf-hell" data-aktion="bergen" data-wer="${i}">Spi bergen</button>` : '';
+    switch (z.phase) {
+      case 'aussetzen':
+        return `<section class="steuerstand"><h2>Du setzt aus</h2><p class="zeile">Diese Runde bleibt deine Yacht liegen.</p><div class="knoepfe"><button type="button" class="knopf knopf-gelb" data-aktion="fertig">Weiter</button></div></section>`;
+      case 'start': {
+        const spiZeile = sk.spiMast ? 'Spi ist gesetzt. Er geht nur mit Wind von hinten oder 45° von hinten.'
+          : sk.spi.includes('sack') ? 'Spi setzen? Plättchen aus dem Segelsack an den Mast ziehen, dann würfeln.' : 'Kein Spi mehr im Segelsack.';
+        const belt = P.kannBelt(S) ? `<p class="zeile">Grosse Belt-Passage: vor dem Würfeln 3 Felder nach Nord oder Süd?</p><div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="nord">3 nach Nord</button><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="sued">3 nach Süd</button></div>` : '';
+        const ziel = naechstesZiel(sk);
+        const kiel = !ziel ? '<p class="zeile">Alle Etappen gesegelt: zurück nach Kiel.</p>' : '';
+        return `<section class="steuerstand"><h2>Du bist am Zug</h2><p class="zeile">${spiZeile}</p>${kiel}${angebotHtml(i)}${nyhavnHtml(i)}${belt}
+          <div class="knoepfe">${bergen}
+          <button type="button" class="knopf knopf-gelb" data-aktion="wuerfeln">Würfeln</button></div></section>`;
+      }
+      case 'karte': {
+        const w = z.wirkung, k = P.ereigniskarte(z.karte);
+        const gross = `<div class="gross"><div class="wuerfel${rollt ? ' rollt' : ''}">${augenHtml(6)}</div><div class="felder">6<small>Ereigniskarte aufgedeckt</small></div></div>`;
+        if (!hot) return `<section class="steuerstand">${gross}</section>`;
+        return `<section class="steuerstand">${gross}<p class="anweisung">${esc(k.anweisung)}</p><p class="wirkung">${esc(P.wirkungText(S, w))}</p><div class="knoepfe">${kartenKnoepfe(w)}</div></section>`;
+      }
+      case 'nichts':
+        return `<section class="steuerstand"><h2>${z.karte ? esc(P.ereigniskarte(z.karte).titel) : 'Zug beenden'}</h2><p class="zeile">${esc(z.notiz || '')}</p>
+          <div class="knoepfe">${bergen}<button type="button" class="knopf knopf-gelb" data-aktion="fertig">Zug fertig</button></div></section>`;
+      case 'ziehen': case 'gesetzt': {
+        const formel = z.nur ? 'Nur 1 Feld' : `${z.augen}${z.sauna ? ' × 2 Sauna' : ''}${z.bonus ? (z.bonus > 0 ? ' + ' + z.bonus : ' − ' + (-z.bonus)) : ''}${z.bonusAlt ? (z.bonusAlt > 0 ? ' + ' : ' − ') + Math.abs(z.bonusAlt) : ''}${z.basis !== z.augen * (z.sauna ? 2 : 1) + (z.bonus || 0) + (z.bonusAlt || 0) ? ' + 1 Shelter' : ''}${z.spi ? ', × 2 Spi' : ''}`;
+        const leer = z.ziele && z.ziele.length === 0;
+        const hinweis = z.warten && !z.gezogen ? `Wartefeld: Für die Durchfahrt braucht es eine 1. Nochmal würfeln (${z.warten} von 3) oder normal weitersegeln.`
+          : z.sprung ? 'Die Yacht ist versetzt. Zug fertig?'
+          : z.gezogen ? 'Yacht gesetzt. Passt es? Dann Zug fertig.'
+          : leer ? 'Kein Feld erreichbar. Die Yacht bleibt liegen.'
+          : hot ? 'Tippe auf dem Plan auf ein Feld. Gelbe Punkte zeigen, wohin du kommst.' : 'Zieh deine Yacht auf dem iPad. Gelbe Punkte zeigen, wohin du kommst.';
+        return `<section class="steuerstand"><div class="gross"><div class="wuerfel${rollt ? ' rollt' : ''}">${augenHtml(z.augen)}</div>
+          <div class="felder">${z.ziele ? z.punkte + ' Felder' : z.sprung ? 'Versetzt' : 'Etappe!'}<small>${z.ziele ? (formel === String(z.augen) ? 'gewürfelt' : formel) : z.sprung ? 'Ereigniskarte' : 'Restliche Punkte verfallen.'}</small></div></div>
+          <p class="zeile">${hinweis}${z.augen === 5 ? ' Nach dem Zug dreht der Wind.' : ''}${z.nochmal ? ' Danach würfelst du noch einmal.' : ''}</p>
+          <div class="knoepfe">${bergen}${z.warten && z.warten < 3 && !z.gezogen ? `<button type="button" class="knopf knopf-hell" data-aktion="warten">Nochmal würfeln</button>` : ''}${hot ? `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>` : ''}
+          <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>Zug fertig</button></div></section>`;
+      }
+      case 'ausweichen':
+        return `<section class="steuerstand"><h2>Ausweichen</h2><p class="zeile">3 Felder um 90° zum Kurs (${RICHTUNG[sk.kurs]}), ohne Wind. Endet es auf Land oder Untiefe, setzt du im nächsten Zug aus.</p>
+          <div class="knoepfe">${ausweichZiele().map(t => `<button type="button" class="knopf ${t.ok ? 'knopf-gelb' : 'knopf-hell'}" data-aktion="ausweichen" data-wert="${t.seite}">${t.seite === 'backbord' ? 'Backbord' : 'Steuerbord'}${t.ok ? '' : ' (aussetzen)'}</button>`).join('')}</div></section>`;
+      case 'windkarte': {
+        const k = P.windkarte(z.windkarte);
+        const folgen = k.sturm && S.sturm && S.sturm.folgen.length ? `<p class="zeile">${S.sturm.folgen.map(f => esc(f.text)).join('<br>')}</p>` : '';
+        const offen = S.sturm && S.sturm.wahl && S.sturm.wahl.length;
+        return `<section class="steuerstand"><h2>${k.sturm ? 'Sturmwarnung' : 'Der Wind dreht'}</h2><p class="zeile">Jetzt aus <b>${RICHTUNG[S.wind]}</b>.</p>${folgen}${hot ? sturmWahlHtml(null) : sturmWahlHtml(i)}
+          <div class="knoepfe"><button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${offen ? 'disabled' : ''}>Weiter</button></div></section>`;
+      }
+      case 'sieg':
+        return `<section class="steuerstand"><h2>Gewonnen!</h2><p class="zeile">Zurück in Kiel, alle Etappen gesegelt.</p>${hot ? '' : '<div class="knoepfe"><button type="button" class="knopf knopf-gelb" data-aktion="neu">Neue Partie</button></div>'}</section>`;
+    }
+    return '';
+  }
+
+  const zeigeKarte = {};   // pro Hand: welche gehaltene Karte gerade gross gezeigt wird (nur lokal)
+  function kartenblatt(i) {
+    const z = S.zug;
+    if (i === S.aktiv && z.phase === 'karte') {
+      const k = P.ereigniskarte(z.karte), w = z.wirkung;
+      return `<div class="kartenblatt" role="dialog" aria-label="Ereigniskarte ${esc(k.titel)}"><div class="blatt">
+        <img class="foto" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)}">
+        <div class="inhalt"><p class="anweisung">${esc(k.anweisung)}</p><p class="wirkung">${esc(P.wirkungText(S, w))}</p></div>
+        <div class="knoepfe">${kartenKnoepfe(w)}</div></div></div>`;
+    }
+    if (zeigeKarte[i] && S.skipper[i].gehalten.includes(zeigeKarte[i])) {
+      const k = P.ereigniskarte(zeigeKarte[i]);
+      return `<div class="kartenblatt" role="dialog" aria-label="Gehaltene Karte ${esc(k.titel)}"><div class="blatt">
+        <img class="foto" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)}">
+        <div class="inhalt"><p class="anweisung">${esc(k.anweisung)}</p></div>
+        <div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="ablegen" data-wer="${i}" data-nr="${k.nr}">Karte ablegen</button><button type="button" class="knopf knopf-gelb" data-aktion="schliessen" data-wer="${i}">Zurück ins Fach</button></div></div></div>`;
+    }
+    return '';
+  }
+
+  /* Route per Ziehen umsortieren (nur offene Häfen). Während des Ziehens wird nur
+     die Anzeige umgestellt; beim Loslassen geht eine Absicht an den Plan. */
+  function bindeRoute(i, el) {
+    const liste = $('#route-' + i, el); if (!liste) return;
+    const istHand = el === handEl;
+    liste.querySelectorAll('[data-griff]').forEach(g => g.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      const route = S.skipper[i].route.slice(), anfang = +g.dataset.griff; let von = anfang;
+      const li = g.closest('li'); li.classList.add('zieht'); const y0 = e.clientY;
+      const sc = istHand ? ipad.getBoundingClientRect().height / (ipad.clientHeight || 820) : el.getBoundingClientRect().height / 844;
+      const hoehe = 44 * sc;
+      let versatz = 0;
+      const move = ev => {
+        const dy = ev.clientY - y0 - versatz * hoehe;
+        li.style.transform = `translateY(${dy / sc}px)`;
+        const schritt = Math.round(dy / hoehe), nach = von + schritt;
+        if (schritt !== 0 && nach >= 0 && nach < route.length && !route[nach].erreicht) {
+          const [x] = route.splice(von, 1); route.splice(nach, 0, x);
+          const nb = liste.children[nach + (schritt > 0 ? 1 : 0)]; liste.insertBefore(li, schritt > 0 ? nb : liste.children[nach]);
+          versatz += schritt; von = nach;
+          li.style.transform = `translateY(${(ev.clientY - y0 - versatz * hoehe) / sc}px)`;
+        }
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        if (von !== anfang) aktionFuer(i, { typ: 'route', skipper: i, von_zeile: anfang, nach_zeile: von });
+        else zeichneAlles();
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    }));
+  }
+
+  /* Spi-Plättchen an den Mast ziehen (Tippen geht auch) */
+  function bindeSpi(i, el) {
+    const istHand = el === handEl;
+    el.querySelectorAll('button.spi').forEach(b => b.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      const x0 = e.clientX, y0 = e.clientY, sc = istHand ? ipad.getBoundingClientRect().height / (ipad.clientHeight || 820) : el.getBoundingClientRect().height / 844;
+      let bewegt = false; b.classList.add('zieht');
+      const move = ev => { const dx = ev.clientX - x0, dy = ev.clientY - y0; if (Math.hypot(dx, dy) > 6) bewegt = true; b.style.transform = `translate(${dx / sc}px, ${dy / sc}px)`; };
+      const up = ev => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        const ring = $('#ring-' + i, el).getBoundingClientRect();
+        const treffer = ev.clientX > ring.left - 20 && ev.clientX < ring.right + 20 && ev.clientY > ring.top - 20 && ev.clientY < ring.bottom + 20;
+        if (!bewegt || treffer) aktionFuer(i, { typ: 'spi_setzen', skipper: i }); else { b.classList.remove('zieht'); b.style.transform = ''; }
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    }));
+  }
+
+  /* Absicht von Skipper i: im Hot-Seat direkt am Plan, sonst über seine Hand. */
+  function aktionFuer(i, a) { if (handSitzung[i]) handAktion(i, a); else planAktion(a); }
+
+  /* ---------- Knöpfe: Absicht an die richtige Sitzung ---------- */
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-aktion], [data-zeige], [data-fach]'); if (!b || b.disabled) return;
+    const phone = b.closest('.phone'), wer = phone ? +phone.id.slice(-1) : null;
+    const senden = a => wer === null ? planAktion(a) : handAktion(wer, a);
+    if (b.dataset.zeige) { zeigeKarte[wer] = b.dataset.zeige; return zeichneHand(wer); }
+    if (b.dataset.fach) { fachKarte = fachKarte === b.dataset.fach ? null : b.dataset.fach; return zeichneAlles(); }
+    const a = b.dataset.aktion;
+    if (a === 'wuerfeln') senden({ typ: 'wuerfeln', vorgabe: vorgabe() });
+    else if (a === 'fertig') senden({ typ: 'fertig' });
+    else if (a === 'zurueck') senden({ typ: 'zurueck' });
+    else if (a === 'karte') senden({ typ: 'karte', wahl: b.dataset.wahl });
+    else if (a === 'belt') senden({ typ: 'belt', richtung: b.dataset.wert });
+    else if (a === 'ausweichen') senden({ typ: 'ausweichen', seite: b.dataset.wert });
+    else if (a === 'warten') senden({ typ: 'warten' });
+    else if (a === 'sturm-hafen') senden({ typ: 'sturm_hafen', skipper: +b.dataset.wer, hafen: b.dataset.hafen });
+    else if (a === 'bergen') senden({ typ: 'spi_bergen', skipper: +b.dataset.wer });
+    else if (a === 'angebot-ende') senden({ typ: 'angebot_ende', skipper: +b.dataset.wer });
+    else if (a === 'sitz') senden({ typ: 'sitz' });
+    else if (a === 'zoom') { eigeneKamera = false; zoomZuletzt = null; senden({ typ: 'zoom' }); }
+    else if (a === 'schliessen') { zeigeKarte[wer] = null; zeichneHand(wer); }
+    else if (a === 'ablegen') { zeigeKarte[wer] = null; senden({ typ: 'ablegen', skipper: +b.dataset.wer, nr: b.dataset.nr }); }
+    else if (a === 'neu') senden({ typ: 'neu' });
+    // Hot-Seat
+    else if (a === 'hand') {
+      const k = handEl.dataset.k, jetzt = handEl.dataset.zustand;
+      handManuell = { k, z: jetzt === 'offen' ? 'zu' : 'offen' }; zeichneAlles();
+    }
+    else if (a === 'los') { wechsel = null; zeichneAlles(); }
+    else if (a === 'plan-ansehen') { siegVersteckt = true; zeichneAlles(); }
+    else if (a === 'sieg-zeigen') { siegVersteckt = false; zeichneAlles(); }
+    else if (a === 'neues-spiel') { startOffen = true; startWahl = null; zeichneAlles(); }
+    else if (a === 'start-abbrechen') { startOffen = false; startWahl = null; zeichneAlles(); }
+    else if (a === 'variante') { startWahl.variante = b.dataset.wert; zeichneAlles(); }
+    else if (a === 'sitzwahl') { startWahl.sitz = b.dataset.wert; zeichneAlles(); }
+    else if (a === 'farbe') { startWahl.farben[+b.dataset.wer] = b.dataset.farbe; zeichneAlles(); }
+    else if (a === 'startwurf') { startwurf(+b.dataset.wer); zeichneAlles(); }
+    else if (a === 'auslaufen') auslaufen();
+    else if (a === 'koppeln' && kopplungPlan) kopplungPlan.oeffnen();
+  });
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset && t.dataset.name != null && startWahl) {
+      startWahl.namen[+t.dataset.name] = t.value;
+      const hinweis = $('.start-fuss .hinweis b', ipad);
+      const w = startWahl, beginnt = w.wuerfe[0] > w.wuerfe[1] ? 0 : 1;
+      if (hinweis && +t.dataset.name === beginnt) hinweis.textContent = `${t.value || 'Skipper ' + (beginnt + 1)} beginnt.`;
+    }
+  });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset && t.dataset.tausch && t.value !== '') aktionFuer(+t.dataset.wer, { typ: 'tausch', skipper: +t.dataset.wer, neu: t.dataset.tausch, zeile: +t.value });
+    if (t.dataset && t.dataset.nyhavn != null && t.value !== '') aktionFuer(+t.dataset.nyhavn, { typ: 'nyhavn', skipper: +t.dataset.nyhavn, zeile: +t.value });
+    if (t.dataset && t.dataset.stapel && t.value !== '') { planAktion({ typ: 'stapel', art: t.dataset.stapel, id: t.value }); t.value = ''; }
+  });
+  const partieNeu = $('#partie-neu');
+  if (partieNeu) partieNeu.addEventListener('click', () => planAktion({ typ: 'neu', demo: false }));
+
+  /* ---------- Zeichnen, wenn ein neuer Stand kommt ---------- */
+  function zeichneHand(i) {
+    if (HAND_RTC && kopplungHand) return kopplungHand.zeichnen(true);
+    if (handSitzung[i]) renderPhone(i, handSitzung[i].zustand());
+  }
+
+  /* ---------- Kopplung per QR (WebRTC) ---------- */
+  let kopplungPlan = null, kopplungHand = null;
+  if (rtcPlan && OS.kopplung) {
+    kopplungPlan = OS.kopplung.plan(document.body, rtcPlan, () => { const Z = planSitzung.zustand(); return Z ? Z.skipper.map(s => s.name) : ['Skipper 1', 'Skipper 2']; });
+  }
+  if (rtcHand && OS.kopplung) {
+    // Welcher Skipper diese Hand ist, steht im Kopplungs-Code (Platz). Das Handy-Element folgt.
+    const sektion = document.querySelector('.geraet-phone'), bildschirm = sektion && sektion.querySelector('.phone');
+    const zuordnen = () => {
+      const k = rtcHand.skipper();
+      if (k == null || k === handNr || !bildschirm) return;
+      handSitzung[k] = handSitzung[handNr]; delete handSitzung[handNr];
+      handNr = k; bildschirm.id = 'phone-' + k; sektion.dataset.skipper = String(k);
+    };
+    rtcHand.beiStatus(zuordnen);
+    kopplungHand = OS.kopplung.hand(bildschirm, rtcHand, () => { zuordnen(); if (handSitzung[handNr]) renderPhone(handNr, handSitzung[handNr].zustand()); });
+    rtcHand.bereit.then(() => { zuordnen(); kopplungHand.zeichnen(true); });
+  }
+  function zeichneAlles() {
+    if (planSitzung && $('#ipad')) renderIpad(planSitzung.zustand());
+    Object.keys(handSitzung).forEach(i => zeichneHand(+i));
+  }
+  if (planSitzung && $('#ipad')) planSitzung.beobachte(neu => renderIpad(neu));
+  Object.keys(handSitzung).forEach(i => { handSitzung[i].beobachte(() => zeichneHand(+i)); zeichneHand(+i); });
+
+  function skaliere() {
+    const t = $('#tisch');
+    if (einzel === 'ipad') { t.style.transform = 'none'; return; }
+    t.style.transform = 'none';
+    const w = t.scrollWidth, h = t.scrollHeight + (einzel ? 0 : 20), oben = einzel ? 0 : 44;
+    const s = Math.min(innerWidth / (w + (einzel ? 0 : 40)), (innerHeight - oben) / h, einzel ? 4 : 1);
+    t.style.transform = `translateX(-50%) scale(${s})`;
+  }
+  addEventListener('resize', () => { skaliere(); zoomZuletzt = null; if (planSitzung && $('#ipad')) renderIpad(planSitzung.zustand()); });
+
+  if (planSitzung && $('#ipad')) renderIpad(planSitzung.zustand());
+  skaliere();
+
+  /* Selbsttest ohne Bedienung (?selbsttest, siehe werkzeuge/selbsttest.js) */
+  if (q.has('selbsttest')) { const st = document.createElement('script'); st.src = 'werkzeuge/selbsttest.js?v=' + Date.now(); document.body.appendChild(st); }
+
+  /* Werkbank für die Abnahme (?werkbank): nächster Wurf, nächste Ereignis- und Windkarte.
+     Nur ein Werkzeug zum Prüfen, kein Teil des Spiels; deshalb schlicht und mit Inline-Styles. */
+  if (q.has('werkbank') && planSitzung) {
+    const wb = document.createElement('div');
+    wb.className = 'werkbank-hot';
+    wb.style.cssText = 'position:fixed;right:8px;top:8px;z-index:60;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:560px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.92);font:500 13px system-ui;color:#0E2A47;box-shadow:0 1px 3px rgba(0,0,0,.3)';
+    const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+    wb.innerHTML = `<b>Werkbank</b>
+      <label>Wurf <select id="wb-wurf">${opt('', 'zufällig')}${[1, 2, 3, 4, 5, 6].map(n => opt(n, n)).join('')}</select></label>
+      <label>Ereigniskarte <select data-stapel="ereignis">${opt('', '–')}${P.KARTEN.map(k => opt(k.nr, k.nr + ' ' + k.titel)).join('')}</select></label>
+      <label>Windkarte <select data-stapel="wind">${opt('', '–')}${P.WINDKARTEN.filter((k, j, a) => a.findIndex(x => x.text === k.text) === j).map(k => opt(k.id, k.sturm ? 'Sturm ' + k.sturm : k.text.replace('Der Wind dreht um ', ''))).join('')}</select></label>`;
+    document.body.appendChild(wb);
+  }
+
+  /* Szenen zum Anschauen einzelner Zustände: ?szene=ziehen|gesetzt|karte|wind|sturm|kutterstag|gegen|wechsel|sieg|start */
+  if (szene && planSitzung) {
+    const A = a => planSitzung.aktion(a), Z = () => planSitzung.zustand();
+    const ersterZug = vorgabeWurf => { A({ typ: 'wuerfeln', vorgabe: vorgabeWurf }); const zz = Z().zug.ziele, z = zz[zz.length >> 1]; A({ typ: 'setzen', r: (z / C) | 0, c: z % C }); };
+    if (szene === 'gegen') { A({ typ: 'sitz' }); ersterZug(1); A({ typ: 'fertig' }); if (HOT) { wechsel = null; zeichneAlles(); } }
+    if (szene === 'karte' || szene === 'gegen') {
+      // Karte 034 oben auf den Stapel legen (nur für die Szene)
+      const S0 = Z(); S0.karteStapel = ['034'].concat(S0.karteStapel.filter(x => x !== '034'));
+      A({ typ: 'spi_setzen', skipper: S0.aktiv }); A({ typ: 'wuerfeln', vorgabe: 6 });
+    }
+    if (szene === 'ziehen') A({ typ: 'wuerfeln', vorgabe: 4 });
+    if (szene === 'gesetzt') ersterZug(4);
+    if (szene === 'wechsel') { ersterZug(3); A({ typ: 'fertig' }); }
+    if (szene === 'wind' || szene === 'sturm' || szene === 'kutterstag') {
+      const S0 = Z(), id = szene === 'sturm' ? P.WINDKARTEN.find(k => k.sturm === 'Fehmarnbelt').id : szene === 'kutterstag' ? P.WINDKARTEN.find(k => k.sturm === 'alle').id : 6;
+      S0.windStapel = [id].concat(S0.windStapel.filter(x => x !== id));
+      ersterZug(5); A({ typ: 'fertig' });
+    }
+    if (szene === 'sieg') {
+      const S0 = Z(); S0.skipper[0].route.forEach(x => { x.erreicht = true; });
+      const kiel = G.hafenNach('Kiel'); S0.skipper[0].pos = { r: kiel.r - 3, c: kiel.c + 1 };
+      A({ typ: 'wuerfeln', vorgabe: 4 }); A({ typ: 'setzen', r: kiel.r, c: kiel.c }); A({ typ: 'fertig' });
+    }
+    if (szene === 'start') { startOffen = true; zeichneAlles(); }
+  }
+})();

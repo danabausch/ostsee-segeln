@@ -1,0 +1,130 @@
+/* Ostsee-Segeln · Selbsttest ohne Bedienung (z. B. in Safari auf dem Mac)
+
+   Wird nur mit ?selbsttest geladen (app.js). Schickt alle 2 s ein Protokoll an den Testserver
+   (POST /protokoll, app/werkzeuge/server.mjs).
+
+   Plan:  /?selbsttest&pendel&frisch    neues Spiel (Schnell) über den Startbildschirm, wartet auf eine
+                                        Hand (?pendel koppelt ohne Kamera), dann eine ganze Partie bis
+                                        zum Sieg. Felder werden mit echten Pointer-Ereignissen angetippt.
+   Hand:  /?hand&pendel&selbsttest      wartet auf Kopplung, simuliert einen Abbruch, lädt einmal neu,
+                                        prüft danach, ob ihr Spielstand mit dem Plan Schritt hält. */
+(function () {
+  'use strict';
+  const q = new URLSearchParams(location.search);
+  const ROLLE = q.has('hand') ? 'hand' : 'plan';
+  const LOG = [];
+  const T0 = performance.now();
+  const log = t => { LOG.push((performance.now() - T0 | 0).toString().padStart(7) + ' ms  ' + t); };
+  const schlaf = ms => new Promise(r => setTimeout(r, ms));
+  const $ = s => document.querySelector(s);
+  const fehler = [];
+  window.addEventListener('error', e => { fehler.push(e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); log('FEHLER ' + e.message); });
+  window.addEventListener('unhandledrejection', e => { fehler.push('Promise: ' + (e.reason && e.reason.message || e.reason)); log('FEHLER Promise ' + (e.reason && e.reason.message || e.reason)); });
+  const senden = () => fetch('protokoll?rolle=' + ROLLE + (q.get('id') || ''), { method: 'POST', body:
+    navigator.userAgent + '\nFenster ' + innerWidth + '×' + innerHeight + '\nFehler: ' + (fehler.length ? fehler.join(' | ') : 'keine') + '\n\n' + LOG.join('\n') +
+    '\n\n--- Protokoll Transport ---\n' + (((window.OSTSEE.rtcPlan || window.OSTSEE.rtcHand) || {}).protokoll || []).join('\n') }).catch(() => {});
+  setInterval(senden, 2000);
+
+  function klick(sel) { const b = $(sel); if (b && !b.disabled) { b.click(); return true; } return false; }
+  /* Echter Tipp: pointerdown/pointerup an der Bildschirmstelle */
+  function tippe(x, y) {
+    const ziel = document.elementFromPoint(x, y) || $('#ipad');
+    const o = { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'touch', isPrimary: true };
+    ziel.dispatchEvent(new PointerEvent('pointerdown', o));
+    ziel.dispatchEvent(new PointerEvent('pointerup', o));
+  }
+
+  async function plan() {
+    const P = window.OS.spiel, G = window.OS.regeln, sitzung = window.OSTSEE.plan;
+    if (q.has('frisch') && !sessionStorage.getItem('selbsttest-frisch')) { sessionStorage.setItem('selbsttest-frisch', '1'); localStorage.clear(); location.reload(); return; }
+    log('Plan, Fenster ' + innerWidth + '×' + innerHeight);
+    await schlaf(500);
+    if (!$('.start')) klick('[data-aktion=neues-spiel]');
+    await schlaf(200);
+    klick('[data-aktion=variante][data-wert=schnell]');
+    for (let n = 0; n < 10; n++) { [0, 1].forEach(i => klick(`[data-aktion=startwurf][data-wer="${i}"]`)); if (!$('[data-aktion=auslaufen]').disabled) break; await schlaf(50); }
+    log('Startwurf: ' + $('.start-fuss .hinweis').textContent);
+    klick('[data-aktion=auslaufen]');
+    await schlaf(500);
+    log('Partie läuft, Runde ' + sitzung.zustand().runde + ', Skipper ' + sitzung.zustand().skipper.map(s => s.name + ' ' + s.route.length + ' Häfen').join(', '));
+
+    // Kopplung mit Skipper 1 (Nicole), falls eine Hand im anderen Fenster wartet
+    if (q.has('pendel') && window.OSTSEE.rtcPlan) {
+      klick('[data-aktion=koppeln]'); await schlaf(300);
+      klick('[data-koppeln="1"]');
+      const t = performance.now();
+      while (performance.now() - t < 20000 && window.OSTSEE.rtcPlan.zustand(1) !== 'verbunden') await schlaf(200);
+      log('Kopplung Nicole: ' + window.OSTSEE.rtcPlan.zustand(1) + ' nach ' + Math.round(performance.now() - t) + ' ms');
+      klick('.kopplung [data-zu]'); await schlaf(300);
+    }
+
+    let n = 0, tipps = 0, tippFehl = 0;
+    while (n++ < 4000) {
+      const S = sitzung.zustand(), z = S.zug;
+      if ($('.sieg')) break;
+      if ($('.wechsel')) { klick('.wechsel [data-aktion=los]'); await schlaf(20); continue; }
+      if (z.phase === 'start') { if (klick('#handkante [data-aktion=angebot-ende]')) continue; if (!klick('#handkante [data-aktion=wuerfeln]')) { log('kein Würfeln-Knopf'); break; } await schlaf(20); continue; }
+      if (z.phase === 'karte') { const bs = [...document.querySelectorAll('#handkante .steuerstand [data-aktion=karte]')]; if (!bs.length) { log('kein Kartenknopf'); break; } bs[bs.length - 1].click(); continue; }
+      if (z.phase === 'ausweichen') { klick('#handkante [data-aktion=ausweichen]'); continue; }
+      if (z.phase === 'windkarte') { if (S.sturm && S.sturm.wahl.length) { klick('#handkante [data-aktion=sturm-hafen]'); continue; } if (!klick('#handkante .steuerstand [data-aktion=fertig]')) { log('kein Weiter'); break; } continue; }
+      if (z.phase === 'ziehen' && !z.gezogen && z.ziele && z.ziele.length) {
+        await schlaf(30);
+        // gelben Punkt antippen, der dem nächsten Ziel am nächsten liegt und sichtbar ist
+        const sk = S.skipper[S.aktiv], zn = (P.naechstesZiel(sk) || { n: 'Kiel' }).n;
+        const punkte = [...document.querySelectorAll('#ebene .reich-punkt')];
+        const hk = $('#handkante').getBoundingClientRect();
+        let best = null, bd = 1e9;
+        punkte.forEach((el, j) => {
+          const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+          if (x < 70 || x > innerWidth - 10 || y < 10 || y > Math.min(innerHeight, hk.top) - 10) return;
+          const k = z.ziele[j], d = G.hafenDistanz(G.distanzen({ r: (k / G.C) | 0, c: k % G.C }), zn);
+          if (d >= 0 && d < bd) { bd = d; best = { x, y }; }
+        });
+        tipps++;
+        if (best) { tippe(best.x, best.y); await schlaf(20); }
+        if (!sitzung.zustand().zug.gezogen) {   // nichts sichtbar oder daneben: direkt setzen
+          tippFehl++;
+          let k2 = null, d2 = 1e9;
+          for (const k of z.ziele) { const d = G.hafenDistanz(G.distanzen({ r: (k / G.C) | 0, c: k % G.C }), zn); if (d >= 0 && d < d2) { d2 = d; k2 = k; } }
+          sitzung.aktion({ typ: 'setzen', r: (k2 / G.C) | 0, c: k2 % G.C });
+        }
+        continue;
+      }
+      if (!klick('#handkante .hk-zeile [data-aktion=fertig]') && !klick('#handkante .steuerstand [data-aktion=fertig]')) { log('kein Fertig in Phase ' + z.phase); break; }
+    }
+    const S = sitzung.zustand();
+    log('ENDE: Phase ' + S.zug.phase + ', Runde ' + S.runde + ', Sieger ' + ($('.sieg h1') || {}).textContent + ', Tipps ' + tipps + ', davon direkt gesetzt ' + tippFehl + ', Schritte ' + n);
+    log('Spielstand gespeichert: ' + !!localStorage.getItem('ostsee-segeln.partie'));
+    senden();
+  }
+
+  async function hand() {
+    const h = window.OSTSEE.rtcHand;
+    const schritt = sessionStorage.getItem('selbsttest-schritt') || 'koppeln';
+    log('Hand, Schritt ' + schritt + ', Fenster ' + innerWidth + '×' + innerHeight);
+    const warte = async (ms) => { const t = performance.now(); while (performance.now() - t < ms && h.zustand() !== 'verbunden') await schlaf(100); return Math.round(performance.now() - t); };
+    if (schritt === 'koppeln') {
+      const d = await warte(60000);
+      log('gekoppelt: ' + h.zustand() + ' nach ' + d + ' ms, Skipper ' + h.skipper());
+      await schlaf(3000);
+      h.abbruch();
+      await schlaf(50);
+      const d2 = await warte(15000);
+      log('nach Abbruch: ' + h.zustand() + ' nach ' + d2 + ' ms');
+      await schlaf(3000);
+      sessionStorage.setItem('selbsttest-schritt', 'neu geladen');
+      senden(); await schlaf(300);
+      location.reload();
+      return;
+    }
+    const d = await warte(15000);
+    log('nach Neuladen: ' + h.zustand() + ' nach ' + d + ' ms (ohne Scan)');
+    sessionStorage.removeItem('selbsttest-schritt');
+    setInterval(() => {
+      const S = window.OSTSEE.hand[h.skipper()] && window.OSTSEE.hand[h.skipper()].zustand();
+      if (S) log('Stand: Runde ' + S.runde + ', Phase ' + S.zug.phase + ', Verbindung ' + h.zustand());
+    }, 5000);
+  }
+
+  window.addEventListener('load', () => setTimeout(() => (ROLLE === 'hand' ? hand : plan)().catch(e => { fehler.push(e.message); log('ABBRUCH ' + e.stack); senden(); }), 300));
+})();
