@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219233956';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219234828';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -388,6 +388,41 @@
     return { punkte, bonus, wechsel, legal, weiter, endeOk, innerhalb, ziele, weg, direkt, extra };
   }
 
+  /* Dan (CR-09): Kartensprünge und Hafensprünge (Sturm, „zurück in den Hafen“ …) fahren sichtbar ab. Weg von → nach
+     nach denselben Schrittregeln wie distanzen() (Zugrichtungen, Durchquerungsverbot, Durchfahrten passierbar, Schritte
+     im selben Hafen bzw. in derselben Durchfahrt gratis), ohne Wind und ohne Punkte. Gewählt wird lexikografisch:
+     wenigste Felder, dann wenigste Kurswechsel, dann am nächsten an der Luftlinie (wie CR-08).
+     Liefert [[r, c], …] ohne Startfeld, bis einschliesslich Zielfeld, oder null, wenn es keinen Weg gibt. */
+  function landweg(von, nach) {
+    if (von.r === nach.r && von.c === nach.c) return [];
+    const lr = nach.r - von.r, lc = nach.c - von.c, len = Math.hypot(lr, lc) || 1;
+    const ab = (r, c) => Math.abs(lr * (c - von.c) - lc * (r - von.r)) / len;
+    const N = R * C * 9, kosten = new Float64Array(N * 3).fill(Infinity), vor = new Int32Array(N).fill(-1), fertig = new Uint8Array(N);
+    const kleiner = (a, b) => a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2] - 1e-9;
+    const heap = [];   // [k0, k1, k2, s]
+    const hoch = x => { heap.push(x); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (!kleiner(heap[i], heap[p])) break; [heap[i], heap[p]] = [heap[p], heap[i]]; i = p; } };
+    const runter = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i;
+      if (l < heap.length && kleiner(heap[l], heap[m])) m = l; if (r < heap.length && kleiner(heap[r], heap[m])) m = r; if (m === i) break; [heap[i], heap[m]] = [heap[m], heap[i]]; i = m; } } return top; };
+    const s0 = (von.r * C + von.c) * 9 + 8; kosten[s0 * 3] = 0; kosten[s0 * 3 + 1] = 0; kosten[s0 * 3 + 2] = 0; hoch([0, 0, 0, s0]);
+    let ziel = -1;
+    while (heap.length) {
+      const [k0, k1, k2, s] = runter(); if (fertig[s]) continue; fertig[s] = 1;
+      const cell = (s / 9) | 0, hr = s % 9, r = (cell / C) | 0, c = cell % C;
+      if (r === nach.r && c === nach.c) { ziel = s; break; }
+      for (let h = 0; h < 8; h++) {
+        if (hr < 8 && durchquertVerboten(r, c, hr, h)) continue;
+        if (!schrittOffen(r, c, h)) continue;
+        const nr = r + DR[h], nc = c + DC[h], dIn = imDurchgang(r, c), frei = gleicherHafen(r, c, nr, nc) || (!!dIn && dIn === imDurchgang(nr, nc));
+        const t = (nr * C + nc) * 9 + (frei ? hr : h); if (fertig[t]) continue;
+        const k = [k0 + (frei ? 0 : 1), k1 + (!frei && hr < 8 && h !== hr ? 1 : 0), k2 + ab(nr, nc)];
+        if (kleiner(k, [kosten[t * 3], kosten[t * 3 + 1], kosten[t * 3 + 2]])) { kosten[t * 3] = k[0]; kosten[t * 3 + 1] = k[1]; kosten[t * 3 + 2] = k[2]; vor[t] = s; hoch([k[0], k[1], k[2], t]); }
+      }
+    }
+    if (ziel < 0) return null;
+    const w = []; for (let s = ziel; s !== s0 && s >= 0; s = vor[s]) { const cell = (s / 9) | 0; w.unshift([(cell / C) | 0, cell % C]); }
+    return w;
+  }
+
   /* Felder bis zu jedem Feld, ohne Wind (Regelklärung 5), nach den Zugrichtungen. -1 = unerreichbar.
      Breitensuche über (Feld, Kurs), wegen RICHTUNGEN_KEIN_DURCHQUEREN. */
   function distanzen(von, streng) {
@@ -457,7 +492,7 @@
     B, R, C, RICHTUNG, KURZ, DR, DC, HAFEN,
     feld, befahrbar, hafenNach, hafenAuf, imHafen, besetzt,
     reichweite, zugModell, distanzen, hafenDistanz, naechsterHafen, naechsteHaefen,
-    FELDER_VON_HAFEN, HAFEN_VON_FELD, wartefeld, imDurchgang, SF, schrittOffen, durchquertVerboten,
+    FELDER_VON_HAFEN, HAFEN_VON_FELD, wartefeld, imDurchgang, SF, schrittOffen, durchquertVerboten, landweg,
     STURM_VON_KARTE, sturmgebiet, ortsgebiet, imSturm
   };
 })(window.OS = window.OS || {});

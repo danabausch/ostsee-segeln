@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219233956';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219234828';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -352,65 +352,81 @@
   const wenigerBewegung = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let segelLaeuft = false, segelWartet = null;
   window.OSTSEE.segelt = () => segelLaeuft;   // für den Selbsttest: das iPad zeigt gerade noch das Absegeln
+  // Neue Spurabschnitte je Yacht (eigene Fahrt, CR-09: auch Kartensprung, Sturm, Versetzung) → [{ i, teile: [{ a, p }] }]
   function segelWeg(alt, neu) {
-    if (!alt || !neu || alt.id !== neu.id || !alt.zug || !['ziehen', 'gesetzt'].includes(alt.zug.phase)) return null;
-    const i = alt.aktiv, a = alt.skipper[i].spur || [], b = (neu.skipper[i] && neu.skipper[i].spur) || [];
-    if (b.length <= a.length) return null;
-    let p = [];
-    b.slice(a.length).forEach(t => { p = p.concat(p.length ? t.p.slice(1) : t.p); });
-    return p.length > 1 ? { i, p } : null;
+    if (!alt || !neu || alt.id !== neu.id || !alt.skipper || !neu.skipper) return null;
+    const wege = [];
+    neu.skipper.forEach((sk, i) => {
+      const a = (alt.skipper[i] && alt.skipper[i].spur) || [], b = sk.spur || [];
+      if (b.length <= a.length) return;
+      const teile = b.slice(a.length).filter(t => t.p && t.p.length > 1);
+      if (teile.length) wege.push({ i, teile });
+    });
+    return wege.length ? wege : null;
   }
-  function segelnZeigen(weg, neu) {
+  const svgNs = 'http://www.w3.org/2000/svg';
+  function segelnZeigen(wege, neu) {
     segelLaeuft = true; segelWartet = neu;
-    const el = yachtEls[weg.i], punkte = weg.p.map(([r, c]) => mitte(r, c));
-    // Kamera: den ganzen Weg ins Bild holen (gleicher Zoom), falls er hinausragt
+    const alle = [];
+    wege.forEach(w => { w.p = []; w.art = []; w.teile.forEach(t => { const q = w.p.length ? t.p.slice(1) : t.p; if (w.p.length && (t.p[0][0] !== w.p[w.p.length - 1][0] || t.p[0][1] !== w.p[w.p.length - 1][1])) w.p.push(t.p[0]), w.art.push('sprung');
+      q.forEach((f, k) => { w.p.push(f); if (w.p.length > 1) w.art.push(t.a); }); }); w.punkte = w.p.map(([r, c]) => mitte(r, c)); alle.push(...w.punkte); });
+    // Kamera: alle Wege ins Bild holen (gleicher Zoom), falls sie hinausragen
     const hk = leisteHoehe(), oben = HOT && ipad.hasAttribute('data-hand-oben'), y0 = oben ? hk : 0, y1 = VH - (oben ? 0 : hk);
-    const sx = punkte.map(m => kamera.tx + m.x * kamera.s), sy = punkte.map(m => kamera.ty + m.y * kamera.s);
+    const sx = alle.map(m => kamera.tx + m.x * kamera.s), sy = alle.map(m => kamera.ty + m.y * kamera.s);
     if (Math.min(...sx) < 60 || Math.max(...sx) > VW - 60 || Math.min(...sy) < y0 + 60 || Math.max(...sy) > y1 - 60) {
-      const mx = (Math.min(...punkte.map(m => m.x)) + Math.max(...punkte.map(m => m.x))) / 2, my = (Math.min(...punkte.map(m => m.y)) + Math.max(...punkte.map(m => m.y))) / 2;
+      const mx = (Math.min(...alle.map(m => m.x)) + Math.max(...alle.map(m => m.x))) / 2, my = (Math.min(...alle.map(m => m.y)) + Math.max(...alle.map(m => m.y))) / 2;
       eigeneKamera = true; setzeKamera({ s: kamera.s, tx: VW / 2 - mx * kamera.s, ty: (y0 + y1) / 2 - my * kamera.s }, wenigerBewegung());   // reduziert: springen
     }
-    // Absegeln ist Spielinformation (COORDINATOR): läuft immer, auch bei „Bewegung reduzieren“
-    // Dan: langsamer (≈350 ms pro Feld, höchstens ≈4 s), Bug dreht in jede Schrittrichtung, kurz und weich
-    const dauer = !el || !el.animate ? 0 : Math.min(4000, 350 * (punkte.length - 1));
-    diagSegeln = { t0: performance.now(), felder: punkte.length - 1, dauer, abgespielt: 'läuft', yacht: weg.i };
+    // Absegeln ist Spielinformation (COORDINATOR): läuft immer, auch bei „Bewegung reduzieren“.
+    // Dan: ≈350 ms pro Feld, höchstens ≈4 s je Yacht (lange Wege werden schneller); Bug dreht in jede Schrittrichtung,
+    // ausser beim Versetzen (Strom, Ausweichen: die Yacht driftet). Mehrere Yachten (Sturm) fahren gleichzeitig.
+    const kann = wege.every(w => yachtEls[w.i] && yachtEls[w.i].animate);
+    wege.forEach(w => { w.n = w.p.length - 1; w.dauer = kann ? Math.min(4000, 350 * w.n) : 0; });
+    const dauer = Math.max(0, ...wege.map(w => w.dauer));
+    diagSegeln = { t0: performance.now(), felder: wege.map(w => w.n).join('+'), dauer, abgespielt: 'läuft', yacht: wege.map(w => w.i).join(','), arten: wege.map(w => w.teile.map(t => t.a).join('/')).join(' ') };
     let einmal = false;
     const fertig = wie => { if (einmal) return; einmal = true; if (diagSegeln) diagSegeln.abgespielt = wie || 'ja'; setTimeout(() => {
       segelLaeuft = false; faehrt = false;
-      if (el) {
-        const sv = el.firstElementChild, nk = (neu.skipper[weg.i] || {}).kurs;   // Endrichtung fest setzen, sonst dreht die Yacht nach dem Abbrechen nochmal
+      wege.forEach(w => { const el = yachtEls[w.i]; if (!el) return;
+        const sv = el.firstElementChild, nk = (neu.skipper[w.i] || {}).kurs;   // Endrichtung fest setzen, sonst dreht die Yacht nach dem Abbrechen nochmal
         if (sv && nk != null) sv.style.transform = `rotate(${nk * 45}deg)`;
         el.getAnimations({ subtree: true }).forEach(x => x.cancel());
-        requestAnimationFrame(() => el.classList.remove('segelt'));
-      }
+        requestAnimationFrame(() => el.classList.remove('segelt')); });
       const z = planSitzung ? planSitzung.zustand() : segelWartet; segelWartet = null;
       eigeneKamera = false; renderIpad(z || neu, true);
     }, 500); };
     if (!dauer) return fertig('nein (keine Animation möglich)');
-    el.classList.add('segelt');
+    const laeufe = [];
+    wege.forEach((w, wi) => {
+      const el = yachtEls[w.i], svg = el.firstElementChild, n = w.n, sk = S.skipper[w.i] || neu.skipper[w.i];
+      el.classList.add('segelt');
+      // Drehung je Schritt über den kürzeren Weg, im ersten Drittel des Schritts; beim Versetzen bleibt der Bug
+      const kurse = [];
+      for (let j = 1; j <= n; j++) { const dr = Math.sign(w.p[j][0] - w.p[j - 1][0]), dc = Math.sign(w.p[j][1] - w.p[j - 1][1]); const h = DR.findIndex((x, q) => x === dr && DC[q] === dc); kurse.push(w.art[j - 1] === 'versetzt' || h < 0 ? null : h); }
+      let winkel = (sk.kurs == null ? (kurse.find(h => h != null) || 0) : sk.kurs) * 45; const dreh = [{ offset: 0, transform: `rotate(${winkel}deg)` }];
+      kurse.forEach((h, j) => { if (h == null) return; const d = ((h * 45 - winkel) % 360 + 540) % 360 - 180; const a = winkel; winkel += d;
+        dreh.push({ offset: j / n, transform: `rotate(${a}deg)` }, { offset: Math.min(1, (j + 0.35) / n), transform: `rotate(${winkel}deg)` }); });
+      dreh.push({ offset: 1, transform: `rotate(${winkel}deg)` });
+      // Kielwasser wächst hinter der Yacht: je Abschnitt die Spur im Stil des Spielstands (gestrichelt bei Sprung,
+      // Sturm, Versetzung), aufgedeckt von einer Maske, die sich Feld für Feld aufzieht
+      const g = document.createElementNS(svgNs, 'g'); g.setAttribute('class', 'spuren spuren-neu'); ebeneEl.insertBefore(g, ebeneEl.firstChild);
+      let s0 = 0;
+      w.teile.forEach((t, ti) => {
+        const q = t.p.map(([r, c]) => mitte(r, c)), lang = [0]; for (let j = 1; j < q.length; j++) lang.push(lang[j - 1] + Math.hypot(q[j].x - q[j - 1].x, q[j].y - q[j - 1].y));
+        const L = lang[lang.length - 1] || 1, id = `kw-${w.i}-${ti}-${Date.now() % 1e6}`, pts = q.map(m => `${m.x.toFixed(1)},${m.y.toFixed(1)}`).join(' ');
+        const strich = t.a === 'fahrt' ? '' : ` stroke-dasharray="${(CW * 0.35).toFixed(1)} ${(CW * 0.3).toFixed(1)}"`;
+        g.insertAdjacentHTML('beforeend', `<mask id="${id}" maskUnits="userSpaceOnUse" x="-99999" y="-99999" width="199999" height="199999"><polyline points="${pts}" fill="none" stroke="#fff" stroke-width="${(CW * 0.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${L} ${L}" stroke-dashoffset="${L}"/></mask>`
+          + `<polyline class="spur" data-art="${t.a}" mask="url(#${id})" points="${pts}" fill="none" stroke="${sk.farbe}" stroke-opacity=".35" stroke-width="${(CW * 0.3).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${strich}/>`);
+        const m = g.querySelector(`#${id} polyline`), schritte = q.length - 1, beginn = w.dauer * s0 / n, lauf = w.dauer * schritte / n;
+        laeufe.push(() => m.animate(lang.map((l, j) => ({ offset: j / (lang.length - 1), strokeDashoffset: L - l })), { delay: beginn, duration: Math.max(1, lauf), easing: 'linear', fill: 'both' }));
+        s0 += schritte;
+      });
+      laeufe.push(() => { if (svg && svg.animate) svg.animate(dreh, { duration: w.dauer, easing: 'linear', fill: 'forwards' }); });
+      laeufe.push(() => el.animate(w.punkte.map(m => ({ left: m.x + 'px', top: m.y + 'px' })), { duration: w.dauer, easing: 'linear', fill: 'forwards' }).finished);
+    });
     // Kamera braucht ihren Übergang, erst dann losfahren. Sicherheitsuhr: läuft die Animation nicht (Seite im Hintergrund),
     // gibt sie den Stand trotzdem frei.
-    // Drehung: je Schritt die Richtung (8 Kurse), über den kürzeren Weg; Drehung im ersten Drittel des Schritts
-    const n = weg.p.length - 1, kurse = [];
-    for (let j = 1; j <= n; j++) { const dr = Math.sign(weg.p[j][0] - weg.p[j - 1][0]), dc = Math.sign(weg.p[j][1] - weg.p[j - 1][1]); const h = DR.findIndex((x, q) => x === dr && DC[q] === dc); kurse.push(h < 0 ? (kurse.length ? kurse[kurse.length - 1] : 0) : h); }
-    const start = S.skipper[weg.i].kurs == null ? kurse[0] : S.skipper[weg.i].kurs;
-    let winkel = start * 45; const dreh = [{ offset: 0, transform: `rotate(${winkel}deg)` }];
-    kurse.forEach((h, j) => { let d = ((h * 45 - winkel) % 360 + 540) % 360 - 180; const a = winkel; winkel += d;
-      dreh.push({ offset: j / n, transform: `rotate(${a}deg)` }, { offset: Math.min(1, (j + 0.35) / n), transform: `rotate(${winkel}deg)` }); });
-    dreh.push({ offset: 1, transform: `rotate(${winkel}deg)` });
-    const svg = el && el.firstElementChild;
-    // Dan: Das Kielwasser wächst beim Absegeln direkt hinter der Yacht (Strich, der sich Feld für Feld aufzieht).
-    // Danach zeichnet der neue Stand die Spur aus dem Spielstand an derselben Stelle.
-    const farbe = S.skipper[weg.i].farbe, pts = punkte.map(m => `${m.x.toFixed(1)},${m.y.toFixed(1)}`).join(' ');
-    const laengen = [0]; for (let j = 1; j < punkte.length; j++) laengen.push(laengen[j - 1] + Math.hypot(punkte[j].x - punkte[j - 1].x, punkte[j].y - punkte[j - 1].y));
-    const L = laengen[laengen.length - 1] || 1;
-    ebeneEl.insertAdjacentHTML('afterbegin', `<g class="spuren spuren-neu"><polyline class="spur" data-art="fahrt" points="${pts}" fill="none" stroke="${farbe}" stroke-opacity=".35" stroke-width="${(CW * 0.3).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${L} ${L}" stroke-dashoffset="${L}"/></g>`);
-    const strich = ebeneEl.querySelector('.spuren-neu polyline');
-    setTimeout(() => {
-      if (strich && strich.animate) strich.animate(laengen.map((l, j) => ({ offset: j / (laengen.length - 1), strokeDashoffset: L - l })), { duration: dauer, easing: 'linear', fill: 'forwards' });
-      if (svg && svg.animate) svg.animate(dreh, { duration: dauer, easing: 'linear', fill: 'forwards' });
-      el.animate(punkte.map(m => ({ left: m.x + 'px', top: m.y + 'px' })), { duration: dauer, easing: 'linear', fill: 'forwards' }).finished.then(() => fertig('ja'), () => fertig('abgebrochen'));
-    }, 250);
+    setTimeout(() => { const fin = laeufe.map(f => f()).filter(x => x && x.then); Promise.all(fin).then(() => fertig('ja'), () => fertig('abgebrochen')); }, 250);
     setTimeout(() => fertig('nein (Sicherheitsuhr, Seite im Hintergrund?)'), 250 + dauer + 1500);
   }
 

@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219233956';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219234828';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -415,7 +415,7 @@
     const dr = Math.sign(r - vorletzt[0]), dc = Math.sign(c - vorletzt[1]);
     if (!sprung) for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;   // Sprung (Karte): Ausrichtung bleibt
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
-    if (sprung) spurDazu(sk, 'sprung', [[sk.pos.r, sk.pos.c], [r, c]]);
+    if (sprung) sprungSpur(sk, 'sprung', r, c);   // CR-09: auf dem kürzesten erlaubten Weg
     else if (sw) { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'fahrt', [[z.start.r, z.start.c]].concat(sw)); }
     else { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'gesetzt', [[z.start.r, z.start.c], [r, c]]); }   // ohne erlaubten Weg: gerade (gestrichelt)
     sk.pos = { r, c }; z.gezogen = true;
@@ -435,6 +435,22 @@
   /* Yacht schrittweise versetzen (Strom, Ausweichen, Grosser Belt). Liefert die Zahl der Schritte. */
   /* FR-04 (Dan): Kielwasser. Jede Bewegung einer Yacht bleibt als Abschnitt in sk.spur liegen, für die ganze Partie:
      { a: Art (fahrt|gesetzt|sprung|versetzt|sturm), p: [[r, c], …] vom Start- bis zum Zielfeld }. „Zurück“ kürzt sie wieder. */
+  /* CR-09 (Dan): Sprung/Sturm fahren sichtbar ab, auf dem kürzesten erlaubten Weg (G.landweg). Spur bleibt gestrichelt
+     (Art sprung/sturm), folgt aber Feld für Feld dem Weg; ohne Weg die Gerade. Der Bug zeigt danach in die letzte Richtung. */
+  function sprungSpur(sk, art, r, c) {
+    const w = G.landweg(sk.pos, { r, c });
+    if (w && w.length) {
+      spurDazu(sk, art, [[sk.pos.r, sk.pos.c]].concat(w));
+      const v = w.length > 1 ? w[w.length - 2] : [sk.pos.r, sk.pos.c], dr = Math.sign(r - v[0]), dc = Math.sign(c - v[1]);
+      for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
+    } else spurDazu(sk, art, [[sk.pos.r, sk.pos.c], [r, c]]);
+  }
+  /* Versetzung (Strom, Ausweichen): fester Weg in Kartenrichtung, Feld für Feld (für das Abdriften), ohne Kurs. */
+  function driftSpur(sk, h, r, c) {
+    const p = [[sk.pos.r, sk.pos.c]]; let { r: x, c: y } = sk.pos;
+    for (let k = 0; k < 60 && (x !== r || y !== c); k++) { x += DR[h]; y += DC[h]; p.push([x, y]); }
+    spurDazu(sk, 'versetzt', x === r && y === c ? p : [[sk.pos.r, sk.pos.c], [r, c]]);
+  }
   function spurDazu(sk, art, felder) {
     if (!sk.spur) sk.spur = [];
     const p = felder.filter((f, k) => k === 0 || f[0] !== felder[k - 1][0] || f[1] !== felder[k - 1][1]);
@@ -457,7 +473,7 @@
   function versetze(S, i, h, n) {
     const sk = S.skipper[i], r = sk.pos.r + DR[h] * n, c = sk.pos.c + DC[h] * n;
     if (!G.befahrbar(r, c) || (!G.hafenAuf(r, c) && G.besetzt(S, r, c, i))) return false;
-    spurDazu(sk, 'versetzt', [[sk.pos.r, sk.pos.c], [r, c]]);
+    driftSpur(sk, h, r, c);
     sk.pos = { r, c }; return true;
   }
   /* Kurs nach einem Zug vom Zugstart nach (r, c), wie setze() ihn bestimmt. */
@@ -601,7 +617,7 @@
      Gleich nahe Häfen und Kutterstag (044) brauchen einen Entscheid des Skippers (S.sturm.wahl). */
   function insHafen(S, i, name, felder) {
     const sk = S.skipper[i], h = G.hafenNach(name);
-    spurDazu(sk, 'sturm', [[sk.pos.r, sk.pos.c], [h.r, h.c]]);
+    sprungSpur(sk, 'sturm', h.r, h.c);
     sk.pos = { r: h.r, c: h.c };
     spiVerbrauchen(sk);
     ankunft(S, i, name);
@@ -639,7 +655,7 @@
     lasse(sk, '044');
     const dr = Math.sign(r - sk.pos.r), dc = Math.sign(c - sk.pos.c);
     for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
-    spurDazu(sk, 'sturm', [[sk.pos.r, sk.pos.c], [r, c]]);
+    sprungSpur(sk, 'sturm', r, c);
     sk.pos = { r, c };
     const h = G.hafenAuf(r, c); if (h) ankunft(S, i, h.n);
     S.sturm.folgen.push({ i, text: `${sk.name}: Kutterstag, 3 Felder statt Hafen.` });

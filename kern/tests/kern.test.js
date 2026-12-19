@@ -184,7 +184,9 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   if (gefunden) { let { X, h } = gefunden;
     X = P.anwenden(X, { typ: 'setzen', von: 'plan', r: h.r, c: h.c }); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
     const sk = X.skipper[0];
-    ok(sk.pos.r === h.r + 2 && sk.pos.c === h.c && sk.route[0].erreicht && sk.letzterHafen === h.n, `Strom in den Etappenhafen ${h.n}: Versetzung folgt, Etappe erreicht`); } }
+    ok(sk.pos.r === h.r + 2 && sk.pos.c === h.c && sk.route[0].erreicht && sk.letzterHafen === h.n, `Strom in den Etappenhafen ${h.n}: Versetzung folgt, Etappe erreicht`);
+    const vs = sk.spur[sk.spur.length - 1], kursVor = gefunden.X.skipper[0].kurs;
+    ok(vs.a === 'versetzt' && JSON.stringify(vs.p) === JSON.stringify([[h.r, h.c], [h.r + 1, h.c], [h.r + 2, h.c]]), 'CR-09: Strom als Versetzung Feld für Feld in Kartenrichtung (gestrichelt)'); } }
 { // Kein Ziel möglich: aussetzen. Mit 6 Feldern kommt das auf dem Plan nicht vor, deshalb mit vorgegebener Reichweite:
   // Das einzige erreichbare Feld liegt so, dass der Strom (009, Süd) auf Land versetzt.
   let land = null; for (let r = 0; r < G.R - 2 && !land; r++) for (let c = 0; c < G.C && !land; c++) if (G.befahrbar(r, c) && !G.hafenAuf(r, c) && !G.befahrbar(r + 2, c)) land = r * G.C + c;
@@ -331,6 +333,31 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   if (z.length) { const k = z[0], U = P.anwenden(T, { typ: 'setzen', von: 'plan', r: (k / G.C) | 0, c: k % G.C }), sp = U.skipper[0].spur[U.skipper[0].spur.length - 1];
     let erlaubt = true; for (let j = 1; j < sp.p.length; j++) { const dr = sp.p[j][0] - sp.p[j - 1][0], dc = sp.p[j][1] - sp.p[j - 1][1], h = [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1]].findIndex(([a, b]) => a === dr && b === dc); if (h < 0 || !G.schrittOffen(sp.p[j - 1][0], sp.p[j - 1][1], h)) erlaubt = false; }
     ok(sp.a !== 'fahrt' || erlaubt, 'Guldborgsund: der gefahrene Weg folgt Dans Richtungen'); } }
+
+// CR-09 (Dan): Kartensprung und Hafensprung fahren den kürzesten erlaubten Weg (Spur gestrichelt, Feld für Feld)
+{ const nachbar = p => p.every((q, j) => !j || Math.max(Math.abs(q[0] - p[j - 1][0]), Math.abs(q[1] - p[j - 1][1])) === 1);
+  const schritteOk = p => p.every((q, j) => { if (!j) return true; const h = [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1]].findIndex(([a, b]) => a === q[0] - p[j - 1][0] && b === q[1] - p[j - 1][1]); return h >= 0 && G.schrittOffen(p[j - 1][0], p[j - 1][1], h); });
+  // Weglänge = Distanz nach distanzen() (Schritte in Hafen/Durchfahrt gratis), für alle Häfen ab Kiel und ab offener See
+  let gleich = true, n = 0;
+  for (const von of [{ r: 36, c: 15 }, { r: 24, c: 26 }, { r: 15, c: 40 }]) { const d = G.distanzen(von, true);
+    for (const h of G.B.harbors) { const k = h.r * G.C + h.c; if (d[k] < 0) continue; const w = G.landweg(von, h); n++;
+      if (!w || !nachbar([[von.r, von.c]].concat(w)) || !schritteOk([[von.r, von.c]].concat(w))) { gleich = false; continue; }
+      let f = 0, p = [von.r, von.c]; for (const q of w) { const frei = (G.hafenAuf(p[0], p[1]) && G.hafenAuf(q[0], q[1]) && G.hafenAuf(p[0], p[1]).n === G.hafenAuf(q[0], q[1]).n) || (G.imDurchgang(p[0], p[1]) && G.imDurchgang(p[0], p[1]) === G.imDurchgang(q[0], q[1])); if (!frei) f++; p = q; }
+      if (f !== d[k]) gleich = false; } }
+  ok(gleich && n > 100, `landweg: zu ${n} Häfen ein erlaubter Weg, so lang wie die Distanz`);
+  ok(G.landweg({ r: 24, c: 26 }, { r: 2, c: 2 }) === null, 'landweg: ohne Weg (Land) null');
+  // 022: Sprung in den nächsten Hafen
+  let K = P.neuePartie({ seed: 21, streng: true }); K.skipper[0].pos = { r: 24, c: 26 }; K.zug.start = { r: 24, c: 26 }; K.skipper[0].spiMast = false; K.karteStapel = ['022'].concat(K.karteStapel.filter(x => x !== '022'));
+  K = P.anwenden(K, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); const nh = G.naechsteHaefen({ r: 24, c: 26 }, true);
+  K = P.anwenden(K, { typ: 'karte', von: 'plan', wahl: nh.haefen[0] }); const sp = K.skipper[0].spur[K.skipper[0].spur.length - 1];
+  ok(sp.a === 'sprung' && sp.p.length === G.landweg({ r: 24, c: 26 }, G.hafenNach(nh.haefen[0])).length + 1 && nachbar(sp.p) && schritteOk(sp.p), '022: Sprung fährt den Weg Feld für Feld, Spur gestrichelt (sprung)');
+  // Sturm: beide Yachten auf See laufen ihren Hafen auf dem Weg an
+  let T = P.neuePartie({ seed: 21, streng: true }); T.skipper[0].pos = { r: 24, c: 26 }; T.zug.start = { r: 24, c: 26 }; T.skipper[1].pos = { r: 26, c: 24 }; T.skipper.forEach(s => { s.spiMast = false; });
+  const id = P.WINDKARTEN.find(k => k.sturm === 'alle').id; T.windStapel = [id].concat(T.windStapel.filter(x => x !== id));
+  T = P.anwenden(P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 5 }), { typ: 'fertig', von: 'plan' });
+  const st = T.skipper.map(s => s.spur[s.spur.length - 1]);
+  ok(st.every(x => x && x.a === 'sturm' && x.p.length > 2 && nachbar(x.p) && schritteOk(x.p)) && T.skipper.every((s, i) => s.pos.r === st[i].p[st[i].p.length - 1][0] && s.pos.c === st[i].p[st[i].p.length - 1][1]), 'Sturm: beide Yachten fahren ihren Hafen Feld für Feld an');
+  ok(T.skipper.every((s, i) => { const p = st[i].p, a = p[p.length - 2], b = p[p.length - 1]; return [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1]][s.kurs].join() === [b[0] - a[0], b[1] - a[1]].join(); }), 'Sturm: Bug zeigt danach in die letzte Richtung'); }
 
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }
