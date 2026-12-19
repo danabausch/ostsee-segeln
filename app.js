@@ -110,6 +110,7 @@
           </g></svg>
         </div>
       </div>
+      <div class="wurfzone" id="wurfzone" aria-hidden="true"><div class="wurf-schatten"></div><div class="wuerfel3d">${[1, 2, 3, 4, 5, 6].map(n => `<div class="wuerfel-flaeche f${n}">${augenHtml(n)}</div>`).join('')}</div></div>
       <div class="hud" id="hud"></div>
       <div class="karten-buehne" id="buehne"><div class="kartenhalter" id="kartenhalter"></div></div>
       ${HOT ? '<aside class="handkante" id="handkante" data-zustand="offen"></aside><div id="ueber"></div>' : ''}
@@ -309,6 +310,7 @@
     const siegKnopf = HOT && z.phase === 'sieg' && siegVersteckt
       ? `<button type="button" class="rundknopf" data-aktion="sieg-zeigen" aria-label="Sieger zeigen" title="Sieger zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0zM12 13v4M8 20h8M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/></svg></button>` : '';
     const koppelnKnopf = rtcPlan ? `<button type="button" class="rundknopf" data-aktion="koppeln" aria-label="Handys koppeln" title="Handys koppeln"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button>` : '';
+    const klackKnopf = `<button type="button" class="rundknopf" data-aktion="klack" aria-pressed="${klackAn}" aria-label="Würfelgeräusch ${klackAn ? 'an' : 'aus'}" title="Würfelgeräusch ${klackAn ? 'ausschalten' : 'einschalten'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/>${klackAn ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg></button>`;
     const neuKnopf = HOT ? `<button type="button" class="rundknopf" data-aktion="neues-spiel" aria-label="Neues Spiel" title="Neues Spiel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg></button>` : '';
     hudEl.innerHTML = `
       <div class="seitenleiste">
@@ -317,7 +319,7 @@
         </button>
         <button type="button" class="rundknopf" data-aktion="zoom" aria-pressed="${S.zoom}" aria-label="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}" title="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${S.zoom ? '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>' : '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>'}</svg>
-        </button>${siegKnopf}${koppelnKnopf}${neuKnopf}
+        </button>${siegKnopf}${klackKnopf}${koppelnKnopf}${neuKnopf}
       </div>
       <div class="kante kante-unten">${unten.map(i => marke(S.skipper[i], i)).join('')}${tafelUnten ? tafel : ''}</div>
       ${gegen ? `<div class="kante kante-oben">${oben.map(i => marke(S.skipper[i], i)).join('')}${!tafelUnten ? tafel : ''}</div>` : ''}`;
@@ -334,8 +336,73 @@
     else if (letzteMeldung === 0) letzteMeldung = -1;   // erster Stand: alte Meldung nicht wiederholen
     if (HOT) { renderHotseat(); kameraNachZustand(); }
     roseEinpassen();
+    // FR-01: Bei jedem neuen Wurf fällt der 3D-Würfel auf den Plan (Augenzahl aus dem Kern)
+    // (neue Partie oder erstes Zeichnen: kein Würfel; nur ein neuer Wurf derselben Partie)
+    if (!ipadWurf || ipadWurf.id !== S.id) ipadWurf = { id: S.id, nr: z.wurfNr };
+    else if (ipadWurf.nr !== z.wurfNr) { ipadWurf.nr = z.wurfNr; if (z.augen) wuerfelFaellt(z.augen); }
     if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
   }
+
+  /* ---------- FR-01: 3D-Würfel auf dem iPad (Optik IMPECCABLE in wuerfel.css) ---------- */
+  let ipadWurf = null, wurfUhren = [];
+  let klackAn = localStorage.getItem('ostsee-klack') !== 'aus';
+  // Endwinkel je Augenzahl (Übergabe IMPECCABLE): Grundwinkel + volle Umdrehungen
+  const WURF_ZIEL = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] };
+  function landepunkt() {
+    // Freies Wasser auf dem Bildschirm: nicht unter Handkante, Seitenleiste, Windrose; weit weg von Yachten und Zielpunkten
+    const hk = HOT && handEl && ipad.dataset.hand ? handEl.offsetHeight : 0, hkOben = HOT && ipad.hasAttribute('data-hand-oben');
+    const y0 = (hkOben ? hk : 0) + 70, y1 = VH - (hkOben ? 0 : hk) - 70, x0 = 100, x1 = VW - 70;
+    const rose = { ol: [0, 0], or: [VW, 0], ul: [0, VH - (hkOben ? 0 : hk)], ur: [VW, VH - (hkOben ? 0 : hk)] }[roseEcke];
+    const marken = S.skipper.map(s => mitte(s.pos.r, s.pos.c)).concat((S.zug.ziele || []).map(k => mitte((k / C) | 0, k % C)))
+      .map(m => [kamera.tx + m.x * kamera.s, kamera.ty + m.y * kamera.s]);
+    let best = null, bw = -1e9;
+    for (let y = y0; y <= y1; y += 24) for (let x = x0; x <= x1; x += 24) {
+      if (Math.hypot(x - rose[0], y - rose[1]) < 190) continue;
+      const px = (x - kamera.tx) / kamera.s, py = (y - kamera.ty) / kamera.s;
+      const c = Math.floor((px / BW - B.cell.x0) / B.cell.w), r = Math.floor((py / BH - B.cell.y0) / B.cell.h);
+      if (G.feld(r, c) !== '.') continue;
+      let frei = 1e9; for (const [mx, my] of marken) frei = Math.min(frei, Math.hypot(x - mx, y - my));
+      const wert = Math.min(frei, 260) - 0.25 * Math.hypot(x - VW / 2, y - (y0 + y1) / 2);
+      if (wert > bw) { bw = wert; best = [x, y]; }
+    }
+    return best || [VW / 2, (y0 + y1) / 2];
+  }
+  function wuerfelFaellt(n) {
+    const zone = $('#wurfzone', ipad); if (!zone || !WURF_ZIEL[n]) return;
+    wurfUhren.forEach(clearTimeout); wurfUhren = [];
+    zone.classList.remove('wirft', 'liegt', 'weg');
+    const [zx, zy] = landepunkt(), gegen = S.sitz === 'gegen' && S.aktiv === 1;
+    const zuf = (a, b) => a + Math.random() * (b - a);
+    const rx = WURF_ZIEL[n][0] + 360 * (2 + (Math.random() * 2 | 0)), ry = WURF_ZIEL[n][1] + 360 * (1 + (Math.random() * 2 | 0));
+    Object.entries({ '--sx': zx + zuf(-120, 120) + 'px', '--sy': (gegen ? -90 : VH + 90) + 'px', '--zx': zx + 'px', '--zy': zy + 'px',
+      '--rx': rx + 'deg', '--ry': ry + 'deg', '--rz': zuf(-20, 20) + 'deg' }).forEach(([k, v]) => zone.style.setProperty(k, v));
+    void zone.offsetWidth;
+    zone.classList.add('wirft');
+    if (klackAn) { wurfUhren.push(setTimeout(() => ton.klack(1), 680), setTimeout(() => ton.klack(0.5), 1170)); }
+    wurfUhren.push(setTimeout(() => { zone.classList.remove('wirft'); zone.classList.add('liegt'); }, 1500));
+    wurfUhren.push(setTimeout(() => { zone.classList.remove('liegt'); zone.classList.add('weg'); }, 4500));
+  }
+
+  /* Geräusche ohne Dateien (WebAudio): „Klack“ am iPad, Klappern im Becher am iPhone.
+     iOS gibt Ton erst nach einer Berührung frei: Der erste Tipp auf die Seite schaltet ihn frei. */
+  const ton = (() => {
+    let ctx = null;
+    const holen = () => { if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+    const knall = (staerke, dauer, frequenz) => {
+      const c = holen(); if (!c || c.state !== 'running') return;
+      const n = Math.floor(c.sampleRate * dauer), puffer = c.createBuffer(1, n, c.sampleRate), d = puffer.getChannelData(0);
+      for (let k = 0; k < n; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / n, 4);
+      const q = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      q.buffer = puffer; f.type = 'bandpass'; f.frequency.value = frequenz; f.Q.value = 1.2; g.gain.value = staerke;
+      q.connect(f); f.connect(g); g.connect(c.destination); q.start();
+    };
+    addEventListener('pointerdown', holen, { once: true, capture: true });
+    return {
+      frei: holen,
+      klack: (s) => knall(0.9 * s, 0.06, 1800),
+      klapper: () => { knall(0.5, 0.03, 3200); setTimeout(() => knall(0.35, 0.025, 2600), 45 + Math.random() * 40); }
+    };
+  })();
 
   /* Schwebende Windrose (Dans Wunsch, Optik IMPECCABLE in styles.css): sitzt in einer der 4 Ecken.
      Bei jedem Zugwechsel rückt sie in die Ecke, die am weitesten von der aktiven Yacht entfernt ist
@@ -344,6 +411,11 @@
   function setzeRoseEcke(el, ecke) {
     if (!el) return;
     const alt = roseEcke; roseEcke = ecke;
+    if (!el._steht) {   // erstes Setzen nach dem Aufbau: ohne Gleiten gleich in die richtige Ecke
+      el._steht = true; el.style.transition = 'none';
+      el.classList.remove('ecke-ol', 'ecke-or', 'ecke-ul', 'ecke-ur'); el.classList.add('ecke-' + ecke);
+      void el.offsetWidth; el.style.transition = ''; return;
+    }
     el.classList.remove('ecke-ol', 'ecke-or', 'ecke-ul', 'ecke-ur'); el.classList.add('ecke-' + ecke);
     if (alt !== ecke) { el.classList.add('rastet'); clearTimeout(el._rastet); el._rastet = setTimeout(() => el.classList.remove('rastet'), 300); }
   }
@@ -612,6 +684,69 @@
   /* =========================================================
      iPHONE
      ========================================================= */
+  /* ---------- FR-01: iPhone als Würfelbecher ----------
+     Ablauf: „Würfelbecher nehmen“ (einmal pro Spiel: Erlaubnis für den Bewegungssensor) → schütteln, bis der
+     Balken voll ist (Klappern) → umdrehen (Kopf oder Display nach unten) → Wurf mit der Würfellogik des Kerns.
+     Gehört nur zur Hand auf dem eigenen iPhone; „Lieber tippen“ würfelt immer sofort. */
+  const becher = { zustand: 'bereit', ladung: 0, key: null, erlaubt: false, aus: false };
+  let schwere = null, bezug = null, letzterStoss = 0, volleZeit = 0, sensorUhr = null;
+  const becherMoeglich = () => MODUS === 'hand' && typeof DeviceMotionEvent !== 'undefined' && !becher.aus;
+  const becherDran = () => !!(S && S.zug && S.skipper[handNr] && S.aktiv === handNr && S.zug.phase === 'start');
+  function becherHtml(spiZeile, extra, bergen) {
+    const key = S.id + ':' + S.zugNr + ':' + S.zug.wurfNr;
+    if (becher.key !== key) Object.assign(becher, { key, ladung: 0, zustand: becher.erlaubt ? 'schuetteln' : 'bereit' });
+    const T = {
+      bereit: ['Du bist am Zug', `${spiZeile} Würfle mit dem iPhone als Becher.`],
+      schuetteln: ['Schütteln', 'Schüttle das iPhone wie einen Würfelbecher, bis der Balken voll ist.'],
+      voll: ['Jetzt umdrehen', 'Dreh das iPhone um: Kopf nach unten oder Display nach unten.'],
+      leer: ['Gewürfelt', 'Der Würfel rollt auf dem iPad.']
+    }[becher.zustand];
+    return `<section class="steuerstand becher-ansicht" data-becher="${becher.zustand}"><h2>${T[0]}</h2><p class="zeile">${T[1]}</p>${extra}
+      <div class="becher-feld"><div class="becher"><svg viewBox="0 0 124 146" aria-hidden="true"><path d="M20 22h84l-11 112a9 9 0 0 1-9 8H40a9 9 0 0 1-9-8Z" fill="#96DAFD"/><path d="M20 22h84l-2 16H22Z" fill="#fff" opacity=".55"/><rect x="13" y="12" width="98" height="14" rx="7" fill="#fff"/><path d="M33 66h58M36 102h52" stroke="#2C2CA0" stroke-width="4" stroke-linecap="round" stroke-dasharray="7 7"/></svg></div></div>
+      <div class="becher-ladung" role="progressbar" aria-label="Geschüttelt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${becher.ladung}" style="--ladung:${becher.ladung}%"><i></i></div>
+      <div class="knoepfe">${bergen}${becher.zustand === 'bereit' ? '<button type="button" class="knopf knopf-gelb" data-aktion="becher">Würfelbecher nehmen</button>' : ''}</div>
+      <button type="button" class="becher-tippen" data-aktion="wuerfeln">Lieber tippen: sofort würfeln</button></section>`;
+  }
+  async function becherNehmen() {
+    ton.frei();   // Ton im Gestenkontext freischalten (iOS)
+    try {
+      if (typeof DeviceMotionEvent.requestPermission === 'function') {
+        const antwort = await DeviceMotionEvent.requestPermission();
+        if (antwort !== 'granted') { becher.aus = true; zeichneHand(handNr); return; }
+      }
+    } catch (_) { becher.aus = true; zeichneHand(handNr); return; }   // ohne HTTPS oder abgelehnt: Tippen bleibt
+    becher.erlaubt = true; becher.zustand = 'schuetteln'; becher.ladung = 0;
+    if (!becherNehmen.an) { addEventListener('devicemotion', bewegung); becherNehmen.an = true; }
+    // Liefert das Gerät keine Bewegungsdaten (z. B. Computer), zurück zum Tippen
+    clearTimeout(sensorUhr); sensorUhr = setTimeout(() => { if (!schwere) { becher.aus = true; zeichneHand(handNr); } }, 1500);
+    zeichneHand(handNr);
+  }
+  function becherDom() { return document.querySelector('#phone-' + handNr + ' .becher-ansicht'); }
+  function bewegung(e) {
+    const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+    schwere = schwere ? { x: schwere.x * 0.85 + a.x * 0.15, y: schwere.y * 0.85 + a.y * 0.15, z: schwere.z * 0.85 + a.z * 0.15 } : { x: a.x, y: a.y, z: a.z };
+    if (!becherDran() || becher.aus) return;   // nicht dran: Schütteln zählt nicht
+    const t = performance.now(), l = e.acceleration;
+    const stoss = l && l.x != null ? Math.hypot(l.x, l.y, l.z) : Math.hypot(a.x - schwere.x, a.y - schwere.y, a.z - schwere.z);
+    if (becher.zustand === 'schuetteln' && stoss > 11 && t - letzterStoss > 110) {
+      letzterStoss = t; becher.ladung = Math.min(100, becher.ladung + 9); ton.klapper();
+      const sek = becherDom();
+      if (sek) {
+        const b = sek.querySelector('.becher'), lad = sek.querySelector('.becher-ladung');
+        b.classList.add('rappelt'); clearTimeout(b._uhr); b._uhr = setTimeout(() => b.classList.remove('rappelt'), 200);
+        lad.style.setProperty('--ladung', becher.ladung + '%'); lad.setAttribute('aria-valuenow', becher.ladung);
+      }
+      if (becher.ladung >= 100) { becher.zustand = 'voll'; bezug = { ...schwere }; volleZeit = t; zeichneHand(handNr); }
+    } else if (becher.zustand === 'voll' && t - volleZeit > 250) {
+      const n = Math.hypot(schwere.x, schwere.y, schwere.z), n0 = Math.hypot(bezug.x, bezug.y, bezug.z);
+      const cos = (schwere.x * bezug.x + schwere.y * bezug.y + schwere.z * bezug.z) / (n * n0 || 1);
+      if (cos > 0.8) bezug = { x: bezug.x * 0.95 + schwere.x * 0.05, y: bezug.y * 0.95 + schwere.y * 0.05, z: bezug.z * 0.95 + schwere.z * 0.05 };   // ruhige Haltung nachführen
+      else if (cos < -0.4) {   // umgedreht (mehr als ~115°): Wurf
+        becher.zustand = 'leer'; zeichneHand(handNr);
+        handAktion(handNr, { typ: 'wuerfeln', vorgabe: vorgabe() });
+      }
+    }
+  }
   const letzterWurf = {};
   function rolltJetzt(i) {
     const z = S.zug, dran = i === S.aktiv;
@@ -712,6 +847,7 @@
         const belt = P.kannBelt(S) ? `<p class="zeile">Grosse Belt-Passage: vor dem Würfeln 3 Felder nach Nord oder Süd?</p><div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="nord">3 nach Nord</button><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="sued">3 nach Süd</button></div>` : '';
         const ziel = naechstesZiel(sk);
         const kiel = !ziel ? '<p class="zeile">Alle Etappen gesegelt: zurück nach Kiel.</p>' : '';
+        if (!hot && becherMoeglich()) return becherHtml(spiZeile, kiel + angebotHtml(i) + nyhavnHtml(i) + belt, bergen);
         return `<section class="steuerstand"><h2>Du bist am Zug</h2><p class="zeile">${spiZeile}</p>${kiel}${angebotHtml(i)}${nyhavnHtml(i)}${belt}
           <div class="knoepfe">${bergen}
           <button type="button" class="knopf knopf-gelb" data-aktion="wuerfeln">Würfeln</button></div></section>`;
@@ -857,6 +993,8 @@
       handManuell = { k, z: jetzt === 'offen' ? 'zu' : 'offen' }; zeichneAlles();
     }
     else if (a === 'los') planAktion({ typ: 'los' });
+    else if (a === 'klack') { klackAn = !klackAn; localStorage.setItem('ostsee-klack', klackAn ? 'an' : 'aus'); if (klackAn) ton.klack(1); zeichneAlles(); }
+    else if (a === 'becher') becherNehmen();
     else if (a === 'plan-ansehen') { siegVersteckt = true; zeichneAlles(); }
     else if (a === 'sieg-zeigen') { siegVersteckt = false; zeichneAlles(); }
     else if (a === 'neues-spiel') { startOffen = true; startWahl = null; zeichneAlles(); }
