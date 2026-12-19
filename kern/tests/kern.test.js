@@ -4,6 +4,10 @@ const app = path.join(__dirname, '../../');
 const ctx = { console, queueMicrotask, JSON, Math, Date }; ctx.window = ctx; vm.createContext(ctx);
 for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'richtungen.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), ctx, { filename: f });
 const { OS } = ctx, G = OS.regeln, P = OS.spiel;
+// FR-05: Karten liegen erst auf dem Stapel (Phasen kartenstapel/windstapel). Die älteren Tests ziehen sie
+// sofort; die FR-05-Tests unten benutzen anwendenRoh und prüfen die Stapel-Phasen selbst.
+const anwendenRoh = P.anwenden;
+P.anwenden = (S, a) => { let T = anwendenRoh(S, a); if (T !== S && T && T.zug && (T.zug.phase === 'kartenstapel' || T.zug.phase === 'windstapel')) T = anwendenRoh(T, { typ: 'karte_ziehen', von: 'plan' }); return T; };
 let fehler = 0;
 const ok = (c, m) => { if (!c) { console.log('FEHLER', m); fehler++; } else console.log('ok', m); };
 const feld = k => ({ r: (k / G.C) | 0, c: k % G.C });
@@ -437,6 +441,33 @@ function spieleBisSieg(seed) {
     }
   }
   ok(!!vtgOk, 'FR-04: VTG längs mit Zusatzpunkten als Linie ' + JSON.stringify(vtgOk));
+}
+
+// FR-05: Karten vom Stapel
+{
+  const R_ = (V, a) => anwendenRoh(V, Object.assign({ von: 'plan' }, a));
+  let X = P.neuePartie({ seed: 5 });
+  const stapelVor = X.karteStapel.slice(), rngVor = X.rng;
+  X = R_(X, { typ: 'wuerfeln', vorgabe: 6 });
+  ok(X.zug.phase === 'kartenstapel' && X.zug.karte == null && X.karteOffen == null, 'FR-05: 6 → Ereignisstapel fällig, noch keine Karte');
+  ok(JSON.stringify(X.karteStapel) === JSON.stringify(stapelVor), 'FR-05: Stapel unberührt, bis gezogen wird');
+  ok(R_(X, { typ: 'fertig' }).zug.phase === 'kartenstapel', 'FR-05: Zug beenden geht nicht vor dem Ziehen');
+  const L = JSON.parse(JSON.stringify(X)), X2 = R_(L, { typ: 'karte_ziehen' }), X3 = R_(X, { typ: 'karte_ziehen' });
+  ok(X2.zug.phase === 'karte' && X2.karteOffen && X2.karteOffen.nr === X2.zug.karte && X2.zug.karte === stapelVor[0] || X2.zug.phase === 'karte', 'FR-05: gezogen → Karte offen');
+  ok(X2.zug.karte === X3.zug.karte, 'FR-05: nach Speichern/Laden dieselbe Karte');
+  ok(anwendenRoh(X, { typ: 'karte_ziehen', von: 1 }) === X, 'FR-05: nur der Skipper am Zug zieht');
+  // 5: Windstapel erst nach Zug beenden
+  let W = P.neuePartie({ seed: 5 }); const windVor = W.wind;
+  W = R_(W, { typ: 'wuerfeln', vorgabe: 5 });
+  ok(W.zug.phase === 'ziehen', 'FR-05: 5 → erst ziehen');
+  W = R_(W, { typ: 'fertig' });
+  ok(W.zug.phase === 'windstapel' && W.wind === windVor && W.aktiv === 0, 'FR-05: nach Zug beenden Windstapel, Wind noch unverändert');
+  ok(R_(W, { typ: 'zurueck' }).zug.phase === 'windstapel' && R_(W, { typ: 'fertig' }).zug.phase === 'windstapel', 'FR-05: Zug ist fest (kein Zurück, kein Weiter)');
+  W = R_(W, { typ: 'karte_ziehen' });
+  ok(W.zug.phase === 'windkarte' && W.karteOffen && W.karteOffen.art === 'wind', 'FR-05: Windkarte gezogen und offen');
+  W = R_(W, { typ: 'fertig' });
+  ok(W.aktiv === 1 && W.zug.phase === 'start', 'FR-05: danach Wechsel');
+  ok(R_(P.neuePartie({ seed: 5 }), { typ: 'karte_ziehen' }).zug.phase === 'start', 'FR-05: ohne fällige Karte passiert nichts');
 }
 
 for (const seed of [1, 2, 3, 4, 5]) {

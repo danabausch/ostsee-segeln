@@ -854,3 +854,119 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
 .yacht-knoepfe[data-seite="links"]::before{right:-7px;top:50%;margin-top:-7px;transform:rotate(-135deg)}
 .yacht-knoepfe[data-seite="unten"]::before{top:-7px;left:50%;margin-left:-7px;transform:rotate(135deg)}
 .yacht-knoepfe[data-seite="oben"]::before{bottom:-7px;left:50%;margin-left:-7px;transform:rotate(-45deg)}
+
+/* =========================================================
+   FR-05 · KARTENSTAPEL, KARTEN GRÖSSER, NEUE WINDKARTE, WINDKOMPASS
+   Windrose als Bild: assets/windrose-hell.svg (weiss, für Marine),
+   windrose-dunkel.svg (marine, für Himmelblau), windrose-kompass.svg (im Kompass).
+   Markup Stapel (DEV, in #ipad):
+   <div class="kartenstapel" data-art="ereignis|wind" data-zustand="kommt|bereit|weg"
+        style="--x:{px};--y:{px};--dreh:0deg|180deg">
+     <div class="stapel-karte"></div><div class="stapel-karte"></div><div class="stapel-karte"></div>
+     <button type="button" class="stapel-oben" aria-label="Ereigniskarte ziehen"></button>
+     <span class="stapel-schild">Ereigniskarte ziehen</span>
+   </div>
+   Gezogen wird auf dem iPad per Wisch über den Stapel ODER Antippen (Dan); nicht auf dem iPhone, kein Knopf in der Handleiste.
+   Beim Wischen: .stapel-oben bekommt .zieht und style.translate = "dx dy"; > ca. 50 px oder ein Tipp (< 6 px) zieht, dazwischen federt sie zurück.
+   ========================================================= */
+.kartenstapel{
+  position:absolute;left:var(--x);top:var(--y);width:210px;height:158px;z-index:13;
+  transform:rotate(var(--dreh,0deg));transition:transform .45s var(--ease);
+}
+.kartenstapel[data-art="wind"]{width:200px;height:150px}
+.kartenstapel .stapel-karte,.kartenstapel .stapel-oben{
+  position:absolute;inset:0;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,.35);
+  background-repeat:no-repeat;background-position:center;background-size:auto 86%;
+}
+.kartenstapel .stapel-karte:nth-child(1){translate:6px -6px;rotate:3deg}
+.kartenstapel .stapel-karte:nth-child(2){translate:4px -4px;rotate:-2deg}
+.kartenstapel .stapel-karte:nth-child(3){translate:2px -2px;rotate:1deg}
+.kartenstapel[data-art="ereignis"] :is(.stapel-karte,.stapel-oben){
+  background-color:var(--marine);
+  box-shadow:inset 0 0 0 5px var(--marine),inset 0 0 0 6.5px #fff,inset 0 0 0 9.5px var(--marine),inset 0 0 0 10.5px #fff,0 2px 6px rgba(0,0,0,.35);
+}
+.kartenstapel[data-art="wind"] :is(.stapel-karte,.stapel-oben){
+  background-color:var(--himmel);
+  box-shadow:inset 0 0 0 5px var(--himmel),inset 0 0 0 6.5px var(--marine),inset 0 0 0 9.5px var(--himmel),inset 0 0 0 10.5px var(--marine),0 2px 6px rgba(0,0,0,.35);
+}
+.kartenstapel[data-art="ereignis"] .stapel-oben{background-image:url(assets/windrose-hell.svg)}
+.kartenstapel[data-art="wind"] .stapel-oben{background-image:url(assets/windrose-dunkel.svg)}
+.kartenstapel .stapel-oben{border:0;padding:0;cursor:grab;touch-action:none;transition:translate .35s var(--ease)}
+.kartenstapel .stapel-oben::after{position:absolute;left:50%;bottom:8%;translate:-50% 0;padding:0 6px;font:700 12px/1.2 var(--zahl);letter-spacing:.18em}
+.kartenstapel[data-art="ereignis"] .stapel-oben::after{content:"EREIGNIS";color:#fff;background:var(--marine)}
+.kartenstapel[data-art="wind"] .stapel-oben::after{content:"WIND";color:var(--marine);background:var(--himmel)}
+.kartenstapel .stapel-oben.zieht{cursor:grabbing;transition:none;box-shadow:0 14px 30px rgba(0,0,0,.4)}
+.kartenstapel .stapel-schild{
+  position:absolute;left:50%;top:-38px;translate:-50% 0;white-space:nowrap;pointer-events:none;
+  background:var(--tinte);color:#fff;border-radius:12px;padding:5px 12px;font:600 14px var(--ui);
+}
+.kartenstapel[data-art="wind"] .stapel-schild{top:auto;bottom:-38px}
+.kartenstapel:has(.zieht) .stapel-schild{visibility:hidden}
+.kartenstapel[data-zustand="kommt"]{animation:stapel-kommt .45s var(--ease) both}
+.kartenstapel[data-art="wind"][data-zustand="kommt"]{animation-name:stapel-kommt-wind}
+@keyframes stapel-kommt{from{translate:0 120px;opacity:0}to{translate:0 0;opacity:1}}
+@keyframes stapel-kommt-wind{from{translate:-60px -20px;opacity:0}to{translate:0 0;opacity:1}}
+.kartenstapel[data-zustand="bereit"] .stapel-oben:not(.zieht){animation:stapel-lockt 1.6s ease-in-out 2}
+@keyframes stapel-lockt{0%,100%{translate:0 0}45%{translate:0 -10px}}
+.kartenstapel[data-zustand="weg"]{translate:0 160px;opacity:0;visibility:hidden;transition:translate .4s var(--ease),opacity .3s ease,visibility 0s .4s}
+.kartenstapel[data-art="wind"][data-zustand="weg"]{translate:-40px -160px}
+/* Flug vom Stapel in die Mitte, dabei dreht die Karte auf (.vom-stapel ca. 1,2 s) */
+.karten-buehne.vom-stapel.offen .kartenhalter > *{animation:karte-vom-stapel .7s var(--ease) both}
+@keyframes karte-vom-stapel{
+  from{transform:translate(var(--von-x,0px),var(--von-y,0px)) scale(.29) perspective(1400px) rotateY(-90deg)}
+  to{transform:none}
+}
+
+/* Karten offen: 4:3, 25 % grösser; beim Öffnen dreht die Karte auf */
+.karten-buehne{container-type:size}
+/* höchstens 720 px, aber immer ganz im freien Platz über/unter der Handkante */
+.ereigniskarte{width:min(720px, 92cqw, calc((100cqh - 32px) * 4 / 3))}
+.karten-buehne.offen:not(.vom-stapel) .kartenhalter > :is(.ereigniskarte,.windkarte[data-art]){animation:karte-auf .55s var(--ease)}
+@keyframes karte-auf{from{transform:perspective(1400px) rotateY(-90deg) scale(.7)}to{transform:none}}
+
+/* Neue Windkarte (data-art = dreh | sturm); die alte .windkarte .rahmen bleibt gültig, bis DEV umstellt.
+   <div class="windkarte" data-art="dreh|sturm">
+     <div class="wk-band">Windkarte | Sturmwarnung</div>
+     <div class="wk-inhalt">
+       <div class="wk-rose"><svg class="wk-bogen" viewBox="-110 -110 220 220" aria-hidden="true">{Bogen, nur bei dreh}</svg></div>
+       <div class="wk-text"><h3>{titel}</h3><p>{text}</p>{folgen}</div>
+     </div>
+   </div> */
+.windkarte[data-art]{
+  width:min(720px, 92cqw, calc((100cqh - 32px) * 4 / 3));aspect-ratio:4/3;container-type:inline-size;padding:0;box-sizing:border-box;border-radius:10px;overflow:hidden;
+  background:var(--himmel);color:var(--tinte);border:6px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35);
+  display:flex;flex-direction:column;
+}
+.windkarte[data-art] .wk-band{background:var(--marine);color:#fff;padding:2.2cqw 3.9cqw;font:700 3cqw/1 var(--zahl);letter-spacing:.14em;text-transform:uppercase}
+.windkarte[data-art="sturm"] .wk-band{background:#C8103F}
+.windkarte[data-art] .wk-inhalt{flex:1;display:flex;align-items:center;gap:4.2cqw;padding:3.3cqw 5cqw;min-height:0}
+.windkarte[data-art] .wk-rose{position:relative;flex:none;width:34.7cqw;height:34.7cqw;background:url(assets/windrose-dunkel.svg) center/contain no-repeat}
+.windkarte[data-art="sturm"] .wk-rose{width:27.8cqw;height:27.8cqw}
+.windkarte[data-art] .wk-bogen{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.windkarte[data-art] .wk-text{display:flex;flex-direction:column;gap:1.7cqw;min-width:0}
+.windkarte[data-art] h3{margin:0;font:700 6.9cqw/1 var(--zahl);color:var(--tinte)}
+.windkarte[data-art] p{margin:0;font:500 3.3cqw/1.3 var(--ui);color:var(--tinte);max-width:none}
+.windkarte[data-art="sturm"] h3{font-size:5.6cqw}
+.windkarte[data-art="sturm"] p{font-size:2.65cqw}
+.windkarte[data-art] .sturm-folgen{font:700 2.65cqw/1.3 var(--ui);color:var(--tinte)}
+/* auf dem iPhone (Kartenblatt) schmal und ohne festes Format */
+.kartenblatt .windkarte[data-art]{width:auto;aspect-ratio:auto;margin:20px 20px 0}
+.kartenblatt .windkarte[data-art] .wk-inhalt{gap:16px;padding:16px 18px}
+.kartenblatt .windkarte[data-art] .wk-rose{width:110px;height:110px}
+.kartenblatt .windkarte[data-art] h3{font-size:30px}
+.kartenblatt .windkarte[data-art] p{font-size:16px}
+
+/* Windkompass mit der neuen Rose: hell im Marine-Kreis, N O S W weiss in Barlow Condensed
+   (wie die Rose auf dem Plan, dort dunkelblau), Pfeil darüber */
+.windrose-scheibe{background:var(--marine) url(assets/windrose-kompass.svg) center/72% no-repeat}
+.windrose-scheibe::before{display:none}
+.windrose-scheibe span{font:700 14px/1 var(--zahl);color:#fff;letter-spacing:0}
+.windrose-scheibe .wr-n{top:3px}
+.windrose-scheibe .wr-s{bottom:3px}
+.windrose-scheibe .wr-w{left:5px}
+.windrose-scheibe .wr-o{right:5px}
+
+@media (prefers-reduced-motion: reduce){
+  .kartenstapel,.kartenstapel .stapel-oben{transition:none}
+  .kartenstapel[data-zustand],.kartenstapel .stapel-oben,.karten-buehne.offen .kartenhalter > *{animation:none}
+}

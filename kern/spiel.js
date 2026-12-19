@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219205546';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219210224';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -313,8 +313,15 @@
   }
   /* Wurf normal auswerten: 6 → Ereigniskarte, sonst ziehen. */
   function nachDemWurf(S) {
+    const z = S.zug;
+    // FR-05: Bei einer 6 ist eine Ereigniskarte fällig. Gezogen wird sie erst, wenn der Skipper sie auf dem iPad
+    // vom Stapel nimmt (Aktion karte_ziehen). Bis dahin bleiben Stapel und Zufall unberührt.
+    if (z.augen === 6) { z.phase = 'kartenstapel'; S.zoom = false; return; }
+    rechne(S); z.phase = 'ziehen'; S.zoom = true;
+  }
+  function ereigniskarteZiehen(S) {
     const sk = aktiv(S), z = S.zug;
-    if (z.augen === 6) {
+    {
       z.karte = ziehe(S, 'karteStapel', 'karteAblage');
       sk.karten++;
       const k = ereigniskarte(z.karte);
@@ -322,9 +329,22 @@
       z.phase = 'karte';
       S.karteOffen = { art: 'ereignis', nr: z.karte };
       log(S, `Ereigniskarte <b>${esc(k.titel)}</b>: ${esc(k.anweisung)}`);
-    } else {
-      rechne(S); z.phase = 'ziehen'; S.zoom = true;
     }
+  }
+  // FR-05: Windkarte vom Stapel (fällig nach „Zug beenden“ mit einer 5)
+  function windkarteZiehen(S) {
+    const z = S.zug;
+    const k = windkarte(ziehe(S, 'windStapel', 'windAblage'));
+    z.windkarte = k.id; z.phase = 'windkarte'; S.zoom = false;
+    if (k.dreh) S.wind = (S.wind + k.dreh + 8) % 8; else S.wind = k.setze;
+    S.karteOffen = { art: 'wind', id: k.id };
+    log(S, `Windkarte: <b>${k.titel}</b>. Wind jetzt aus ${RICHTUNG[S.wind]}.`);
+    if (k.sturm) stuerme(S, k);
+  }
+  function karteVomStapel(S) {
+    const z = S.zug;
+    if (z.phase === 'kartenstapel') ereigniskarteZiehen(S);
+    else if (z.phase === 'windstapel') windkarteZiehen(S);
   }
 
   function besetztFuerYacht(S, r, c) {
@@ -577,7 +597,7 @@
 
   function zugFertig(S) {
     const sk = aktiv(S), z = S.zug;
-    if (['start', 'karte', 'sieg', 'ausweichen', 'wartewahl', 'warten'].includes(z.phase)) return;
+    if (['start', 'karte', 'sieg', 'ausweichen', 'wartewahl', 'warten', 'kartenstapel', 'windstapel'].includes(z.phase)) return;
     if (z.phase === 'windkarte' && S.sturm && S.sturm.wahl && S.sturm.wahl.length) return;   // erst alle Sturm-Entscheide
     // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
     // Eine 5 dreht trotzdem den Wind, eine Ereigniskarte gilt wie gezogen.
@@ -593,12 +613,8 @@
       if (z.phase === 'aussetzen' && sk.aussetzen > 0) sk.aussetzen--;
       if (istSieg(sk)) { z.phase = 'sieg'; S.karteOffen = null; S.zoom = false; log(S, `<b>${esc(sk.name)} ist zurück in Kiel und gewinnt!</b>`); return; }
       if (z.augen === 5 && !z.warten && (z.phase === 'ziehen' || z.phase === 'gesetzt')) {
-        const k = windkarte(ziehe(S, 'windStapel', 'windAblage'));
-        z.windkarte = k.id; z.phase = 'windkarte'; S.zoom = false;
-        if (k.dreh) S.wind = (S.wind + k.dreh + 8) % 8; else S.wind = k.setze;
-        S.karteOffen = { art: 'wind', id: k.id };
-        log(S, `Windkarte: <b>${k.titel}</b>. Wind jetzt aus ${RICHTUNG[S.wind]}.`);
-        if (k.sturm) stuerme(S, k);
+        // FR-05: Der Zug ist fest; der Windstapel erscheint, gezogen wird mit karte_ziehen
+        z.phase = 'windstapel'; S.zoom = false; S.karteOffen = null;
         return;
       }
     }
@@ -657,7 +673,7 @@
   }
 
   /* ---------- Rechte ---------- */
-  const ZUG = new Set(['los', 'wuerfeln', 'karte', 'setzen', 'fahren', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten', 'wegsegeln']);
+  const ZUG = new Set(['los', 'wuerfeln', 'karte', 'karte_ziehen', 'setzen', 'fahren', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten', 'wegsegeln']);
   const EIGEN = new Set(['spi_setzen', 'spi_bergen', 'route', 'ablegen', 'tausch', 'angebot_ende', 'sturm_hafen', 'sturm_setzen', 'nyhavn']);
   function erlaubt(S, a) {
     if (a.von === 'plan') return true;
@@ -679,6 +695,7 @@
       case 'los': break;
       case 'wuerfeln': wuerfeln(S, a.vorgabe); break;
       case 'karte': karteAusfuehren(S, a.wahl); break;
+      case 'karte_ziehen': karteVomStapel(S); break;
       case 'setzen':
         if (S.zug.phase === 'ziehen' || S.zug.phase === 'gesetzt') {
           // Gelber Punkt (Checkbox an): auf dem günstigsten Weg dorthin fahren, sonst wie früher direkt setzen

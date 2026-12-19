@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219205546';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219210224';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -122,6 +122,7 @@
       ${HOT ? '<aside class="handkante" id="handkante" data-zustand="offen"></aside><div id="ueber"></div>' : ''}
       <div class="meldung" id="meldung" role="status" aria-live="polite"></div>`;
     planEl = $('#plan', ipad); ebeneEl = $('#ebene', ipad); windEl = $('#windrose .windrose-pfeil', ipad); hudEl = $('#hud', ipad);
+    stapelEl = null;
     buehneEl = $('#buehne', ipad); meldungEl = $('#meldung', ipad); handEl = $('#handkante', ipad); ueberEl = $('#ueber', ipad);
     buehneEl.addEventListener('click', () => { if (fachKarte) { fachKarte = null; return zeichneAlles(); } planAktion({ typ: 'karte_schliessen' }); });
     windWinkel = null;
@@ -359,6 +360,94 @@
       <button type="button" class="knopf knopf-gelb" data-aktion="fertig">Zug beenden</button>`;
   }
 
+  /* ---------- FR-05: Karten vom Stapel ziehen (iPad) ----------
+     Der Stapel ist nur da, solange eine Karte fällig ist (Phase kartenstapel bzw. windstapel). Gezogen wird auf dem
+     iPad per Wisch über die oberste Karte (> 50 px) oder Antippen (< 6 px), dazwischen federt sie zurück (Dan).
+     Erst dann zieht der Kern (karte_ziehen). Kein Knopf auf dem iPhone oder in der Handleiste.
+     Markup und Optik: IMPECCABLE (styles.css „FR-05 · KARTENSTAPEL“):
+       .kartenstapel[data-art=ereignis|wind][data-zustand=kommt|bereit|weg] style="--x;--y;--dreh"
+         > .stapel-karte ×3, button.stapel-oben, span.stapel-schild
+     Nach dem Ziehen: .karten-buehne.vom-stapel mit --von-x/--von-y (Flug in die Mitte).
+     Lage leicht änderbar: stapelOrt() liefert die linke obere Ecke in #ipad-px (FR-06/FR-07 können das ändern). */
+  const STAPEL = { ereignis: { w: 210, h: 158 }, wind: { w: 200, h: 150 }, abstand: 18, ueberKante: 16, wisch: 50, tipp: 6 };
+  let stapelEl = null, stapelZuletzt = null;
+  function stapelOrt(art) {
+    const gegen = S.sitz === 'gegen' && S.aktiv === 1, g = STAPEL[art];
+    const ip = ipad.getBoundingClientRect(), sc = ip.width / VW || 1;
+    if (art === 'wind') {   // seitlich neben der Windrose, zur Planmitte hin, 18 px Abstand
+      const r = $('#windrose', ipad).getBoundingClientRect();
+      const links = (r.left - ip.left) / sc, rechts = (r.right - ip.left) / sc, my = (r.top + r.height / 2 - ip.top) / sc;
+      const nachRechts = (links + rechts) / 2 < VW / 2;
+      // nicht aus dem iPad ragen: oben mindestens 14 px, unten über der Leiste (IMPECCABLE)
+      const leisteU = HOT && handEl && !ipad.hasAttribute('data-hand-oben') ? handEl.getBoundingClientRect().height / sc : 0;
+      const y = Math.min(Math.max(14, my - g.h / 2), VH - leisteU - 14 - g.h);
+      return { x: nachRechts ? rechts + STAPEL.abstand : links - STAPEL.abstand - g.w, y, w: g.w, h: g.h, dreh: gegen ? 180 : 0 };
+    }
+    // Ereignis: an der Tischkante des Skippers am Zug, rechts aus seiner Sicht, 16 px über der Leiste
+    const leiste = HOT && handEl ? handEl : $(gegen ? '.kante-oben' : '.kante-unten', ipad);
+    const kante = leiste ? leiste.getBoundingClientRect().height / sc : 70;
+    const oben = gegen || (HOT && ipad.hasAttribute('data-hand-oben'));
+    return oben ? { x: STAPEL.abstand, y: kante + STAPEL.ueberKante, w: g.w, h: g.h, dreh: gegen ? 180 : 0 }
+      : { x: VW - STAPEL.abstand - g.w, y: VH - kante - STAPEL.ueberKante - g.h, w: g.w, h: g.h, dreh: 0 };
+  }
+  function stapelZeichnen() {
+    const z = S && S.zug, art = z && z.phase === 'kartenstapel' ? 'ereignis' : z && z.phase === 'windstapel' ? 'wind' : null;
+    if (!art) {
+      if (stapelEl && stapelEl.dataset.zustand !== 'weg') {   // gezogen: gleitet hinaus, die offene Karte fliegt in die Mitte
+        const el = stapelEl; el.dataset.zustand = 'weg'; stapelEl = null;
+        setTimeout(() => el.remove(), 600);
+        if (stapelZuletzt && S && S.karteOffen) {
+          const o = stapelZuletzt;
+          buehneEl.style.setProperty('--von-x', (o.x + o.w / 2 - VW / 2) + 'px'); buehneEl.style.setProperty('--von-y', (o.y + o.h / 2 - VH / 2) + 'px');
+          buehneEl.classList.remove('vom-stapel'); void buehneEl.offsetWidth; buehneEl.classList.add('vom-stapel');
+          clearTimeout(buehneEl._stapel); buehneEl._stapel = setTimeout(() => buehneEl.classList.remove('vom-stapel'), 1200);
+        }
+      }
+      stapelZuletzt = null;
+      return;
+    }
+    if (!stapelEl || stapelEl.dataset.art !== art || !stapelEl.isConnected) {
+      if (stapelEl) stapelEl.remove();
+      const name = art === 'wind' ? 'Windkarte' : 'Ereigniskarte';
+      stapelEl = document.createElement('div');
+      stapelEl.className = 'kartenstapel'; stapelEl.dataset.art = art; stapelEl.dataset.zustand = 'kommt';
+      stapelEl.innerHTML = `<div class="stapel-karte"></div><div class="stapel-karte"></div><div class="stapel-karte"></div>
+        <button type="button" class="stapel-oben" aria-label="${name} ziehen"></button><span class="stapel-schild">${name} ziehen</span>`;
+      ipad.insertBefore(stapelEl, $('#hud', ipad));
+      bindeStapel(stapelEl);
+      const el = stapelEl; setTimeout(() => { if (el.dataset.zustand === 'kommt') el.dataset.zustand = 'bereit'; }, 450);
+    }
+    const o = stapelOrt(art); stapelZuletzt = o;
+    stapelEl.style.setProperty('--x', o.x + 'px'); stapelEl.style.setProperty('--y', o.y + 'px'); stapelEl.style.setProperty('--dreh', o.dreh + 'deg');
+  }
+  function bindeStapel(el) {
+    const oben = el.querySelector('.stapel-oben');
+    let zug = null;
+    oben.addEventListener('pointerdown', e => {
+      e.stopPropagation(); e.preventDefault();
+      zug = { id: e.pointerId, x: e.clientX, y: e.clientY, weit: 0 };
+      try { oben.setPointerCapture(e.pointerId); } catch (_) { /* */ }
+      oben.classList.add('zieht');
+    });
+    oben.addEventListener('pointermove', e => {
+      if (!zug || e.pointerId !== zug.id) return;
+      const sc = ipad.getBoundingClientRect().width / VW || 1;
+      let dx = (e.clientX - zug.x) / sc, dy = (e.clientY - zug.y) / sc;
+      zug.weit = Math.hypot(dx, dy);
+      if (el.style.getPropertyValue('--dreh') === '180deg') { dx = -dx; dy = -dy; }   // gedrehter Stapel: Karte folgt dem Finger
+      oben.style.translate = `${dx}px ${dy}px`;
+    });
+    const los = e => {
+      if (!zug || e.pointerId !== zug.id) return;
+      const war = zug; zug = null;
+      oben.classList.remove('zieht'); oben.style.translate = '';
+      // Wisch (> 50 px) oder Antippen (< 6 px) zieht; dazwischen federt sie zurück. Abbruch durch iOS zählt nur als Tipp.
+      if ((war.weit > STAPEL.wisch && e.type === 'pointerup') || war.weit < STAPEL.tipp) planAktion({ typ: 'karte_ziehen' });
+    };
+    oben.addEventListener('pointerup', los); oben.addEventListener('pointercancel', los);
+    oben.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); });   // gezogen wird über pointerup, nicht doppelt
+  }
+
   function bindePlan() {
     let start = null, geste = null;
     // FR-04: Kurslinie hat Vorrang vor dem Verschieben der Karte.
@@ -368,7 +457,7 @@
     // nur ein früheres Loslassen oder echtes Ziehen.
     const TOL = 14;
     ipad.addEventListener('pointerdown', e => {
-      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe')) return;
+      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel')) return;
       kursPruefen();
       const z = S.zug, f = zelleBei(e), fac = planEl.getBoundingClientRect().width / BW;
       const R0 = Math.max(30, CW * fac * 0.9);   // Trefferradius in Bildschirm-px
@@ -402,7 +491,7 @@
     // Langer Druck: kein Kontextmenü (Bild sichern, Auswahl) über dem Plan, solange die Linie gilt
     ipad.addEventListener('contextmenu', e => { if (linieAktiv() && !e.target.closest('.hud > *, .handkante')) e.preventDefault(); });
     ipad.addEventListener('pointerdown', e => {
-      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe')) return;
+      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel')) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
       try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
     });
@@ -453,6 +542,7 @@
       el.classList.toggle('aktiv', i === S.aktiv);
     });
     yachtKnoepfe();
+    stapelZeichnen();
     // Wind: Pfeil zeigt, wohin der Wind weht
     const ziel = (S.wind * 45 + 180) % 360;
     if (windWinkel === null) windWinkel = ziel;
@@ -558,6 +648,8 @@
     const rose = { ol: [0, 0], or: [VW, 0], ul: [0, VH - (hkOben ? 0 : hk)], ur: [VW, VH - (hkOben ? 0 : hk)] }[roseEcke];
     const marken = S.skipper.map(s => mitte(s.pos.r, s.pos.c)).concat((S.zug.ziele || []).map(k => mitte((k / C) | 0, k % C)))
       .map(m => [kamera.tx + m.x * kamera.s, kamera.ty + m.y * kamera.s]);
+    // FR-05: nicht auf den Kartenstapel (bei einer 6 liegt er schon da)
+    if (S.zug.phase === 'kartenstapel' || S.zug.phase === 'windstapel') { const o = stapelOrt(S.zug.phase === 'windstapel' ? 'wind' : 'ereignis'); for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) marken.push([o.x + fx * o.w, o.y + fy * o.h]); }
     let best = null, bw = -1e9;
     for (let y = y0; y <= y1; y += 24) for (let x = x0; x <= x1; x += 24) {
       if (Math.hypot(x - rose[0], y - rose[1]) < 190) continue;
@@ -691,6 +783,8 @@
     if (z.phase === 'wartewahl') { gross = `Wurf ${z.augen}`; klein += ' · Wartefeld'; knoepfe = warteKnoepfe(z); }
     if (z.phase === 'warten') { gross = `Wurf ${z.augen}`; klein += ` · Wartefeld, Wurf ${z.warten} von 3`; knoepfe = warteKnoepfe(z); }
     if (z.phase === 'windkarte') gross = 'Wind dreht';
+    if (z.phase === 'kartenstapel') gross = '6 · Karte ziehen';
+    if (z.phase === 'windstapel') gross = '5 · Windkarte ziehen';
     if (z.phase === 'sieg') gross = 'gewinnt!';
     return `<div class="wurftafel"><span class="punkt" style="width:14px;height:14px;border-radius:50%;background:${sk.farbe};box-shadow:0 0 0 2px #fff"></span>
       <div class="tafel-text"><small>${klein}</small><strong>${gross}</strong></div>${knoepfe}</div>`;
@@ -712,9 +806,21 @@
   function ereignisKarte(k) {
     return `<img class="ereigniskarte" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)} ${esc(k.anweisung)}">`;
   }
+  // FR-05: neue Windkarte (Optik IMPECCABLE): Band, Rose mit gelbem Bogen für Richtung und Grösse der Drehung
+  function windBogen(d) {
+    const th = d * Math.PI / 4, ex = 93 * Math.sin(th), ey = -93 * Math.cos(th), gross = Math.abs(d) > 4 ? 1 : 0, sw = d > 0 ? 1 : 0;
+    const pfad = `M0,-93 A93,93 0 ${gross} ${sw} ${ex.toFixed(2)},${ey.toFixed(2)}`;
+    const t = sw ? [Math.cos(th), Math.sin(th)] : [-Math.cos(th), -Math.sin(th)], n = [Math.sin(th), -Math.cos(th)];
+    const pt = (a, b) => `${(ex + a * t[0] + b * n[0]).toFixed(2)},${(ey + a * t[1] + b * n[1]).toFixed(2)}`;
+    return `<path d="${pfad}" stroke="#0E2A47" stroke-width="15" fill="none" stroke-linecap="round"/><path d="${pfad}" stroke="#FFD42A" stroke-width="10" fill="none" stroke-linecap="round"/>`
+      + `<polygon points="${pt(16, 0)} ${pt(-2, 11)} ${pt(-2, -11)}" fill="#FFD42A" stroke="#0E2A47" stroke-width="2.5" stroke-linejoin="round"/>`;
+  }
   function windKarte(k) {
     const folgen = k.sturm && S.sturm ? `<p class="sturm-folgen">${S.sturm.folgen.map(f => esc(f.text)).join('<br>')}</p>` : '';
-    return `<div class="windkarte"><div class="rahmen"><h3>${esc(k.titel)}</h3><p>${esc(k.text)}</p>${folgen}</div></div>`;
+    const dreh = !k.sturm && k.dreh;
+    return `<div class="windkarte" data-art="${k.sturm ? 'sturm' : 'dreh'}"><div class="wk-band">${k.sturm ? 'Sturmwarnung' : 'Windkarte'}</div>
+      <div class="wk-inhalt"><div class="wk-rose"><svg class="wk-bogen" viewBox="-110 -110 220 220" aria-hidden="true">${dreh ? windBogen(k.dreh) : ''}</svg></div>
+      <div class="wk-text"><h3>${esc(k.titel)}</h3><p>${esc(k.text)}</p>${folgen}</div></div></div>`;
   }
 
   let meldungTimer;
@@ -781,7 +887,7 @@
       gross = 'Ausweichen';
       knoepfe = ausweichZiele().map(t => `<button type="button" class="knopf ${t.ok ? 'knopf-gelb' : 'knopf-hell'}" data-aktion="ausweichen" data-wert="${t.seite}">${t.seite === 'backbord' ? 'Backbord' : 'Steuerbord'}${t.ok ? '' : ' (aussetzen)'}</button>`).join('');
     }
-    else gross = { start: 'ist am Zug', aussetzen: 'setzt aus', karte: 'Ereigniskarte', windkarte: 'Wind dreht', nichts: 'Zug beenden', ausweichen: 'Ausweichen', sieg: 'gewinnt!' }[z.phase] || '';
+    else gross = { start: 'ist am Zug', aussetzen: 'setzt aus', karte: 'Ereigniskarte', kartenstapel: 'Karte ziehen', windstapel: 'Windkarte ziehen', windkarte: 'Wind dreht', nichts: 'Zug beenden', ausweichen: 'Ausweichen', sieg: 'gewinnt!' }[z.phase] || '';
     const zeile = `<div class="hk-zeile"><span class="punkt" style="background:${sk.farbe}"></span><div class="tafel-text"><small>Runde ${S.runde} · ${esc(sk.name)}${z.augen ? ' · Wurf ' + z.augen : ''}${z.spi ? ' · unter Spi' : ''}</small><strong>${gross}</strong></div>
       <button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}Logbuch</button>${knoepfe}</div>`;
     const d = G.distanzen(sk.pos);
@@ -1295,6 +1401,11 @@
           <div class="knoepfe">${bergen}
           <button type="button" class="knopf knopf-gelb" data-aktion="wuerfeln">Würfeln</button></div></section>`;
       }
+      case 'kartenstapel':   // FR-05: Karte liegt noch auf dem Stapel (iPad)
+        return `<section class="steuerstand"><div class="gross"><div class="wuerfel${rollt ? ' rollt' : ''}">${augenHtml(6)}</div><div class="felder">6<small>Ereigniskarte</small></div></div>
+          <p class="zeile">${hot ? 'Zieh die oberste Karte vom Stapel auf dem Plan.' : 'Zieh die oberste Karte auf dem iPad vom Stapel.'}</p></section>`;
+      case 'windstapel':
+        return `<section class="steuerstand"><h2>Der Wind dreht</h2><p class="zeile">Eine 5: ${hot ? 'Zieh die Windkarte vom Stapel neben der Windrose.' : 'Zieh die Windkarte auf dem iPad vom Stapel.'}</p></section>`;
       case 'karte': {
         const w = z.wirkung, k = P.ereigniskarte(z.karte);
         const gross = `<div class="gross"><div class="wuerfel${rollt ? ' rollt' : ''}">${augenHtml(6)}</div><div class="felder">6<small>Ereigniskarte aufgedeckt</small></div></div>`;
@@ -1588,7 +1699,7 @@
     document.body.appendChild(wb);
   }
 
-  /* Szenen zum Anschauen einzelner Zustände: ?szene=ziehen|gesetzt|karte|wind|sturm|kutterstag|gegen|wechsel|sieg|start */
+  /* Szenen zum Anschauen einzelner Zustände: ?szene=ziehen|gesetzt|karte|stapel|wind|windstapel|sturm|kutterstag|gegen|wechsel|sieg|start */
   if (szene && planSitzung) {
     const A = a => planSitzung.aktion(a), Z = () => planSitzung.zustand();
     const ersterZug = vorgabeWurf => { A({ typ: 'wuerfeln', vorgabe: vorgabeWurf }); const zz = Z().zug.ziele, z = zz[zz.length >> 1]; A({ typ: 'setzen', r: (z / C) | 0, c: z % C }); };
@@ -1596,15 +1707,17 @@
     if (szene === 'karte' || szene === 'gegen') {
       // Karte 034 oben auf den Stapel legen (nur für die Szene)
       const S0 = Z(); S0.karteStapel = ['034'].concat(S0.karteStapel.filter(x => x !== '034'));
-      A({ typ: 'spi_setzen', skipper: S0.aktiv }); A({ typ: 'wuerfeln', vorgabe: 6 });
+      A({ typ: 'spi_setzen', skipper: S0.aktiv }); A({ typ: 'wuerfeln', vorgabe: 6 }); A({ typ: 'karte_ziehen' });
     }
+    if (szene === 'stapel') A({ typ: 'wuerfeln', vorgabe: 6 });   // FR-05: Ereignisstapel liegt bereit
+    if (szene === 'windstapel') { ersterZug(5); A({ typ: 'fertig' }); }
     if (szene === 'ziehen') A({ typ: 'wuerfeln', vorgabe: 4 });
     if (szene === 'gesetzt') ersterZug(4);
     if (szene === 'wechsel') { ersterZug(3); A({ typ: 'fertig' }); }
     if (szene === 'wind' || szene === 'sturm' || szene === 'kutterstag') {
       const S0 = Z(), id = szene === 'sturm' ? P.WINDKARTEN.find(k => k.sturm === 'Fehmarnbelt').id : szene === 'kutterstag' ? P.WINDKARTEN.find(k => k.sturm === 'alle').id : 6;
       S0.windStapel = [id].concat(S0.windStapel.filter(x => x !== id));
-      ersterZug(5); A({ typ: 'fertig' });
+      ersterZug(5); A({ typ: 'fertig' }); A({ typ: 'karte_ziehen' });
     }
     if (szene === 'sieg') {
       const S0 = Z(); S0.skipper[0].route.forEach(x => { x.erreicht = true; });
