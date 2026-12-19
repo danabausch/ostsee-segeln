@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219171638';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219171707';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -1090,13 +1090,11 @@
     const el = document.createElement('div');
     el.className = 'app-stand' + (abweichend ? ' warnung' : '');
     el.setAttribute('role', abweichend ? 'alert' : 'note');
-    if (abweichend) {
+    if (abweichend) {   // Gestaltung: .app-stand / .app-stand.warnung in styles.css (IMPECCABLE)
       el.textContent = 'App unvollständig aktualisiert – bitte mit Netz neu öffnen';
       el.title = 'Stand ' + lesbar + '. Abweichende Dateien: ' + abweichend;
-      el.style.cssText = 'position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));translate:-50% 0;z-index:200;padding:8px 14px;border-radius:10px;background:#F81B50;color:#fff;font:600 14px/1.3 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.35);text-align:center;max-width:90vw';
     } else {
       el.textContent = 'Stand ' + lesbar;
-      el.style.cssText = 'position:fixed;left:max(6px,env(safe-area-inset-left));bottom:max(3px,env(safe-area-inset-bottom));z-index:200;padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.6);color:rgba(14,42,71,.75);font:500 10px/1.4 system-ui,sans-serif;pointer-events:none';
     }
     document.body.appendChild(el);
   })();
