@@ -79,6 +79,19 @@
        transform:rotateZ(var(--rz)) translateZ(0px) rotateX(var(--rx)) rotateY(var(--ry))}
 }
 
+/* FR-06 · geparkt: nach 4 s gleitet der Würfel in halber Grösse an die Windrose und bleibt dort,
+   bis neu gewürfelt wird. JS setzt .geparkt und --zx/--zy auf den Parkplatz (Mitte, #ipad-px). */
+.wurfzone.geparkt{transition:perspective-origin .5s var(--ease)}
+.wurfzone.geparkt .wuerfel3d,.wurfzone.geparkt .wurf-schatten{visibility:visible}
+.wurfzone.geparkt .wuerfel3d{
+  transform:rotateZ(var(--rz)) translateZ(0) rotateX(var(--rx)) rotateY(var(--ry)) scale(.5);
+  transition:left .5s var(--ease), top .5s var(--ease), transform .5s var(--ease);
+}
+.wurfzone.geparkt .wurf-schatten{
+  transform:translate(3px, 5px) scale(.5);
+  transition:left .5s var(--ease), top .5s var(--ease), transform .5s var(--ease);
+}
+
 /* Flächen: weisser Würfel, Augen in Tinte, Kanten leicht gerundet */
 .wuerfel-flaeche{
   position:absolute; inset:0; background:#fff; border-radius:14px;
@@ -148,5 +161,6 @@
 
 @media (prefers-reduced-motion: reduce){
   .wurfzone.wirft .wuerfel3d,.wurfzone.wirft .wurf-schatten{animation:none}
+  .wurfzone.geparkt,.wurfzone.geparkt .wuerfel3d,.wurfzone.geparkt .wurf-schatten{transition:none}
   .becher-wuerfel.rappelt,.becher-ansicht[data-becher="genug"] .becher-wuerfel::after{animation:none}
 }

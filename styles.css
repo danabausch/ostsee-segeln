@@ -970,3 +970,64 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
   .kartenstapel,.kartenstapel .stapel-oben{transition:none}
   .kartenstapel[data-zustand],.kartenstapel .stapel-oben,.karten-buehne.offen .kartenhalter > *{animation:none}
 }
+
+/* =========================================================
+   FR-07 · HANDLEISTE AUSGEBLENDET, MENÜ IM KOPF, WISCH ZUM EINBLENDEN (Hot-Seat iPad)
+   Markup (DEV):
+   #ipad[data-hand="versteckt"]           Leiste ganz weg (neuer Zustand neben offen/zu)
+   .handkante[data-zustand="versteckt"]   fährt aus dem Bild; beim Ziehen .handkante.zieht + style.translate (JS)
+   <button class="leisten-griff" data-aktion="leiste" aria-label="Logbuch einblenden" [data-oben] [data-stupst]>
+     <i></i><small>LOGBUCH</small>
+   </button>                               Griffzone 260 × 44 mittig an der Tischkante des Skippers am Zug
+   <button class="knopf knopf-gelb kante-wuerfeln" data-aktion="wuerfeln" [data-oben]>Würfeln</button>
+                                           nur Hot-Seat ohne gekoppelte iPhones, nur bei versteckter Leiste
+   Kopf der offenen Leiste:
+   <div class="hk-kopf"> … <div class="hk-menue">{.rundknopf × 5}{label.reich-schalter}</div>{Plan frei} </div>
+   data-stupst: zu Beginn jedes Zuges setzen und nach ca. 3 s entfernen (stupst zweimal).
+   ========================================================= */
+.handkante[data-zustand="versteckt"]{transform:translateY(100%);box-shadow:none;pointer-events:none}
+.handkante.oben[data-zustand="versteckt"]{transform:rotate(180deg) translateY(100%)}
+.handkante.zieht{transition:none}
+
+/* Griff „LOGBUCH“: weisser Balken mit kleinem Schild, gut lesbar auf Wasser und Land */
+.leisten-griff{
+  position:absolute;left:50%;bottom:0;translate:-50% 0;z-index:13;
+  width:260px;height:44px;border:0;padding:0 0 8px;background:none;cursor:grab;touch-action:none;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;
+}
+.leisten-griff[data-oben]{bottom:auto;top:0;rotate:180deg}
+.leisten-griff i{display:block;width:72px;height:7px;border-radius:4px;background:var(--marine);box-shadow:0 0 0 2px #fff,0 1px 4px rgba(0,0,0,.4)}
+.leisten-griff small{
+  font:700 12px/1 var(--zahl);letter-spacing:.16em;color:#fff;
+  background:var(--marine);border-radius:8px;padding:4px 8px 3px;box-shadow:0 0 0 2px #fff;
+}
+.leisten-griff:focus-visible{outline:3px solid var(--gelb);outline-offset:-3px;border-radius:12px}
+.leisten-griff[data-stupst] :is(i,small){animation:griff-stupst 1.4s var(--ease) 2}
+.leisten-griff[data-stupst] small{animation-delay:.05s}
+@keyframes griff-stupst{0%,100%{transform:none}35%{transform:translateY(-9px)}60%{transform:translateY(1px)}}
+.ipad:not([data-hand="versteckt"]) .leisten-griff{opacity:0;pointer-events:none}
+
+/* Würfeln an der Tischkante (Hot-Seat, Leiste versteckt) */
+.kante-wuerfeln{
+  position:absolute;right:18px;bottom:14px;z-index:12;height:50px;padding:0 26px;font-size:18px;
+  box-shadow:0 0 0 2px var(--tinte),0 4px 12px rgba(0,0,0,.3);
+}
+.kante-wuerfeln[data-oben]{bottom:auto;top:14px;right:auto;left:18px;rotate:180deg}
+.ipad:not([data-hand="versteckt"]) .kante-wuerfeln{display:none}
+
+/* Menü im Kopf der Leiste: kleinere Rundknöpfe und der Schalter flach im Kopf */
+.hk-menue{display:flex;align-items:center;gap:6px;margin-left:auto}
+.hk-menue .rundknopf{width:40px;height:40px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.hk-menue .rundknopf svg{width:21px;height:21px}
+.hk-menue .reich-schalter{margin:0 0 0 4px;min-height:40px;padding:4px 10px 4px 6px;box-shadow:0 1px 4px rgba(0,0,0,.25);max-width:none;font-size:12px}
+.hk-menue .reich-schalter input{width:22px;height:22px}
+.hk-kopf:has(.hk-menue) .lb-wind{margin-left:12px}
+.handkante .hk-kopf{touch-action:none}   /* Kopf ist auch Griffzone zum Zuwischen */
+
+/* Lagen, wenn die Leiste versteckt ist: Windrose über dem Würfeln-Knopf, Karten über die ganze Höhe */
+.ipad[data-hand="versteckt"]{--rose-unten:76px}
+.ipad[data-hand="versteckt"][data-hand-oben]{--rose-unten:var(--rose-rand);--rose-oben:76px}
+
+@media (prefers-reduced-motion: reduce){
+  .leisten-griff[data-stupst] :is(i,small){animation:none}
+}

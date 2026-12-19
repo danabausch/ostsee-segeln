@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219210440';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219210635';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -631,7 +631,8 @@
     roseEinpassen();
     // FR-01: Bei jedem neuen Wurf fällt der 3D-Würfel auf den Plan (Augenzahl aus dem Kern)
     // (neue Partie oder erstes Zeichnen: kein Würfel; nur ein neuer Wurf derselben Partie)
-    if (!ipadWurf || ipadWurf.id !== S.id) ipadWurf = { id: S.id, nr: z.wurfNr };
+    if (wuerfelParkt) wuerfelParken();   // FR-06: kleiner Würfel an der Rose (auch nach Neuaufbau des iPads)
+    if (!ipadWurf || ipadWurf.id !== S.id) { if (ipadWurf) { wuerfelParkt = false; const zn = $('#wurfzone', ipad); if (zn) zn.classList.remove('wirft', 'liegt', 'weg', 'geparkt'); } ipadWurf = { id: S.id, nr: z.wurfNr }; }
     else if (ipadWurf.nr !== z.wurfNr) { ipadWurf.nr = z.wurfNr; if (z.augen) wuerfelFaellt(z.augen); }
     if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
   }
@@ -641,38 +642,38 @@
   let klackAn = localStorage.getItem('ostsee-klack') !== 'aus';
   // Endwinkel je Augenzahl (Übergabe IMPECCABLE): Grundwinkel + volle Umdrehungen
   const WURF_ZIEL = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] };
+  // FR-06 (Dan): Der Würfel landet in der Mitte des gerade sichtbaren Spielplans (ohne Handkante); 4 s darf er Felder verdecken.
   function landepunkt() {
-    // Freies Wasser auf dem Bildschirm: nicht unter Handkante, Seitenleiste, Windrose; weit weg von Yachten und Zielpunkten
     const hk = HOT && handEl && ipad.dataset.hand ? handEl.offsetHeight : 0, hkOben = HOT && ipad.hasAttribute('data-hand-oben');
-    const y0 = (hkOben ? hk : 0) + 70, y1 = VH - (hkOben ? 0 : hk) - 70, x0 = 100, x1 = VW - 70;
-    const rose = { ol: [0, 0], or: [VW, 0], ul: [0, VH - (hkOben ? 0 : hk)], ur: [VW, VH - (hkOben ? 0 : hk)] }[roseEcke];
-    const marken = S.skipper.map(s => mitte(s.pos.r, s.pos.c)).concat((S.zug.ziele || []).map(k => mitte((k / C) | 0, k % C)))
-      .map(m => [kamera.tx + m.x * kamera.s, kamera.ty + m.y * kamera.s]);
-    // FR-05: nicht auf den Kartenstapel (bei einer 6 liegt er schon da)
-    if (S.zug.phase === 'kartenstapel' || S.zug.phase === 'windstapel') { const o = stapelOrt(S.zug.phase === 'windstapel' ? 'wind' : 'ereignis'); for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) marken.push([o.x + fx * o.w, o.y + fy * o.h]); }
-    let best = null, bw = -1e9;
-    for (let y = y0; y <= y1; y += 24) for (let x = x0; x <= x1; x += 24) {
-      if (Math.hypot(x - rose[0], y - rose[1]) < 190) continue;
-      const px = (x - kamera.tx) / kamera.s, py = (y - kamera.ty) / kamera.s;
-      const c = Math.floor((px / BW - B.cell.x0) / B.cell.w), r = Math.floor((py / BH - B.cell.y0) / B.cell.h);
-      if (G.feld(r, c) !== '.') continue;
-      let frei = 1e9; for (const [mx, my] of marken) frei = Math.min(frei, Math.hypot(x - mx, y - my));
-      const wert = Math.min(frei, 260) - 0.25 * Math.hypot(x - VW / 2, y - (y0 + y1) / 2);
-      if (wert > bw) { bw = wert; best = [x, y]; }
-    }
-    if (!best) return [VW / 2, (y0 + y1) / 2];
-    // etwas Leben: ±40 px versetzt, solange der Punkt im freien Wasser bleibt
-    for (let k = 0; k < 8; k++) {
-      const x = best[0] + (Math.random() * 80 - 40), y = Math.min(y1, Math.max(y0, best[1] + (Math.random() * 80 - 40)));
-      const px = (x - kamera.tx) / kamera.s, py = (y - kamera.ty) / kamera.s;
-      if (G.feld(Math.floor((py / BH - B.cell.y0) / B.cell.h), Math.floor((px / BW - B.cell.x0) / B.cell.w)) === '.') return [x, y];
-    }
-    return best;
+    const y0 = hkOben ? hk : 0, y1 = VH - (hkOben ? 0 : hk);
+    return [VW / 2, (y0 + y1) / 2];
+  }
+  /* FR-06: Parkplatz des kleinen Würfels an der Windrose: unter ihr, liegt die Rose unten über ihr (zur Bildschirmmitte hin).
+     Der Windstapel (FR-05) liegt seitlich der Rose, der Würfel auf der anderen Achse: sie überdecken sich nie.
+     Wandert mit, wenn die Rose die Ecke wechselt. Lage in #ipad-px, wie --zx/--zy. */
+  const PARK = { abstand: 14, halbeKante: 18 };   // 72 px Würfel auf halbe Grösse = 36 px
+  function parkplatz() {
+    const el = $('#windrose', ipad); if (!el) return null;
+    const ip = ipad.getBoundingClientRect(), sc = ip.width / VW || 1;
+    // Ziel-Ecke statt Momentaufnahme (die Rose gleitet): Lage aus der Ecke und Rosengrösse berechnen
+    const r = el.getBoundingClientRect(), w = r.width / sc, h = r.height / sc;
+    const unten = roseEcke === 'ul' || roseEcke === 'ur';
+    const cx = (r.left - ip.left) / sc + w / 2;
+    let yRose = (r.top - ip.top) / sc;
+    if (el.classList.contains('zieht')) return null;
+    return { x: cx, y: unten ? yRose - PARK.abstand - PARK.halbeKante : yRose + h + PARK.abstand + PARK.halbeKante };
+  }
+  let wuerfelParkt = false;
+  function wuerfelParken(sofort) {
+    const zone = $('#wurfzone', ipad); if (!zone || !wuerfelParkt) return;
+    const p = parkplatz(); if (!p) return;
+    zone.style.setProperty('--zx', p.x + 'px'); zone.style.setProperty('--zy', p.y + 'px');
+    if (sofort || !zone.classList.contains('geparkt')) { zone.classList.remove('wirft', 'liegt', 'weg'); zone.classList.add('geparkt'); }
   }
   function wuerfelFaellt(n) {
     const zone = $('#wurfzone', ipad); if (!zone || !WURF_ZIEL[n]) return;
-    wurfUhren.forEach(clearTimeout); wurfUhren = [];
-    zone.classList.remove('wirft', 'liegt', 'weg');
+    wurfUhren.forEach(clearTimeout); wurfUhren = []; wuerfelParkt = false;
+    zone.classList.remove('wirft', 'liegt', 'weg', 'geparkt');
     const [zx, zy] = landepunkt(), gegen = S.sitz === 'gegen' && S.aktiv === 1;
     const zuf = (a, b) => a + Math.random() * (b - a);
     const rx = WURF_ZIEL[n][0] + 360 * (2 + (Math.random() * 2 | 0)), ry = WURF_ZIEL[n][1] + 360 * (1 + (Math.random() * 2 | 0));
@@ -683,7 +684,8 @@
     // Wurf 1,15 s mit drei leiser werdenden Aufschlägen (wuerfel.css: 40 %, 68 %, 82 %), dann 3 s liegen (IMPECCABLE)
     if (klackAn) [[460, 1], [780, 0.55], [940, 0.28]].forEach(([ms, st]) => wurfUhren.push(setTimeout(() => ton.aufschlag(st), ms + (Math.random() * 16 - 8))));
     wurfUhren.push(setTimeout(() => { zone.classList.remove('wirft'); zone.classList.add('liegt'); }, 1150));
-    wurfUhren.push(setTimeout(() => { zone.classList.remove('liegt'); zone.classList.add('weg'); }, 4150));
+    // FR-06: 4 s in der Mitte liegen, dann in ~½ s auf halbe Grösse an die Windrose (bleibt bis zum nächsten Wurf)
+    wurfUhren.push(setTimeout(() => { wuerfelParkt = true; wuerfelParken(); }, 5150));
   }
 
   /* Geräusche ohne Dateien (WebAudio): „Klack“ am iPad, Klappern im Becher am iPhone.
@@ -730,6 +732,7 @@
   let roseEcke = 'or', roseHand = false, roseZug = null;
   function setzeRoseEcke(el, ecke) {
     if (!el) return;
+    if (wuerfelParkt && ecke !== roseEcke) setTimeout(() => wuerfelParken(), 480);   // FR-06: der kleine Würfel folgt der Rose, wenn sie liegt
     const alt = roseEcke; roseEcke = ecke;
     if (!el._steht) {   // erstes Setzen nach dem Aufbau: ohne Gleiten gleich in die richtige Ecke
       el._steht = true; el.style.transition = 'none';
