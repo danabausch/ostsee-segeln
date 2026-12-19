@@ -974,6 +974,10 @@ window.SONDERFELDER = {
     [
      13,
      7
+    ],
+    [
+     12,
+     8
     ]
    ],
    "einFeld": true,
@@ -1126,6 +1130,10 @@ window.SONDERFELDER = {
     [
      29,
      6
+    ],
+    [
+     28,
+     6
     ]
    ],
    "einFeld": true,
@@ -1218,10 +1226,6 @@ window.SONDERFELDER = {
     [
      30,
      33
-    ],
-    [
-     29,
-     32
     ],
     [
      29,

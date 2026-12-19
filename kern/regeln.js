@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219233321';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219233903';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -59,6 +59,10 @@
     // Dans Feldprüfung, zweite Runde (2026-12-19): Häfen, Durchfahrten, Wartefelder, Umfärbungen.
     // Hafenfelder gehören über die Nachbarschaft zu Vejle, Åbenrå, Nykøbing und Heiligenhafen.
     [[1, 15, '~'], [13, 7, 'H'], [16, 6, 'F'], [17, 6, 'F'], [24, 6, 'H'], [24, 7, '.'], [24, 8, '.'], [24, 18, 'F'], [25, 7, '.'], [25, 8, 'R'], [27, 32, 'F'], [29, 9, 'R'], [29, 32, 'H'], [30, 32, 'F'], [36, 47, 'F'], [37, 24, 'H'], [37, 47, 'F'], [39, 36, '.'], [39, 48, 'F']].forEach(([r, c, z]) => setze(r, c, z));
+    // Zuletzt, geht der zweiten Runde vor.
+    // Dans Prüfansicht 23:29–23:34 (Durchfahrten): h30 v12 = r29 c32 ist Land (soll '#'). Auf h6 v29 = r12 c8 (Vejle Fjord)
+    // und h4 v13 = r28 c6 (Flensburger Förde) hat Dan Richtungen gesetzt; im Plan liegt dort ein Stück Durchfahrt (dunkelblau).
+    setze(29, 32, '#'); setze(12, 8, 'F'); setze(28, 6, 'F');
   })();
   const RICHTUNG = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
   const KURZ = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];

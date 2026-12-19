@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219233321';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219233903';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -391,7 +391,7 @@
     const vor = new Map([[p.r * C + p.c, -1]]), q = [p.r * C + p.c];
     while (q.length) { const j = q.shift(); if (!innen.has(j) && j !== p.r * C + p.c) continue;
       for (let h = 0; h < 8; h++) { const nr = ((j / C) | 0) + DR[h], nc = (j % C) + DC[h], n = nr * C + nc;
-        if (!vor.has(n) && (innen.has(n) || rot.includes(n))) { vor.set(n, j); q.push(n); } } }
+        if (!vor.has(n) && (innen.has(n) || rot.includes(n)) && G.schrittOffen((j / C) | 0, j % C, h)) { vor.set(n, j); q.push(n); } } }   // Dans Richtungen auch in der Durchfahrt
     const pfad = j => { const w = []; for (let x = j; x !== p.r * C + p.c && x >= 0; x = vor.get(x)) w.unshift([(x / C) | 0, x % C]); return w; };
     let bester = null;
     for (const j of rot) {

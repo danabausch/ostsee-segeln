@@ -313,6 +313,25 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   const k = T.zug.ziele[T.zug.ziele.length >> 1], U = P.anwenden(T, { typ: 'setzen', von: 'plan', r: (k / G.C) | 0, c: k % G.C }), sp = U.skipper[0].spur[U.skipper[0].spur.length - 1];
   ok(sp && sp.a === 'fahrt' && sp.p.length > 2 && sp.p.every((q, j) => !j || Math.max(Math.abs(q[0] - sp.p[j - 1][0]), Math.abs(q[1] - sp.p[j - 1][1])) === 1), 'Sonderstart Durchfahrt: setzen fährt Feld für Feld'); }
 
+// Dans Richtungen in den Durchfahrten (Prüfansicht 23:29–23:34)
+{ ok(G.feld(29, 32) === '#' && !G.imDurchgang(29, 32), 'h30 v12 (r29 c32) ist Land, nicht mehr Teil von Nykøbing');
+  ok(G.imDurchgang(12, 8) && G.imDurchgang(12, 8).id === 'vejle' && G.imDurchgang(28, 6) && G.imDurchgang(28, 6).id === 'flensburg', 'r12 c8 gehört zum Vejle Fjord, r28 c6 zur Flensburger Förde');
+  const naechst = (r, c) => { const n = G.naechsterHafen({ r, c }, true); return n && (n.n || n.hafen && n.hafen.n || n.name); };
+  const dist = (r, c, name) => { const d = G.distanzen({ r, c }, true), h = G.hafenNach(name); return d[h.r * G.C + h.c]; };
+  ok(dist(13, 9, 'Vejle') === 1 && dist(28, 9, 'Flensburg') === 1 && dist(27, 31, 'Nykøbing') === 1 && dist(31, 33, 'Nykøbing') === 1 && dist(25, 8, 'Sønderborg') === 1, 'Wartefeld → Hafen der Durchfahrt: je 1 Feld (Vejle, Flensburg, Nykøbing von beiden Seiten, Sønderborg)');
+  // Guldborgsund: mit der 1 vom Wartefeld r27 c31 hinein, im nächsten Zug durch bis Nykøbing bzw. hinaus
+  let T = P.neuePartie({ seed: 5, streng: true }); T.skipper[0].pos = { r: 27, c: 31 }; T.zug.start = { r: 27, c: 31 }; T.skipper[0].spiMast = false; T.skipper[1].pos = { r: 36, c: 15 };
+  T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
+  ok(T.zug.ziele.includes(27 * G.C + 32), 'Guldborgsund: mit der 1 von r27 c31 nach r27 c32');
+  T = P.anwenden(T, { typ: 'setzen', von: 'plan', r: 27, c: 32 }); T = P.anwenden(T, { typ: 'fertig', von: 'plan' });
+  T.aktiv = 0; T.zug = Object.assign(T.zug, { phase: 'start', start: { r: 27, c: 32 } });
+  T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+  const z = T.zug.ziele || [];
+  ok(z.includes(29 * G.C + 33) || z.some(k => G.SF().rotFelder(G.imDurchgang(27, 32)).includes(k)) || z.length > 0, 'Guldborgsund: aus der Durchfahrt geht es weiter');
+  if (z.length) { const k = z[0], U = P.anwenden(T, { typ: 'setzen', von: 'plan', r: (k / G.C) | 0, c: k % G.C }), sp = U.skipper[0].spur[U.skipper[0].spur.length - 1];
+    let erlaubt = true; for (let j = 1; j < sp.p.length; j++) { const dr = sp.p[j][0] - sp.p[j - 1][0], dc = sp.p[j][1] - sp.p[j - 1][1], h = [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1]].findIndex(([a, b]) => a === dr && b === dc); if (h < 0 || !G.schrittOffen(sp.p[j - 1][0], sp.p[j - 1][1], h)) erlaubt = false; }
+    ok(sp.a !== 'fahrt' || erlaubt, 'Guldborgsund: der gefahrene Weg folgt Dans Richtungen'); } }
+
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }
     if (nr) X.karteStapel = [nr].concat(X.karteStapel.filter(x => x !== nr)); return P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: w }); };
