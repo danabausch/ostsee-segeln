@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219221205';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219221328';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -392,7 +392,7 @@
     for (let h = 0; h < 8; h++) if (DR[h] === dr && DC[h] === dc) sk.kurs = h;
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
     if (sprung) spurDazu(sk, 'sprung', [[sk.pos.r, sk.pos.c], [r, c]]);
-    else { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'fahrt', [[z.start.r, z.start.c], [r, c]]); }   // gelber Punkt ohne Linie: direkt vom Zugstart
+    else { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'gesetzt', [[z.start.r, z.start.c], [r, c]]); }   // Sonderstart mit gelbem Punkt: Weg unbekannt, gerade (gestrichelt)
     sk.pos = { r, c }; z.gezogen = true;
     const h = G.hafenAuf(r, c);
     if (h) {
@@ -409,7 +409,7 @@
 
   /* Yacht schrittweise versetzen (Strom, Ausweichen, Grosser Belt). Liefert die Zahl der Schritte. */
   /* FR-04 (Dan): Kielwasser. Jede Bewegung einer Yacht bleibt als Abschnitt in sk.spur liegen, für die ganze Partie:
-     { a: Art (fahrt|sprung|versetzt|sturm), p: [[r, c], …] vom Start- bis zum Zielfeld }. „Zurück“ kürzt sie wieder. */
+     { a: Art (fahrt|gesetzt|sprung|versetzt|sturm), p: [[r, c], …] vom Start- bis zum Zielfeld }. „Zurück“ kürzt sie wieder. */
   function spurDazu(sk, art, felder) {
     if (!sk.spur) sk.spur = [];
     const p = felder.filter((f, k) => k === 0 || f[0] !== felder[k - 1][0] || f[1] !== felder[k - 1][1]);
