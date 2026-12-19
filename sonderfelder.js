@@ -1419,6 +1419,37 @@ window.SONDERFELDER = {
    "felder": [],
    "einFeld": true,
    "haefen": []
+  },
+  {
+   "id": "schlei",
+   "name": "Schlei",
+   "wartefelder": [
+    [
+     31,
+     12
+    ]
+   ],
+   "wartebloecke": [
+    [
+     [
+      31,
+      12
+     ]
+    ]
+   ],
+   "felder": [
+    [
+     31,
+     11
+    ],
+    [
+     32,
+     11
+    ]
+   ],
+   "haefen": [
+    "Kappeln"
+   ]
   }
  ],
  "faehrhaefen": [

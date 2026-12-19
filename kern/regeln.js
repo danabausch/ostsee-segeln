@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220002012';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220002634';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -38,7 +38,7 @@
     // Zuerst diese, danach Dans Feldprüfung: Dans Angaben haben Vorrang.
     const SF = window.SONDERFELDER;
     if (SF && SF.korrekturen) SF.korrekturen.forEach(k => { if (k.hafen) verschiebe(k.hafen, k.r, k.c); else setze(k.r, k.c, k.zu); });
-    // Küste südlich Maasholm (Dan, 2026-12-19): h10 v9 mit dem schmalen dunkelblauen Streifen ist Untiefe
+    // Küste südlich Maasholm (heute Wartefeld der Schlei; Dan, 2026-12-19): h10 v9 mit dem schmalen dunkelblauen Streifen ist Untiefe
     setze(32, 12, '~');
     // Küste Langeland (Dan, 2026-12-19): h19 v14 und h19 v13 sind befahrbare Teilquadrate, kein Land
     setze(27, 21, '.'); setze(28, 21, '.');
@@ -62,6 +62,10 @@
     // Dans Prüfansicht 23:29–23:37 (Durchfahrten): h30 v12 = r29 c32 ist Land (soll '#'; früher in der zweiten Runde als 'H'). Auf h6 v29 = r12 c8 (Vejle Fjord)
     // und h4 v13 = r28 c6 (Flensburger Förde) hat Dan Richtungen gesetzt; im Plan liegt dort ein Stück Durchfahrt (dunkelblau).
     setze(29, 32, '#'); setze(12, 8, 'F'); setze(28, 6, 'F');
+    // CR-10 (Dan, Prüfansicht 00:20–00:25): Maasholm aufgelöst, dafür Kappeln in der Schlei. h8 v8 = r33 c10 ist das
+    // Hafenfeld Kappeln, h9 v10 = r31 c11 und h9 v9 = r32 c11 sind die Durchfahrt Schlei, h10 v10 = r31 c12 (früher
+    // Maasholm) ist ihr rotes Wartefeld. Durchfahrt und Wartefeld in sonderfelder.js, Richtungen in richtungen.js.
+    setze(33, 10, 'H'); setze(31, 11, 'F'); setze(32, 11, 'F'); setze(31, 12, 'R');
   })();
   const RICHTUNG = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
   const KURZ = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];

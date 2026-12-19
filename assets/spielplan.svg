@@ -384,6 +384,10 @@
 <g id="einfaerbung-felder" clip-path="url(#innen)">
 <rect data-feld="33,43" data-typ="." data-teil="links" x="5401.7" y="4173.6" width="60.8" height="121.1" fill="#1E8FC9"/>
 <rect data-feld="33,43" data-typ="~" data-teil="rechts" x="5462.5" y="4173.6" width="60.8" height="121.1" fill="#96DAFC"/>
+<rect data-feld="31,8" data-typ="F" data-teil="ganz" x="1148.2" y="3931.4" width="121.5" height="121.1" fill="#2C2CA0"/>
+<rect data-feld="32,8" data-typ="F" data-teil="ganz" x="1148.2" y="4052.5" width="121.5" height="121.1" fill="#2C2CA0"/>
+<rect data-feld="33,7" data-typ="H" data-teil="ganz" x="1026.7" y="4173.6" width="121.5" height="121.1" fill="#FFD42A"/>
+<rect data-feld="31,9" data-typ="R" data-teil="ganz" x="1269.8" y="3931.4" width="121.5" height="121.1" fill="#F81B50"/>
 </g>
 <g id="raster" stroke="#fff" stroke-width="7.2" shape-rendering="crispEdges">
 <line x1="297.5" y1="176.5" x2="297.5" y2="5139.5"/>
@@ -2077,7 +2081,6 @@
 <circle cx="3882" cy="3729" r="22.9"/>
 <circle cx="555" cy="3794" r="22.9"/>
 <circle cx="2301" cy="3890" r="22.9"/>
-<circle cx="1270" cy="3935" r="22.5"/>
 <circle cx="3678" cy="3938" r="23.1"/>
 <circle cx="3201" cy="3983" r="22.5"/>
 <circle cx="6185" cy="4288" r="22.5"/>
@@ -2089,6 +2092,7 @@
 <circle cx="1657" cy="4864" r="25.3"/>
 <circle cx="3701" cy="5075" r="22.5"/>
 <circle cx="4235" cy="5104" r="22.9"/>
+<circle cx="1087.5" cy="4173.6" r="22.5"/>
 </g>
 <g id="schrift">
 <text x="4456" y="394.8" font-size="78" font-weight="600" fill="#000" textLength="140" lengthAdjust="spacingAndGlyphs">Mölle</text>
@@ -2144,7 +2148,7 @@
 <text x="390.4" y="3877" font-size="78" font-weight="600" fill="#000" textLength="262" lengthAdjust="spacingAndGlyphs">Flensburg</text>
 <text x="3533" y="3907" font-size="78" font-weight="600" fill="#000" textLength="177" lengthAdjust="spacingAndGlyphs">Nysted</text>
 <text x="3183.2" y="3933.5" font-size="78" font-weight="600" fill="#000" textLength="160" lengthAdjust="spacingAndGlyphs">Rødby</text>
-<text x="969.5" y="3945.5" font-size="78" font-weight="600" fill="#000" textLength="270" lengthAdjust="spacingAndGlyphs">Maasholm</text>
+<text x="1042.5" y="4128.6" font-size="78" font-weight="600" fill="#000" text-anchor="middle">Kappeln</text>
 <text x="2135" y="4010" font-size="78" font-weight="600" fill="#000" textLength="259" lengthAdjust="spacingAndGlyphs">Bagenkop</text>
 <text x="6274" y="4361" font-size="78" font-weight="600" fill="#000" textLength="223" lengthAdjust="spacingAndGlyphs">Sassnitz</text>
 <text x="873" y="4534" font-size="78" font-weight="600" fill="#000" textLength="301" lengthAdjust="spacingAndGlyphs">Eckenförde</text>

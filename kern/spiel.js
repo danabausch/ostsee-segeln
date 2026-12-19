@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220002012';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220002634';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -27,6 +27,16 @@
   };
   (KARTEN || []).forEach(k => { if (ETAPPE_TEXT[k.nr]) k.anweisung = ETAPPE_TEXT[k.nr]; });
   const VERSION = 2;
+  /* Alte Spielstände nachführen (beim Laden). CR-10 (Dan): Maasholm ist aufgelöst, dafür gibt es Kappeln. Im Logbuch,
+     im Hafenstapel und im Verlauf wird Maasholm zu Kappeln; ein erreichter Hafen bleibt erreicht. Eine Yacht auf einem
+     Feld, das kein Hafen mehr ist, bleibt ohne Sonderbehandlung dort stehen. */
+  const UMBENANNT = { Maasholm: 'Kappeln' };
+  function aufwerten(S) {
+    if (!S) return S;
+    let t = JSON.stringify(S);
+    for (const alt in UMBENANNT) if (G.hafenNach(UMBENANNT[alt]) && !G.hafenNach(alt)) t = t.split(alt).join(UMBENANNT[alt]);
+    return JSON.parse(t);
+  }
 
   const FARBEN = [
     { farbe: '#0000FE', farbname: 'Blau' }, { farbe: '#DA0B03', farbname: 'Rot' }, { farbe: '#018726', farbname: 'Grün' },
@@ -829,7 +839,7 @@
 
   OS.spiel = {
     restPunkte, fahrtModell: modell, fahrtEndeOk,
-    VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon,
+    VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon, aufwerten,
     neuePartie, anwenden, erlaubt, kannBelt, istSieg, sturmWahl,
     aktiv, offeneRoute, naechstesZiel, wirkungText
   };

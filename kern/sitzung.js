@@ -12,7 +12,7 @@
   const SPEICHER = 'ostsee-segeln.partie';
 
   function laden() {
-    try { const S = JSON.parse(localStorage.getItem(SPEICHER)); return S && S.version === OS.spiel.VERSION ? S : null; } catch (e) { return null; }
+    try { const S = JSON.parse(localStorage.getItem(SPEICHER)); return S && S.version === OS.spiel.VERSION ? OS.spiel.aufwerten(S) : null; } catch (e) { return null; }
   }
   function sichern(S) { try { if (S) localStorage.setItem(SPEICHER, JSON.stringify(S)); else localStorage.removeItem(SPEICHER); } catch (e) { /* voll oder privat: egal */ } }
 

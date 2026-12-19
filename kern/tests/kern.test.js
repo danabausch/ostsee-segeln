@@ -399,6 +399,22 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
     ok([0, 1, 2, 3, 4, 5, 6, 7].some(g => g !== h && g !== T.wind && M.weiter(T.zug.lauf, g)), `${name}: andere Richtungen bleiben offen`);
   } }
 
+// CR-10 (Dan): Maasholm aufgelöst, Kappeln in der Schlei (Hafen h8 v8 = r33 c10, Durchfahrt h9 v10/h9 v9, Wartefeld h10 v10)
+{ ok(!G.hafenNach('Maasholm') && G.hafenNach('Kappeln') && G.hafenAuf(33, 10).n === 'Kappeln', 'Kappeln r33 c10 statt Maasholm');
+  ok(G.feld(31, 12) === 'R' && G.wartefeld(31, 12) && G.wartefeld(31, 12).id === 'schlei' && G.imDurchgang(31, 11) && G.imDurchgang(32, 11) && G.imDurchgang(33, 10), 'Schlei: Wartefeld h10 v10, Durchfahrt h9 v10, h9 v9 und Hafen Kappeln');
+  ok(G.imSturm('Kieler Bucht', 33, 10), 'Kappeln liegt in der Kieler Bucht');
+  const d = G.distanzen({ r: 36, c: 15 }, true), k = 33 * G.C + 10; ok(d[k] > 0 && G.distanzen({ r: 31, c: 12 }, true)[k] === 1, `Kappeln ab Kiel erreichbar (${d[k]} Felder), vom Wartefeld 1`);
+  // als Etappe: mit der 1 vom Wartefeld in den Hafen
+  let T = P.neuePartie({ seed: 5, streng: true }); T.skipper[0].route[0] = { n: 'Kappeln', erreicht: false }; T.skipper[0].pos = { r: 31, c: 12 }; T.zug.start = { r: 31, c: 12 }; T.skipper[0].spiMast = false; T.skipper[1].pos = { r: 36, c: 15 };
+  T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
+  ok(T.zug.ziele.includes(k), 'Schlei: mit der 1 vom Wartefeld nach Kappeln');
+  T = P.anwenden(T, { typ: 'setzen', von: 'plan', r: 33, c: 10 });
+  ok(T.skipper[0].route[0].erreicht, 'Kappeln als Etappenhafen erreicht');
+  // alter Spielstand: Maasholm wird zu Kappeln, erreicht bleibt erreicht
+  const alt = JSON.parse(JSON.stringify(P.neuePartie({ seed: 5 })).split('Kappeln').join('Maasholm')); alt.skipper[0].route[0] = { n: 'Maasholm', erreicht: true }; alt.hafenStapel.push('Maasholm');
+  const neu = P.aufwerten(alt);
+  ok(neu.skipper[0].route[0].n === 'Kappeln' && neu.skipper[0].route[0].erreicht && !JSON.stringify(neu).includes('Maasholm'), 'alter Spielstand: Maasholm wird Kappeln, erreicht bleibt'); }
+
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }
     if (nr) X.karteStapel = [nr].concat(X.karteStapel.filter(x => x !== nr)); return P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: w }); };
