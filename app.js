@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219221008';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219221205';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -562,6 +562,44 @@
 
   function bindePlan() {
     let start = null, geste = null;
+    /* Zwei-Finger-Zoom auf dem iPad-Plan (Dan: „zoomen mit den Fingern“). Der Plan hat touch-action:none, darum
+       ein eigener Pinch über Pointer Events. Er steht vor allen anderen Handlern: Sobald ein zweiter Finger dazukommt,
+       brechen Kurslinie, Halten und Verschieben ab; der Punkt zwischen den Fingern bleibt unter den Fingern.
+       Zoom-Grenzen: ganzer Plan (passend) bis 5-fach. Safari: gesturestart/-change unterdrückt, sonst zoomt die Seite. */
+    const finger = new Map(); let pinch = null;
+    const ausserhalb = e => e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .yacht-knoepfe, .kartenstapel, .leisten-griff, .kante-wuerfeln');
+    const pinchLage = () => { const p = [...finger.values()], r = ipad.getBoundingClientRect(), sc = r.width / VW || 1;
+      return { x: ((p[0].x + p[1].x) / 2 - r.left) / sc, y: ((p[0].y + p[1].y) / 2 - r.top) / sc, abst: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) / sc }; };
+    ipad.addEventListener('pointerdown', e => {
+      if (ausserhalb(e)) return;
+      finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (finger.size === 2) {
+        // zweiter Finger: laufende Geste abbrechen (Linie bleibt, wie sie war), Pinch beginnen
+        if (geste) { geste = null; haltenAbbrechen(); kursZeichnen(); }
+        start = null;
+        finger.forEach((_, id) => { try { ipad.setPointerCapture(id); } catch (_) { /* */ } });
+        pinch = { a: pinchLage(), k: { ...kamera } };
+        e.stopImmediatePropagation();
+      } else if (finger.size > 2) e.stopImmediatePropagation();
+    }, true);
+    ipad.addEventListener('pointermove', e => {
+      if (!finger.has(e.pointerId)) return;
+      finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!pinch || finger.size < 2) return;
+      e.stopImmediatePropagation();
+      const b = pinchLage(), k0 = pinch.k;
+      const smin = Math.min(VW / BW, VH / BH), smax = 5;
+      const s = Math.max(smin, Math.min(smax, k0.s * (pinch.a.abst ? b.abst / pinch.a.abst : 1)));
+      const wx = (pinch.a.x - k0.tx) / k0.s, wy = (pinch.a.y - k0.ty) / k0.s;   // Weltpunkt zwischen den Fingern beim Start
+      eigeneKamera = true;
+      setzeKamera({ s, tx: b.x - wx * s, ty: b.y - wy * s }, true);
+    }, true);
+    const fingerWeg = e => {
+      if (!finger.delete(e.pointerId)) return;
+      if (pinch) { e.stopImmediatePropagation(); if (finger.size < 2) { pinch = null; start = null; if (S) planEl.style.setProperty('--k', (1 / Math.pow(kamera.s, 0.65)).toFixed(3)); yachtKnoepfe(); } }
+    };
+    ipad.addEventListener('pointerup', fingerWeg, true); ipad.addEventListener('pointercancel', fingerWeg, true);
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
     // FR-04: Kurslinie hat Vorrang vor dem Verschieben der Karte.
     // Finger auf der Yacht: neue Linie ziehen. Auf dem Linienende: halten fährt, ziehen verlängert.
     // Auf einem anderen Linienpunkt: halten fährt bis dorthin. Trefferzone grosszügig (mind. 30 px am Bildschirm),
