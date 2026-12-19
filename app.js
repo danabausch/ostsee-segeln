@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219214439';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219220046';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -793,6 +793,7 @@
   function wuerfelFaellt(n) {
     const zone = $('#wurfzone', ipad); if (!zone || !WURF_ZIEL[n]) return;
     wurfUhren.forEach(clearTimeout); wurfUhren = []; wuerfelParkt = false;
+    zone.dataset.augen = n;   // BUG-03: im Parkzustand zeigt wuerfel.css nur die gewürfelte Fläche
     zone.classList.remove('wirft', 'liegt', 'weg', 'geparkt');
     const [zx, zy] = landepunkt(), gegen = S.sitz === 'gegen' && S.aktiv === 1;
     const zuf = (a, b) => a + Math.random() * (b - a);
@@ -1097,7 +1098,7 @@
     else gross = { start: 'ist am Zug', aussetzen: 'setzt aus', karte: 'Ereigniskarte', kartenstapel: 'Karte ziehen', windstapel: 'Windkarte ziehen', windkarte: 'Wind dreht', nichts: 'Zug beenden', ausweichen: 'Ausweichen', sieg: 'gewinnt!' }[z.phase] || '';
     const zeile = `<div class="hk-zeile"><span class="punkt" style="background:${sk.farbe}"></span><div class="tafel-text"><small>Runde ${S.runde} · ${esc(sk.name)}${z.augen ? ' · Wurf ' + z.augen : ''}${z.spi ? ' · unter Spi' : ''}</small><strong>${gross}</strong></div>
       <button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}Logbuch</button>${knoepfe}</div>`;
-    const d = G.distanzen(sk.pos);
+    const d = G.distanzen(sk.pos, !!S.streng);
     return `${kopf}${zeile}<div class="hk-koerper">${routeHtml(i, d)}${mastHtml(i)}${steuerstand(i, rolltJetzt(i), true)}</div>`;
   }
 
@@ -1110,7 +1111,7 @@
   function siegHtml() {
     const sk = aktiv(), oben = S.sitz === 'gegen' && S.aktiv === 1;
     const andere = S.skipper.filter((_, j) => j !== S.aktiv).map(o => {
-      const dk = G.hafenDistanz(G.distanzen(o.pos), 'Kiel');
+      const dk = G.hafenDistanz(G.distanzen(o.pos, !!S.streng), 'Kiel');
       return `<p class="sieg-andere"><b>${esc(o.name)}</b> · ${o.route.filter(x => x.erreicht).length} von ${o.route.length} Etappen, ${dk} Felder bis Kiel</p>`;
     }).join('');
     const route = `<ol class="route">${sk.route.map((x, j) => `<li class="erreicht"><span class="nr">${ROEM[j]}</span><span class="ort">${esc(x.n)}</span><span class="meta">${x.gestrichen ? 'gestrichen' : HAKEN + 'erreicht'}</span></li>`).join('')}</ol>`;
@@ -1396,7 +1397,7 @@
     querKamera(el, { s: z, tx: m.W / 2 - p.x * z, ty: m.H / 2 - p.y * z }, true);
   }
   function renderQuer(i, el) {
-    const sk = S.skipper[i], d = G.distanzen(sk.pos);
+    const sk = S.skipper[i], d = G.distanzen(sk.pos, !!S.streng);
     if (!el.querySelector('.quer')) {
       el.innerHTML = `<div class="quer">
         <div class="quer-plan">
@@ -1589,7 +1590,7 @@
     if (QUER && QUER.matches) return renderQuer(i, el);
     if (el.querySelector('.quer')) el.innerHTML = '';
     const sk = S.skipper[i];
-    const d = G.distanzen(sk.pos);
+    const d = G.distanzen(sk.pos, !!S.streng);
     const alleDa = sk.route.every(x => x.erreicht);
     const dk = G.hafenDistanz(d, 'Kiel');
     const blattY = scrollMerken(el, '.lb-blatt'), st = el.querySelector(':scope > .steuerstand');
@@ -1631,7 +1632,7 @@
     const k = (wahl, text, hell) => `<button type="button" class="knopf ${hell ? 'knopf-hell' : 'knopf-gelb'}" data-aktion="karte"${wahl ? ` data-wahl="${wahl}"` : ''}>${text}</button>`;
     switch (w.typ) {
       case 'spendieren': return k('aussetzen', 'Aussetzen', true) + k('', 'Runde spendiert');
-      case 'sprungNaechster': { const n = G.naechsteHaefen(S.skipper[S.aktiv].pos); if (n && n.haefen.length > 1) return n.haefen.map(h => k(esc(h), esc(h))).join(''); return k('', 'Ausführen'); }
+      case 'sprungNaechster': { const n = G.naechsteHaefen(S.skipper[S.aktiv].pos, !!S.streng); if (n && n.haefen.length > 1) return n.haefen.map(h => k(esc(h), esc(h))).join(''); return k('', 'Ausführen'); }
       case 'aussetzen': return k('', 'Aussetzen');
       case 'streichen': case 'sprungZiel': case 'sprungLetzter': return k('', 'Ausführen');
     }
@@ -1671,7 +1672,7 @@
   function steuerstand(i, rollt, hot) {
     const sk = S.skipper[i], z = S.zug, dran = i === S.aktiv, a = aktiv();
     if (!dran) {
-      const ziel = naechstesZiel(sk), zd = ziel ? G.hafenDistanz(G.distanzen(sk.pos), ziel.n) : -1;
+      const ziel = naechstesZiel(sk), zd = ziel ? G.hafenDistanz(G.distanzen(sk.pos, !!S.streng), ziel.n) : -1;
       const eigen = ziel ? `<p class="eigenes-ziel">Dein nächstes Ziel: <b>${esc(ziel.n)}</b>${zd > 0 ? ` · ${felderText(zd)}` : ''}</p>` : '<p class="eigenes-ziel">Alle Etappen gesegelt: <b>zurück nach Kiel</b>.</p>';
       const zeilen = S.verlauf.slice(-4).map(v => `<li><span class="farbe" style="background:${(S.skipper[v.s] || a).farbe}"></span>${v.t}</li>`).join('');
       return `<section class="steuerstand" aria-live="polite"><h2>${esc(a.name)} ${z.phase === 'sieg' ? 'gewinnt' : 'ist am Zug'}</h2><ul class="verlauf">${zeilen}</ul>${sturmWahlHtml(i)}${angebotHtml(i)}${nyhavnHtml(i)}${eigen}</section>`;

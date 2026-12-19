@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219214439';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219220046';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -189,7 +189,7 @@
       case 'spendieren': return 'Runde spendiert: Du ziehst 6 Felder. Sonst setzt du aus.';
       case 'strom': return `Du ziehst ${punkteText(S, 6)}. Danach treibt die Yacht 2 Felder nach ${RICHTUNG[w.h]}. Ziehe so, dass die Versetzung auf Wasser endet.`;
       case 'sprungZiel': { const z = naechstesZiel(sk); return z ? `Die Yacht springt nach ${z.n}. Die Etappe gilt als erreicht.` : 'Kein geplanter Hafen offen.'; }
-      case 'sprungNaechster': { const n = G.naechsteHaefen(sk.pos); return !n ? '' : n.haefen.length > 1 ? `Gleich nah (${n.v} Felder): ${n.haefen.join(', ')}. Wähle den Hafen.` : `Nächstgelegener Hafen: ${n.haefen[0]} (${n.v} Felder). Die Yacht springt dorthin.`; }
+      case 'sprungNaechster': { const n = G.naechsteHaefen(sk.pos, !!S.streng); return !n ? '' : n.haefen.length > 1 ? `Gleich nah (${n.v} Felder): ${n.haefen.join(', ')}. Wähle den Hafen.` : `Nächstgelegener Hafen: ${n.haefen[0]} (${n.v} Felder). Die Yacht springt dorthin.`; }
       case 'sprungLetzter': return `Die Yacht springt zurück nach ${sk.letzterHafen}.`;
       case 'ausweichen': return `Du ziehst ${punkteText(S, 6)}. Danach weichst du 3 Felder um 90° nach Backbord oder Steuerbord aus (ohne Wind). Ziehe so, dass das Ausweichen auf Wasser endet.`;
       case 'streichen': { const z = naechstesZiel(sk); return z ? `${z.n} wird aus der Route gestrichen. Die 6 verfällt.` : 'Keine Etappe offen. Die 6 verfällt.'; }
@@ -484,7 +484,7 @@
     const sk = aktiv(S), z = S.zug, w = z.wirkung, nr = z.karte;
     if (z.phase !== 'karte') return;
     let gleich = null;
-    if (w.typ === 'sprungNaechster') { gleich = G.naechsteHaefen(sk.pos); if (gleich && gleich.haefen.length > 1 && !gleich.haefen.includes(wahl)) return; }
+    if (w.typ === 'sprungNaechster') { gleich = G.naechsteHaefen(sk.pos, !!S.streng); if (gleich && gleich.haefen.length > 1 && !gleich.haefen.includes(wahl)) return; }
     S.karteOffen = null;
     const nichts = text => { z.phase = 'nichts'; z.notiz = text; S.zoom = false; };
     const ziehen = () => { rechne(S); z.phase = 'ziehen'; S.zoom = true; };
@@ -589,7 +589,7 @@
       if (!G.imSturm(k.sturm, sk.pos.r, sk.pos.c)) return;
       const hier = G.hafenAuf(sk.pos.r, sk.pos.c);
       if (hier) { S.sturm.folgen.push({ i, text: `${sk.name} liegt in ${hier.n} und bleibt dort.` }); return; }
-      const n = G.naechsteHaefen(sk.pos);
+      const n = G.naechsteHaefen(sk.pos, !!S.streng);
       if (!n) return;
       if (sk.gehalten.includes('044')) {
         S.sturm.wahl.push({ i, art: 'kutterstag', haefen: n.haefen, felder: n.v, ziele: G.reichweite(S, i, 3, false) });

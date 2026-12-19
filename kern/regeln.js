@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219214439';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219220046';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -340,8 +340,13 @@
 
   /* Felder bis zu jedem Feld, ohne Wind (Regelklärung 5), nach den Zugrichtungen. -1 = unerreichbar.
      Breitensuche über (Feld, Kurs), wegen RICHTUNGEN_KEIN_DURCHQUEREN. */
-  function distanzen(von) {
+  function distanzen(von, streng) {
+    // BUG-04 (Regelklärung 5): dieselben Schrittregeln wie beim Ziehen, ohne Wind und ohne Kosten für Kurswechsel:
+    // Zugrichtungen (schrittOffen, mit Sperrzonen und VTG), Durchquerungsverbot und in Stufe B keine Durchfahrt
+    // (die geht nur mit einer 1 vom Wartefeld). Brücken und Fähren hängen am Wurf und bleiben hier offen.
     // 0-1-Breitensuche über (Feld, Kurs): Schritte innerhalb desselben Mehrfeld-Hafens kosten 0 (BUG-01)
+    if (streng === undefined) streng = !!SF();
+    const dStart = streng ? imDurchgang(von.r, von.c) : null;
     const N = R * C * 9, d = new Int16Array(R * C).fill(-1), dz = new Int16Array(N).fill(32000);
     const q = new Int32Array(N * 2 + 4); let kopf = N + 2, ende = N + 2;
     const s0 = (von.r * C + von.c) * 9 + 8; dz[s0] = 0; q[ende++] = s0;
@@ -352,6 +357,7 @@
         if (hr < 8 && durchquertVerboten(r, c, hr, h)) continue;
         if (!schrittOffen(r, c, h)) continue;
         const nr = r + DR[h], nc = c + DC[h], n = nr * C + nc, frei = gleicherHafen(r, c, nr, nc);
+        if (streng) { const dn = imDurchgang(nr, nc); if (dn && dn !== dStart) continue; }
         const t = n * 9 + (frei ? hr : h), w = dz[s] + (frei ? 0 : 1);
         if (w >= dz[t]) continue;
         dz[t] = w;
@@ -367,8 +373,8 @@
     return best;
   }
   /* Alle gleich nahen Häfen (Regelklärung 5: bei Gleichstand wählt der Spieler). */
-  function naechsteHaefen(pos) {
-    const d = distanzen(pos), hier = hafenAuf(pos.r, pos.c); let v = -1, haefen = [];
+  function naechsteHaefen(pos, streng) {
+    const d = distanzen(pos, streng), hier = hafenAuf(pos.r, pos.c); let v = -1, haefen = [];
     for (const h of HAFEN) {
       if (hier && hier.n === h.n) continue;
       const x = hafenDistanz(d, h.n); if (x <= 0) continue;
@@ -376,8 +382,8 @@
     }
     return v < 0 ? null : { v, haefen };
   }
-  function naechsterHafen(pos) {
-    const d = distanzen(pos), hier = hafenAuf(pos.r, pos.c); let best = null;
+  function naechsterHafen(pos, streng) {
+    const d = distanzen(pos, streng), hier = hafenAuf(pos.r, pos.c); let best = null;
     for (const h of HAFEN) {
       if (hier && hier.n === h.n) continue;
       const v = hafenDistanz(d, h.n); if (v > 0 && (!best || v < best.v)) best = { h, v };
