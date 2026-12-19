@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219200920';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261219202216';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -222,12 +222,61 @@
     basis = Math.max(0, basis);
     z.punkte = (z.spi && !z.nur) ? basis * 2 : basis;
     z.basis = basis;
-    z.ziele = G.reichweite(S, S.aktiv, z.punkte, z.spi, { streng: !!S.streng, augen: z.nur ? 0 : z.augen, route: sk.route.map(x => x.n) });
+    z.ziele = G.reichweite(S, S.aktiv, z.punkte, z.spi, modellOpt(S));
+    // FR-04: Kurslinie in Teilfahrten. Der Lauf trägt Feld, letzten Kurs, VTG-Schritte und verbrauchte Punkte
+    // über die Teilfahrten. Sonderstart (in einer Durchfahrt, Wartefeld mit der 1) bleibt bei den gelben Punkten.
+    z.lauf = { r: sk.pos.r, c: sk.pos.c, h: null, L: 0, d: 0 }; z.fahrten = [];
+    const dIn = S.streng && G.imDurchgang(sk.pos.r, sk.pos.c), dW = S.streng && G.wartefeld(sk.pos.r, sk.pos.c);
+    z.linie = !(dIn && G.SF().rotFelder(dIn).length) && !(dW && (z.augen === 1 || z.warten) && !z.nur);
     // Wartefeld nach „Nochmal würfeln“: die 1 führt nur in die Durchfahrt, kein Wegsegeln mehr (Frage 25)
     if (z.warten && S.streng) { const d = G.wartefeld(z.start.r, z.start.c); if (d) { const f = new Set(G.SF().durchFelder(d)); z.ziele = z.ziele.filter(k => f.has(k)); } }
     // Strom und Fischerruten (Dans Entscheide 5, 6, 16): nur Ziele, nach denen die Versetzung bzw. das Ausweichen auf Wasser endet
     if (z.nachher) z.ziele = z.ziele.filter(k => nachherSeiten(S, (k / C) | 0, k % C).length > 0);
   }
+
+  const modellOpt = S => { const sk = aktiv(S), z = S.zug; return { streng: !!S.streng, augen: z.nur ? 0 : z.augen, route: sk.route.map(x => x.n) }; };
+  function modell(S) { const z = S.zug; return G.zugModell(S, S.aktiv, z.punkte, z.spi, S.streng ? modellOpt(S) : null); }
+  // Darf eine Teilfahrt (oder der Zug) auf dem Lauf l enden? Zugmodell, dazu Strom/Fischerruten (Versetzung auf Wasser).
+  function fahrtEndeOk(S, M, l) {
+    const z = S.zug;
+    if (!M.endeOk(l, z.start)) return false;
+    if (z.nachher && !nachherSeiten(S, l.r, l.c, z.nachher.typ === 'strom' ? null : l.h).length) return false;
+    return true;
+  }
+  // Restliche erreichbare Felder ab dem aktuellen Lauf (nach einer Teilfahrt)
+  function restZiele(S) {
+    const z = S.zug, M = modell(S);
+    z.ziele = M.ziele(z.lauf, l => fahrtEndeOk(S, M, l));
+  }
+  /* FR-04: Teilfahrt entlang einer Kurslinie. weg = Felder [[r,c], …] ab der aktuellen Position, je ein Schritt.
+     Jeder Schritt läuft durch das Zugmodell (dieselben Regeln wie die gelben Punkte), das Ende muss ein
+     erlaubtes Zugende sein. Der erste Kurs ist gratis; weiter im selben Kurs kostet nichts extra. */
+  function fahren(S, weg) {
+    const sk = aktiv(S), z = S.zug;
+    if ((z.phase !== 'ziehen' && z.phase !== 'gesetzt') || !z.linie || !z.lauf || !z.ziele || !Array.isArray(weg) || !weg.length) return false;
+    const M = modell(S);
+    let l = z.lauf;
+    for (const f of weg) {
+      if (!Array.isArray(f)) return false;
+      const dr = f[0] - l.r, dc = f[1] - l.c, h = DR.findIndex((x, k) => x === dr && DC[k] === dc);
+      const n = h >= 0 ? M.weiter(l, h) : null;
+      if (!n) { melde(S, 'Dieser Kurs ist nach den Regeln nicht möglich.'); return false; }
+      l = n;
+    }
+    if (!fahrtEndeOk(S, M, l)) { melde(S, 'Dort kann die Fahrt nicht enden.'); return false; }
+    z.fahrten.push({ pos: { ...sk.pos }, kurs: sk.kurs, lauf: z.lauf, ziele: z.ziele, erreichtJetzt: z.erreichtJetzt, spiGeborgen: !!z.spiGeborgen, phase: z.phase });
+    sk.pos = { r: l.r, c: l.c }; sk.kurs = l.h; z.lauf = l; z.gezogen = true; z.phase = 'gesetzt';
+    const hf = G.hafenAuf(l.r, l.c), j = hf ? sk.route.findIndex(x => x.n === hf.n && !x.erreicht) : -1;
+    if (j >= 0) {   // Etappenhafen: die restlichen Punkte verfallen (Entscheid 5)
+      sk.route[j].erreicht = true; z.erreichtJetzt = j;
+      if (sk.spiMast) { spiVerbrauchen(sk); z.spiGeborgen = true; }
+      melde(S, `Etappenhafen ${hf.n} erreicht. Restliche Punkte verfallen.`);
+      S.zoom = false; z.zieleVorher = z.ziele; z.ziele = null;
+    } else restZiele(S);
+    return true;
+  }
+  // Punkte, die nach den Teilfahrten noch übrig sind (für Linie, HUD und iPhone)
+  function restPunkte(S) { const z = S.zug; return z.lauf && z.ziele ? Math.max(0, z.punkte - z.lauf.d) : 0; }
 
   function wuerfeln(S, vorgabe) {
     const sk = aktiv(S), z = S.zug;
@@ -418,6 +467,14 @@
     const sk = aktiv(S), z = S.zug;
     if (z.phase !== 'ziehen' && z.phase !== 'gesetzt') return;
     if (z.sprung) return;
+    if (z.fahrten && z.fahrten.length) {   // FR-04: genau eine Teilfahrt zurück
+      if (z.erreichtJetzt != null) sk.route[z.erreichtJetzt].erreicht = false;
+      if (z.spiGeborgen) { const j = sk.spi.lastIndexOf('verbraucht'); if (j >= 0) { sk.spi[j] = 'mast'; sk.spiMast = true; } }
+      const f = z.fahrten.pop();
+      sk.pos = f.pos; sk.kurs = f.kurs; z.lauf = f.lauf; z.ziele = f.ziele; z.erreichtJetzt = f.erreichtJetzt; z.spiGeborgen = f.spiGeborgen;
+      z.gezogen = z.fahrten.length > 0; z.phase = z.fahrten.length ? 'gesetzt' : 'ziehen'; S.zoom = true;
+      return;
+    }
     if (z.erreichtJetzt != null) { sk.route[z.erreichtJetzt].erreicht = false; z.erreichtJetzt = null; }
     if (z.spiGeborgen) { const j = sk.spi.lastIndexOf('verbraucht'); if (j >= 0) { sk.spi[j] = 'mast'; sk.spiMast = true; } z.spiGeborgen = false; }
     sk.pos = { ...z.start }; sk.kurs = z.startKurs; z.gezogen = false;
@@ -598,7 +655,7 @@
   }
 
   /* ---------- Rechte ---------- */
-  const ZUG = new Set(['los', 'wuerfeln', 'karte', 'setzen', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten', 'wegsegeln']);
+  const ZUG = new Set(['los', 'wuerfeln', 'karte', 'setzen', 'fahren', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten', 'wegsegeln']);
   const EIGEN = new Set(['spi_setzen', 'spi_bergen', 'route', 'ablegen', 'tausch', 'angebot_ende', 'sturm_hafen', 'sturm_setzen', 'nyhavn']);
   function erlaubt(S, a) {
     if (a.von === 'plan') return true;
@@ -621,8 +678,15 @@
       case 'wuerfeln': wuerfeln(S, a.vorgabe); break;
       case 'karte': karteAusfuehren(S, a.wahl); break;
       case 'setzen':
-        if (S.zug.phase === 'ziehen' || S.zug.phase === 'gesetzt') { if (setze(S, a.r, a.c)) S.zug.phase = 'gesetzt'; }
+        if (S.zug.phase === 'ziehen' || S.zug.phase === 'gesetzt') {
+          // Gelber Punkt (Checkbox an): auf dem günstigsten Weg dorthin fahren, sonst wie früher direkt setzen
+          const z = S.zug, w = z.linie && z.lauf && z.ziele && z.ziele.includes(a.r * C + a.c) ? modell(S).weg(z.lauf, a.r * C + a.c) : null;
+          if (w && fahren(S, w.map(l => [l.r, l.c]))) break;
+          if (z.fahrten && z.fahrten.length) { melde(S, 'Dorthin geht es von hier nicht mehr.'); break; }
+          if (setze(S, a.r, a.c)) S.zug.phase = 'gesetzt';
+        }
         break;
+      case 'fahren': fahren(S, a.weg); break;
       case 'zurueck': zugZurueck(S); break;
       case 'fertig': zugFertig(S); break;
       case 'belt': belt(S, a.richtung); break;
@@ -653,6 +717,7 @@
   }
 
   OS.spiel = {
+    restPunkte, fahrtModell: modell,
     VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon,
     neuePartie, anwenden, erlaubt, kannBelt, istSieg, sturmWahl,
     aktiv, offeneRoute, naechstesZiel, wirkungText

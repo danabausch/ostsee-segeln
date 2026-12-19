@@ -15,13 +15,14 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219200920';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219202216';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
-  const { RICHTUNG } = G;
+  const { RICHTUNG, DR, DC } = G;
   const $ = (s, el = document) => el.querySelector(s);
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const felderText = n => n === 1 ? '1 Feld' : n + ' Felder';
   const mitte = (r, c) => ({ x: (B.cell.x0 + (c + 0.5) * B.cell.w) * BW, y: (B.cell.y0 + (r + 0.5) * B.cell.h) * BH });
   const KOMPASS = B.kompass;   // Mitte der gedruckten Kompassrose
   const MITTE_ORIGINAL = (B.original.x0 + B.original.x1) / 2;   // Übersicht zeigt den Originalplan mittig
@@ -203,8 +204,147 @@
       setzeKamera({ s, tx: VW / 2 - m.x * s, ty: (obenHk ? hk : 0) + frei / 2 - m.y * s });
     } else setzeKamera({ s: 1, tx: VW / 2 - MITTE_ORIGINAL * BW, ty: (VH - BH) / 2 });
   }
+  /* ---------- FR-04: Ziehen mit Kurslinie (iPad) ----------
+     Finger auf die eigene Yacht (oder das Ende der Linie) und ziehen: Feld für Feld entsteht die Kurslinie.
+     Jeder Schritt läuft durch das Zugmodell des Kerns (P.fahrtModell, dieselben Regeln wie die gelben Punkte),
+     die Linie hält an Land, gegen den Wind, an Sperren und bei 0 Punkten. Gefahren wird erst nach dem Loslassen:
+     ½ s auf die Linie tippen (Ring), auch auf einen Zwischenpunkt. Der Rest der Linie bleibt stehen.
+     Optik: Klassen .kurs-rand .kurs .kurs-knoten .kurs-wechsel .kurs-rest .kurs-halt .kurs-halten (IMPECCABLE). */
+  let kurs = null;   // { basis: Lauf-JSON, pfad: [{ r, c, l, ok }], halt: Text }
+  const HALTEN_MS = 500;
+  const reichAn = sk => localStorage.getItem('ostsee-reich-' + sk.name + '-' + sk.farbe) === 'an';
+  const linieAktiv = () => !!(S && S.zug && (S.zug.phase === 'ziehen' || S.zug.phase === 'gesetzt') && S.zug.linie && S.zug.lauf && S.zug.ziele
+    && !(OS.pruefen && OS.pruefen.an()));
+  function kursPruefen() {   // Linie verwerfen, wenn der Zug sich anders bewegt hat (Zurück, anderes Gerät, neuer Zug)
+    if (!kurs) return;
+    if (!linieAktiv() || kurs.basis !== JSON.stringify(S.zug.lauf) + S.zugNr) kurs = null;
+  }
+  function zelleBei(e) {
+    const rect = planEl.getBoundingClientRect();
+    const bx = (e.clientX - rect.left) / rect.width * BW, by = (e.clientY - rect.top) / rect.height * BH;
+    return { r: Math.floor((by / BH - B.cell.y0) / B.cell.h), c: Math.floor((bx / BW - B.cell.x0) / B.cell.w), bx, by };
+  }
+  // Warum hält die Linie? (nur für den Hinweis; entschieden hat das Zugmodell)
+  function haltGrund(M, l, h) {
+    const z = S.zug;
+    if (h === S.wind) return 'Gegen den Wind geht es nicht.';
+    if (z.spi && !M.legal.includes(h)) return 'Unter Spi nur mit Wind von hinten.';
+    const d = l.d + 1 + (l.h != null && h !== l.h ? M.wechsel : 0);
+    if (d > z.punkte + M.bonus || (d > z.punkte && !G.SF())) return 'Keine Punkte mehr.';
+    return 'Hier geht es nicht weiter.';
+  }
+  // Linie bis zur Zelle (r, c) verlängern oder kürzen
+  function kursNach(r, c) {
+    const M = P.fahrtModell(S), z = S.zug;
+    const pfad = kurs.pfad, idx = pfad.findIndex(p => p.r === r && p.c === c);
+    if (r === z.lauf.r && c === z.lauf.c) { pfad.length = 0; kurs.halt = ''; return; }
+    if (idx >= 0) { pfad.length = idx + 1; kurs.halt = ''; return; }
+    for (let n = 0; n < 12; n++) {
+      const l = pfad.length ? pfad[pfad.length - 1].l : z.lauf;
+      if (l.r === r && l.c === c) break;
+      const h = DR.findIndex((x, k) => x === Math.sign(r - l.r) && DC[k] === Math.sign(c - l.c));
+      const neu = M.weiter(l, h);
+      // Über die Punkte hinaus nur, solange die VTG-Zusatzpunkte (Entscheid 19) das Ende noch erlauben können
+      if (!neu || neu.d - neu.L > z.punkte) { kurs.halt = neu ? 'Keine Punkte mehr.' : haltGrund(M, l, h); break; }
+      kurs.halt = '';
+      pfad.push({ r: neu.r, c: neu.c, l: neu, ok: endeErlaubt(M, neu) });
+      if (G.hafenAuf(neu.r, neu.c) && aktiv().route.some(x => x.n === G.hafenAuf(neu.r, neu.c).n && !x.erreicht)) { kurs.halt = 'Etappenhafen: Hier endet die Fahrt.'; break; }
+    }
+  }
+  function endeErlaubt(M, l) {
+    const z = S.zug;
+    if (!M.endeOk(l, z.start)) return false;
+    // Strom/Fischerruten: nur Felder, nach denen die Versetzung auf Wasser endet (wie im Kern)
+    return !z.ziele || z.ziele.includes(l.r * C + l.c) || !z.nachher;
+  }
+  function kursSvg() {
+    if (!kurs || !kurs.pfad.length) return '';
+    const z = S.zug, M = P.fahrtModell(S), a = mitte(z.lauf.r, z.lauf.c);
+    const pts = [a].concat(kurs.pfad.map(p => mitte(p.r, p.c))).map(m => `${m.x.toFixed(1)},${m.y.toFixed(1)}`).join(' ');
+    let g = `<polyline class="kurs-rand" points="${pts}" fill="none" stroke="#0E2A47" stroke-opacity=".55" stroke-width="${CW * 0.42}" stroke-linecap="round" stroke-linejoin="round"/>`
+      + `<polyline class="kurs" points="${pts}" fill="none" stroke="#fff" stroke-width="${CW * 0.24}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    let vorH = z.lauf.h;
+    kurs.pfad.forEach((p, k) => {
+      const m = mitte(p.r, p.c);
+      if (vorH != null && p.l.h !== vorH) {   // Kursänderung: +1 (unter Spi +2) an der Ecke
+        const e = k ? mitte(kurs.pfad[k - 1].r, kurs.pfad[k - 1].c) : a;
+        g += `<g class="kurs-wechsel"><circle cx="${e.x}" cy="${e.y}" r="${CW * 0.42}" fill="#FFD42A" stroke="#0E2A47" stroke-width="${CW * 0.06}"/>`
+          + `<text x="${e.x}" y="${e.y + CW * 0.17}" text-anchor="middle" font-size="${CW * 0.46}" font-weight="700" fill="#0E2A47">+${M.wechsel}</text></g>`;
+      }
+      vorH = p.l.h;
+      g += `<circle class="kurs-knoten${p.ok ? '' : ' gesperrt'}" cx="${m.x}" cy="${m.y}" r="${CW * (p.ok ? 0.16 : 0.1)}" fill="#fff" stroke="#0E2A47" stroke-width="${CW * 0.05}"/>`;
+    });
+    const e = kurs.pfad[kurs.pfad.length - 1], m = mitte(e.r, e.c), rest = Math.max(0, z.punkte - e.l.d);
+    g += `<g class="kurs-rest${rest ? '' : ' null'}" transform="translate(${m.x + CW * 0.7} ${m.y})"><rect x="0" y="${-CW * 0.55}" width="${CW * (rest > 9 ? 3.9 : 3.4)}" height="${CW * 1.1}" rx="${CW * 0.4}" fill="${rest ? '#fff' : '#FFD42A'}"/>`
+      + `<text x="${CW * 0.3}" y="${CW * 0.28}" font-size="${CW * 0.8}" font-weight="700" fill="#0E2A47">${rest}<tspan font-size="${CW * 0.45}" font-weight="600" dx="${CW * 0.12}">${rest === 1 ? 'Punkt' : 'Punkte'}</tspan></text></g>`;
+    if (kurs.halt) g += `<text class="kurs-halt" x="${m.x}" y="${m.y - CW * 0.9}" text-anchor="middle" font-size="${CW * 0.55}" font-weight="700" fill="#0E2A47" stroke="#fff" stroke-width="${CW * 0.14}" paint-order="stroke">${esc(kurs.halt)}</text>`;
+    return g;
+  }
+  function kursZeichnen() { const g = $('#kurs-ebene', ipad); if (g) g.innerHTML = kursSvg(); }
+  // Lang tippen auf die Linie: Ring füllt sich, nach ½ s fährt die Yacht bis dorthin
+  let halten = null;
+  function haltenStart(j, e) {
+    const p = kurs.pfad[j], m = mitte(p.r, p.c), R0 = CW * 0.75, U = 2 * Math.PI * R0;
+    const g = $('#kurs-ebene', ipad);
+    g.insertAdjacentHTML('beforeend', `<circle class="kurs-halten" cx="${m.x}" cy="${m.y}" r="${R0}" fill="none" stroke="#FFD42A" stroke-width="${CW * 0.22}" stroke-linecap="round" stroke-dasharray="${U}" stroke-dashoffset="${U}" transform="rotate(-90 ${m.x} ${m.y})"/>`);
+    const ring = g.lastElementChild, t0 = performance.now();
+    halten = { j, x: e.clientX, y: e.clientY, id: e.pointerId, uhr: 0 };
+    const tick = t => {
+      if (!halten) return;
+      const f = Math.min(1, (t - t0) / HALTEN_MS); ring.setAttribute('stroke-dashoffset', String(U * (1 - f)));
+      if (f < 1) { halten.uhr = requestAnimationFrame(tick); return; }
+      const bis = halten.j; halten = null;
+      kursFahren(bis);
+    };
+    halten.uhr = requestAnimationFrame(tick);
+  }
+  function haltenAbbrechen() { if (!halten) return; cancelAnimationFrame(halten.uhr); halten = null; kursZeichnen(); }
+  function kursFahren(bis) {
+    const teil = kurs.pfad.slice(0, bis + 1), rest = kurs.pfad.slice(bis + 1), ende = teil[teil.length - 1];
+    if (!ende.ok) { melde('Dort kann die Fahrt nicht enden.'); kursZeichnen(); return; }
+    kurs.pfad = rest; kurs.basis = JSON.stringify(ende.l) + S.zugNr; kurs.halt = '';
+    planAktion({ typ: 'fahren', weg: teil.map(p => [p.r, p.c]) });
+    kursPruefen(); kursZeichnen();
+  }
+
   function bindePlan() {
-    let start = null;
+    let start = null, ziehtKurs = null;
+    // FR-04: Kurslinie hat Vorrang vor dem Verschieben der Karte
+    ipad.addEventListener('pointerdown', e => {
+      if (!linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay')) return;
+      kursPruefen();
+      const z = S.zug, f = zelleBei(e);
+      const nah = (r, c) => Math.hypot((B.cell.x0 + (c + 0.5) * B.cell.w) * BW - f.bx, (B.cell.y0 + (r + 0.5) * B.cell.h) * BH - f.by) < Math.max(CW * 0.9, 22 / (kamera.s || 1));
+      const ende = kurs && kurs.pfad.length ? kurs.pfad[kurs.pfad.length - 1] : null;
+      if (nah(z.lauf.r, z.lauf.c) || (ende && nah(ende.r, ende.c) && !halten)) {
+        if (!kurs) kurs = { basis: JSON.stringify(z.lauf) + S.zugNr, pfad: [], halt: '' };
+        if (nah(z.lauf.r, z.lauf.c) && !(ende && nah(ende.r, ende.c))) { kurs.pfad = []; kurs.halt = ''; }
+        ziehtKurs = { id: e.pointerId, x: e.clientX, y: e.clientY, bewegt: false, ende: ende && nah(ende.r, ende.c) ? kurs.pfad.length - 1 : -1 };
+        e.stopImmediatePropagation(); try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* */ }
+        kursZeichnen(); return;
+      }
+      const j = kurs ? kurs.pfad.findIndex(p => nah(p.r, p.c)) : -1;
+      if (j >= 0) { e.stopImmediatePropagation(); try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* */ } haltenStart(j, e); }
+    }, true);
+    ipad.addEventListener('pointermove', e => {
+      if (halten && e.pointerId === halten.id) { if (Math.hypot(e.clientX - halten.x, e.clientY - halten.y) > 12) haltenAbbrechen(); e.stopImmediatePropagation(); return; }
+      if (!ziehtKurs || e.pointerId !== ziehtKurs.id) return;
+      e.stopImmediatePropagation();
+      if (Math.hypot(e.clientX - ziehtKurs.x, e.clientY - ziehtKurs.y) > 6) ziehtKurs.bewegt = true;
+      if (!ziehtKurs.bewegt) return;
+      const f = zelleBei(e); kursNach(f.r, f.c); kursZeichnen();
+    }, true);
+    const kursLos = e => {
+      if (halten && e.pointerId === halten.id) { haltenAbbrechen(); e.stopImmediatePropagation(); return; }
+      if (!ziehtKurs || e.pointerId !== ziehtKurs.id) return;
+      e.stopImmediatePropagation();
+      const war = ziehtKurs; ziehtKurs = null;
+      // Nur angetippt (ohne Ziehen) am Linienende: lang tippen geht dort auch
+      if (!war.bewegt && war.ende >= 0) { kursZeichnen(); return; }
+      if (kurs && !kurs.pfad.length) { if (kurs.halt) melde(kurs.halt); kurs = null; }   // gar kein Schritt möglich: Grund als Meldung
+      kursZeichnen();
+    };
+    ipad.addEventListener('pointerup', kursLos, true); ipad.addEventListener('pointercancel', kursLos, true);
     ipad.addEventListener('pointerdown', e => {
       if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay')) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
@@ -225,7 +365,7 @@
       const c = Math.floor((bx / BW - B.cell.x0) / B.cell.w), r = Math.floor((by / BH - B.cell.y0) / B.cell.h);
       if (OS.pruefen && OS.pruefen.an()) return OS.pruefen.tippe(r, c);
       const z = S.zug;
-      if (z.phase === 'ziehen' || z.phase === 'gesetzt') planAktion({ typ: 'setzen', r, c });
+      if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && (!z.linie || reichAn(aktiv()))) planAktion({ typ: 'setzen', r, c });
       const kw = z.phase === 'windkarte' && S.sturm && (S.sturm.wahl || []).find(w => w.art === 'kutterstag' && w.ziele.includes(r * C + c));
       if (kw) planAktion({ typ: 'sturm_setzen', skipper: kw.i, r, c });
     });
@@ -291,7 +431,7 @@
           + `<text class="ziel-land-text" x="${m.x}" y="${m.y + CW * 1.5}" text-anchor="middle" font-size="${CW * 0.7}" font-weight="700" fill="#F81B50" stroke="#fff" stroke-width="${CW * 0.12}" paint-order="stroke">Aussetzen</text>`;
       });
     }
-    if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && z.ziele) {
+    if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && z.ziele && (!z.linie || reichAn(sk))) {
       z.ziele.forEach(i => { const m = mitte((i / C) | 0, i % C); svg += `<circle class="reich-punkt" cx="${m.x}" cy="${m.y}" r="${CW * 0.17}"/>`; });
       const ziele = offeneRoute(sk).map(x => x.n);
       if (!ziele.length) ziele.push('Kiel');
@@ -302,7 +442,8 @@
       const st = mitte(z.start.r, z.start.c);
       svg += `<circle cx="${st.x}" cy="${st.y}" r="${CW * 0.22}" fill="none" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 2"/>`;
     }
-    ebeneEl.innerHTML = svg;
+    kursPruefen();
+    ebeneEl.innerHTML = svg + `<g id="kurs-ebene">${kursSvg()}</g>`;
     kameraNachZustand();
 
     // HUD
@@ -324,6 +465,7 @@
         <button type="button" class="rundknopf" data-aktion="zoom" aria-pressed="${S.zoom}" aria-label="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}" title="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${S.zoom ? '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>' : '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>'}</svg>
         </button>${siegKnopf}${klackKnopf}${koppelnKnopf}${neuKnopf}
+        <label class="reich-schalter" title="Gilt für ${esc(sk.name)}"><input type="checkbox" data-aktion="reich" ${reichAn(sk) ? 'checked' : ''}><span>Erreichbare Felder zeigen</span></label>
       </div>
       <div class="kante kante-unten">${unten.map(i => marke(S.skipper[i], i)).join('')}${tafelUnten ? tafel : ''}</div>
       ${gegen ? `<div class="kante kante-oben">${oben.map(i => marke(S.skipper[i], i)).join('')}${!tafelUnten ? tafel : ''}</div>` : ''}`;
@@ -485,7 +627,7 @@
     if (z.phase === 'aussetzen') gross = 'setzt aus';
     if (z.phase === 'karte') gross = `6 · ${esc(P.ereigniskarte(z.karte).titel)}`;
     if (z.phase === 'ziehen' || z.phase === 'gesetzt') {
-      gross = z.ziele ? `${z.punkte} Felder` : 'Etappe erreicht';
+      gross = punkteGross(z);
       klein += ` · Wurf ${z.augen}${z.karte ? ' + Karte' : ''}${z.spi ? ' · unter Spi' : ''}`;
       knoepfe = zugKnoepfe();
     }
@@ -497,8 +639,10 @@
       <div class="tafel-text"><small>${klein}</small><strong>${gross}</strong></div>${knoepfe}</div>`;
   }
   // Dan: Nicht ziehen ist immer ein korrekter Spielzug. Solange nicht gezogen ist, sagt der Knopf das.
+  // FR-04: übrige Punkte nach Teilfahrten ("5 Felder" vor der ersten Fahrt, danach "3 von 5 Punkten übrig")
+  const punkteGross = z => !z.ziele ? 'Etappe erreicht' : z.linie && z.fahrten && z.fahrten.length ? `${P.restPunkte(S)} von ${z.punkte} übrig` : felderText(z.punkte);
   const kannFertig = () => true;
-  const fertigText = z => z.gezogen || z.sprung ? 'Zug fertig' : 'Nicht ziehen, Zug beenden';
+  const fertigText = z => z.gezogen || z.sprung ? 'Zug beenden' : 'Nicht ziehen, Zug beenden';
   // Wartefeld (Frage 25): nach dem 1. Wurf ohne 1 die Wahl, danach nur noch „Nochmal würfeln“
   const warteKnoepfe = z => (z.phase === 'wartewahl' ? `<button type="button" class="knopf knopf-hell" data-aktion="wegsegeln">Wegsegeln (${z.augen})</button>` : '')
     + `<button type="button" class="knopf knopf-gelb" data-aktion="warten">Nochmal würfeln${z.phase === 'warten' ? ` (${z.warten + 1}/3)` : ''}</button>`;
@@ -575,7 +719,7 @@
     const kopf = `<div class="hk-kopf"><span class="hk-marke" style="color:${sk.farbe}">Logbuch</span><span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>${fach}${windHtml()}
       <button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}${zustand === 'offen' ? 'Plan frei' : 'Logbuch'}</button></div>`;
     let gross = '', knoepfe = '';
-    if (z.phase === 'ziehen' || z.phase === 'gesetzt') { gross = z.ziele ? `${z.punkte} Felder` : 'Etappe erreicht'; knoepfe = zugKnoepfe(); }
+    if (z.phase === 'ziehen' || z.phase === 'gesetzt') { gross = punkteGross(z); knoepfe = zugKnoepfe(); }
     else if (z.phase === 'ausweichen') {
       gross = 'Ausweichen';
       knoepfe = ausweichZiele().map(t => `<button type="button" class="knopf ${t.ok ? 'knopf-gelb' : 'knopf-hell'}" data-aktion="ausweichen" data-wert="${t.seite}">${t.seite === 'backbord' ? 'Backbord' : 'Steuerbord'}${t.ok ? '' : ' (aussetzen)'}</button>`).join('');
@@ -673,7 +817,7 @@
       const dist = G.hafenDistanz(d, x.n), h = G.hafenNach(x.n);
       const cls = [x.erreicht ? 'erreicht' : '', naechstes === x ? 'naechstes' : ''].join(' ');
       const meta = x.gestrichen ? 'gestrichen' : x.erreicht ? `${HAKEN}erreicht`
-        : `${dist > 0 ? dist + ' Felder' : ''}<button type="button" class="griff" data-griff="${j}" aria-label="${esc(x.n)} verschieben">${GRIFF}</button>`;
+        : `${dist > 0 ? felderText(dist) : ''}<button type="button" class="griff" data-griff="${j}" aria-label="${esc(x.n)} verschieben">${GRIFF}</button>`;
       return `<li class="${cls}" data-zeile="${j}"><span class="nr">${ROEM[j]}</span><span class="ort">${esc(x.n)}${h ? `<small>${esc(h.reg.split(' ')[0] || '')}</small>` : ''}</span><span class="meta">${meta}</span></li>`;
     }).join('');
     return `<ol class="route" id="route-${i}" aria-label="Route">${rows}</ol>`;
@@ -924,6 +1068,48 @@
     letzterWurf[i] = z.wurfNr;
     return r;
   }
+  /* iPhone: Das Dokument darf nie gescrollt sein. Alles liegt in .tisch (position:fixed); ist das Fenster trotzdem
+     verschoben (iOS nach Tastatur, Drehen, Zurückkehren, Gummiband), stimmen Gezeichnetes und Treffer nicht mehr
+     überein: Tipps landen eine oder zwei Zeilen tiefer (Dans Gerätetest 19.12., iPhone 16 Pro). Darum sofort zurück auf 0. */
+  if (MODUS === 'hand') {
+    const nullen = () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); };
+    addEventListener('scroll', nullen, { passive: true });
+    addEventListener('pageshow', nullen); addEventListener('resize', nullen); addEventListener('orientationchange', () => setTimeout(nullen, 300));
+    document.addEventListener('visibilitychange', nullen);
+    if (window.visualViewport) { visualViewport.addEventListener('resize', nullen); visualViewport.addEventListener('scroll', nullen); }
+    addEventListener('touchstart', nullen, { passive: true, capture: true });
+    nullen();
+  }
+  /* Diagnose für den Gerätetest: ?diag oder dreimal schnell auf die Kopfzeile (Name) tippen schaltet ein/aus.
+     Zeigt Fenster- und Sichtbereichsmasse und bei jeder Berührung ein Kreuz an der gemeldeten Stelle samt
+     getroffenem Element. Liegt das Kreuz nicht unter dem Finger, verschiebt iOS Treffer gegenüber der Anzeige. */
+  if (MODUS === 'hand') {
+    let diagAn = q.has('diag') || localStorage.getItem('ostsee-diag') === 'an', tipps = [];
+    const feld = document.createElement('div'), kreuz = document.createElement('div');
+    feld.style.cssText = 'position:fixed;left:6px;top:calc(env(safe-area-inset-top,0px) + 2px);z-index:9999;pointer-events:none;background:rgba(0,0,0,.78);color:#fff;font:11px/1.3 ui-monospace,monospace;padding:4px 6px;border-radius:6px;white-space:pre;max-width:96vw;overflow:hidden';
+    kreuz.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid #f0f;border-radius:50%;box-shadow:0 0 0 1px #fff';
+    const name = el => !el ? '–' : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : '') + (el.dataset && el.dataset.aktion ? '[' + el.dataset.aktion + ']' : el.dataset && el.dataset.griff ? '[griff ' + el.dataset.griff + ']' : '');
+    let letzter = '';
+    const zeigen = () => {
+      if (!diagAn) { feld.remove(); kreuz.remove(); return; }
+      if (!feld.isConnected) document.body.append(feld, kreuz);
+      const vv = window.visualViewport, t = $('#tisch') ? $('#tisch').getBoundingClientRect() : null;
+      feld.textContent = `inner ${innerWidth}×${innerHeight}  screen ${screen.width}×${screen.height}  dpr ${devicePixelRatio}\n`
+        + `scroll ${scrollX},${scrollY}  vv ${vv ? `${Math.round(vv.width)}×${Math.round(vv.height)} off ${Math.round(vv.offsetLeft)},${Math.round(vv.offsetTop)} pageTop ${Math.round(vv.pageTop)} s ${vv.scale.toFixed(2)}` : '–'}\n`
+        + `tisch ${t ? Math.round(t.top) + '…' + Math.round(t.bottom) : '–'}  standalone ${navigator.standalone ? 'ja' : 'nein'}\n` + letzter;
+    };
+    addEventListener('pointerdown', e => {
+      if (e.target.closest && e.target.closest('.lb-kopf .wer')) { const t = performance.now(); tipps = tipps.filter(x => t - x < 700).concat(t); if (tipps.length >= 3) { tipps = []; diagAn = !diagAn; localStorage.setItem('ostsee-diag', diagAn ? 'an' : 'aus'); } }
+      if (!diagAn) return zeigen();
+      kreuz.style.left = e.clientX + 'px'; kreuz.style.top = e.clientY + 'px';
+      letzter = `tipp ${Math.round(e.clientX)},${Math.round(e.clientY)} (${e.pointerType})  ziel ${name(e.target)}\n  unter Punkt ${name(document.elementFromPoint(e.clientX, e.clientY))}`;
+      zeigen();
+    }, true);
+    ['scroll', 'resize'].forEach(t => { addEventListener(t, zeigen, { passive: true }); if (window.visualViewport) visualViewport.addEventListener(t, zeigen); });
+    if (diagAn) addEventListener('load', zeigen);
+    setTimeout(zeigen, 500);
+  }
+
   /* Nicht neu zeichnen, solange ein Finger auf dem Handy liegt: Ein neuer Stand (Zug des anderen Skippers,
      Verbindungsstatus, Becher) ersetzt sonst den Knopf zwischen Berühren und Loslassen (der Tipp geht verloren)
      oder reisst die Route beim Ziehen weg. Nachgeholt wird kurz nach dem Loslassen (nach dem click).
@@ -1033,7 +1219,7 @@
     const sk = S.skipper[i], z = S.zug, dran = i === S.aktiv, a = aktiv();
     if (!dran) {
       const ziel = naechstesZiel(sk), zd = ziel ? G.hafenDistanz(G.distanzen(sk.pos), ziel.n) : -1;
-      const eigen = ziel ? `<p class="eigenes-ziel">Dein nächstes Ziel: <b>${esc(ziel.n)}</b>${zd > 0 ? ` · ${zd} Felder` : ''}</p>` : '<p class="eigenes-ziel">Alle Etappen gesegelt: <b>zurück nach Kiel</b>.</p>';
+      const eigen = ziel ? `<p class="eigenes-ziel">Dein nächstes Ziel: <b>${esc(ziel.n)}</b>${zd > 0 ? ` · ${felderText(zd)}` : ''}</p>` : '<p class="eigenes-ziel">Alle Etappen gesegelt: <b>zurück nach Kiel</b>.</p>';
       const zeilen = S.verlauf.slice(-4).map(v => `<li><span class="farbe" style="background:${(S.skipper[v.s] || a).farbe}"></span>${v.t}</li>`).join('');
       return `<section class="steuerstand" aria-live="polite"><h2>${esc(a.name)} ${z.phase === 'sieg' ? 'gewinnt' : 'ist am Zug'}</h2><ul class="verlauf">${zeilen}</ul>${sturmWahlHtml(i)}${angebotHtml(i)}${nyhavnHtml(i)}${eigen}</section>`;
     }
@@ -1074,11 +1260,13 @@
         const leer = z.ziele && z.ziele.length === 0;
         const hinweis = z.warten && !z.gezogen ? 'Die 1 ist da: Setz die Yacht in die Durchfahrt.'
           : z.sprung ? 'Die Yacht ist versetzt. Zug fertig?'
-          : z.gezogen ? 'Yacht gesetzt. Passt es? Dann Zug fertig.'
+          : z.gezogen && z.linie && z.ziele && P.restPunkte(S) > 0 ? 'Weiterfahren oder Zug beenden. Ein neuer Kurs kostet Punkte.'
+          : z.gezogen ? 'Yacht gesetzt. Passt es? Dann Zug beenden.'
           : leer ? 'Kein Feld erreichbar. Die Yacht bleibt liegen.'
+          : z.linie && !reichAn(sk) ? 'Zieh von deiner Yacht eine Kurslinie, dann lang auf die Linie tippen.'
           : hot ? 'Tippe auf dem Plan auf ein Feld. Gelbe Punkte zeigen, wohin du kommst.' : 'Zieh deine Yacht auf dem iPad. Gelbe Punkte zeigen, wohin du kommst.';
         return `<section class="steuerstand"><div class="gross"><div class="wuerfel${rollt ? ' rollt' : ''}">${augenHtml(z.augen)}</div>
-          <div class="felder">${z.ziele ? z.punkte + ' Felder' : z.sprung ? 'Versetzt' : 'Etappe!'}<small>${z.ziele ? (formel === String(z.augen) ? 'gewürfelt' : formel) : z.sprung ? 'Ereigniskarte' : 'Restliche Punkte verfallen.'}</small></div></div>
+          <div class="felder">${z.ziele ? (z.linie && z.fahrten && z.fahrten.length ? P.restPunkte(S) + ' übrig' : felderText(z.punkte)) : z.sprung ? 'Versetzt' : 'Etappe!'}<small>${z.ziele ? (z.linie && z.fahrten && z.fahrten.length ? `von ${z.punkte} Punkten` : formel === String(z.augen) ? 'gewürfelt' : formel) : z.sprung ? 'Ereigniskarte' : 'Restliche Punkte verfallen.'}</small></div></div>
           <p class="zeile">${hinweis}${z.augen === 5 ? ' Nach dem Zug dreht der Wind.' : ''}${z.nochmal ? ' Danach würfelst du noch einmal.' : ''}</p>
           <div class="knoepfe">${bergen}${hot ? `<button type="button" class="knopf knopf-hell" data-aktion="zurueck" ${z.gezogen && !z.sprung ? '' : 'disabled'}>Zurück</button>` : ''}
           <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>${fertigText(z)}</button></div></section>`;
@@ -1219,6 +1407,7 @@
     else if (a === 'bergen') senden({ typ: 'spi_bergen', skipper: +b.dataset.wer });
     else if (a === 'angebot-ende') senden({ typ: 'angebot_ende', skipper: +b.dataset.wer });
     else if (a === 'sitz') senden({ typ: 'sitz' });
+    else if (a === 'reich') { const sk = aktiv(); localStorage.setItem('ostsee-reich-' + sk.name + '-' + sk.farbe, b.checked ? 'an' : 'aus'); zeichneAlles(); }
     else if (a === 'zoom') { eigeneKamera = false; zoomZuletzt = null; senden({ typ: 'zoom' }); }
     else if (a === 'schliessen') { zeigeKarte[wer] = null; zeichneHand(wer); }
     else if (a === 'ablegen') { zeigeKarte[wer] = null; senden({ typ: 'ablegen', skipper: +b.dataset.wer, nr: b.dataset.nr }); }

@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219200920';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261219202216';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -226,13 +226,27 @@
   }
 
   function suche(S, i, start, punkte, spi, opt) {
-    const streng = !!opt, sf = streng ? SF() : null;
+    return zugModell(S, i, punkte, spi, opt).ziele({ r: start.r, c: start.c, h: null, L: 0, d: 0 });
+  }
+
+  /* Das Zugmodell: alle Regeln eines Zuges an einem Ort. Ein Lauf ist { r, c, h, L, d }:
+     Feld, letzter Kurs (null = noch keiner, der erste Kurs ist gratis), L = Schritte längs im
+     Verkehrstrennungsgebiet (bis bonus gezählt), d = verbrauchte Punkte (Felder + Kursänderungen).
+     Die Reichweite (gelbe Punkte) und die Kurslinie (FR-04, Schritt für Schritt, auch über mehrere
+     Teilfahrten) verwenden dasselbe Modell und dürfen darum nie voneinander abweichen.
+       weiter(lauf, h)  nächster Lauf in Richtung h oder null (Wind, Spi, Zugrichtungen, Sonderfelder, Punkte)
+       endeOk(lauf, start)  darf der Zug (oder eine Teilfahrt) hier enden?
+       ziele(lauf)      alle erlaubten Endfelder ab diesem Lauf
+       weg(lauf, k)     günstigster Weg zum Feld k als Liste von Läufen (oder null) */
+  function zugModell(S, i, punkte, spi, opt) {
+    const streng = !!opt && !!SF(), sf = streng ? SF() : null;
     const wf = S.wind, legal = [];
     for (let h = 0; h < 8; h++) {
       if (h === wf) continue;                                   // nicht gegen den Wind
       if (spi && ![(wf + 4) % 8, (wf + 3) % 8, (wf + 5) % 8].includes(h)) continue;
       legal.push(h);
     }
+    const istLegal = new Array(8).fill(false); legal.forEach(h => { istLegal[h] = true; });
     const ungerade = streng && opt.augen % 2 === 1;
     const route = streng ? (opt.route || []) : [];
     const faehre = (r, c) => { const h = hafenAuf(r, c); return !!h && sf.faehrhaefen.includes(h.n) && route.includes(h.n); };
@@ -250,45 +264,58 @@
     }
     const laengsIm = (r, c, h, nr, nc) => { if (!streng) return false; const v = vtg(nr, nc) && vtg(r, c); return !!v && v.laengs.includes(h); };
     const haelt = (r, c) => streng && !!wartefeld(r, c);
-    // Zustand: Feld, Kurs, L = Schritte längs im Verkehrstrennungsgebiet (bis bonus gezählt).
     // Dans Entscheid 19: Die Zusatzpunkte (+2, unter Spi +4) zahlen nur Schritte längs im Gebiet,
     // und wer sie nutzt, fährt dort mindestens 2 Felder längs. Grenze also punkte + extra(L).
     const LN = bonus + 1, extra = L => (L >= 2 ? Math.min(bonus, L) : 0), maxP = punkte + bonus;
-    const N = R * C * 8 * LN, dist = new Int16Array(N).fill(32000), best = new Int16Array(R * C).fill(32000);
-    const eimer = Array.from({ length: maxP + 4 }, () => []);
-    const idx = (r, c, h, L) => ((r * C + c) * 8 + h) * LN + L;
-    for (const h of legal) {
-      const r = start.r + DR[h], c = start.c + DC[h];
-      if (!schritt(start.r, start.c, h, r, c)) continue;
-      const L = laengsIm(start.r, start.c, h, r, c) ? Math.min(bonus, 1) : 0;
-      if (1 <= maxP) { dist[idx(r, c, h, L)] = 1; eimer[1].push(idx(r, c, h, L)); }
-    }
     const wechsel = spi ? 2 : 1;
-    for (let d = 1; d <= maxP; d++) {
-      for (const s of eimer[d]) {
-        if (dist[s] !== d) continue;
-        const L = s % LN, h = ((s / LN) | 0) % 8, cell = (s / (LN * 8)) | 0, r = (cell / C) | 0, c = cell % C;
-        if (d <= punkte + extra(L) && d < best[cell]) best[cell] = d;
-        if (haelt(r, c)) continue;   // Wartefeld: hier ist Schluss
-        for (const h2 of legal) {
-          const nr = r + DR[h2], nc = c + DC[h2];
-          if (durchquertVerboten(r, c, h, h2)) continue;
-          if (!schritt(r, c, h2, nr, nc)) continue;
-          const nL = Math.min(bonus, L + (laengsIm(r, c, h2, nr, nc) ? 1 : 0));
-          const nd = d + 1 + (h2 !== h ? wechsel : 0); if (nd > maxP) continue;
-          const t = idx(nr, nc, h2, nL); if (nd < dist[t]) { dist[t] = nd; eimer[nd].push(t); }
+    function weiter(l, h2) {
+      if (!istLegal[h2]) return null;
+      if (l.d > 0 && haelt(l.r, l.c)) return null;            // Wartefeld: hier ist Schluss
+      if (l.h != null && durchquertVerboten(l.r, l.c, l.h, h2)) return null;
+      const nr = l.r + DR[h2], nc = l.c + DC[h2];
+      if (!schritt(l.r, l.c, h2, nr, nc)) return null;
+      const d = l.d + 1 + (l.h != null && h2 !== l.h ? wechsel : 0); if (d > maxP) return null;
+      const L = Math.min(bonus, l.L + (laengsIm(l.r, l.c, h2, nr, nc) ? 1 : 0));
+      return { r: nr, c: nc, h: h2, L, d };
+    }
+    const innerhalb = l => l.d <= punkte + extra(l.L);
+    function feldOk(r, c, start) {
+      if ((besetzt(S, r, c, i) && !hafenAuf(r, c)) || (r === start.r && c === start.c)) return false;   // im Hafen haben mehrere Platz
+      if (streng && (feld(r, c) === 'T' || vtg(r, c) || zone(r, c))) return false;   // kein Zugende im VTG oder in der Sperrzone
+      return true;
+    }
+    const endeOk = (l, start) => innerhalb(l) && feldOk(l.r, l.c, start || l);
+    // Bucket-Dijkstra über (Feld, Kurs, L); vor merkt den Vorgänger für weg()
+    function lauf(l0) {
+      const N = R * C * 8 * LN, dist = new Int16Array(N).fill(32000), vor = new Int32Array(N).fill(-1), best = new Int32Array(R * C).fill(-1);
+      const eimer = Array.from({ length: maxP + 4 }, () => []);
+      const idx = l => ((l.r * C + l.c) * 8 + l.h) * LN + l.L;
+      const aus = s => { const L = s % LN, h = ((s / LN) | 0) % 8, cell = (s / (LN * 8)) | 0; return { r: (cell / C) | 0, c: cell % C, h, L, d: dist[s] }; };
+      const rein = (l, von) => { const t = idx(l); if (l.d < dist[t]) { dist[t] = l.d; vor[t] = von; eimer[l.d].push(t); } };
+      for (let h = 0; h < 8; h++) { const n = weiter(l0, h); if (n) rein(n, -2); }
+      for (let d = 0; d <= maxP; d++) {
+        for (const s of eimer[d]) {
+          if (dist[s] !== d) continue;
+          const l = aus(s), cell = l.r * C + l.c;
+          if (innerhalb(l) && (best[cell] < 0 || d < dist[best[cell]])) best[cell] = s;
+          for (let h = 0; h < 8; h++) { const n = weiter(l, h); if (n) rein(n, s); }
         }
       }
+      return { best, vor, aus };
     }
-    const ziele = [];
-    for (let k = 0; k < R * C; k++) {
-      if (best[k] > maxP) continue;
-      const r = (k / C) | 0, c = k % C;
-      if ((besetzt(S, r, c, i) && !hafenAuf(r, c)) || (r === start.r && c === start.c)) continue;   // im Hafen haben mehrere Platz
-      if (streng && (feld(r, c) === 'T' || vtg(r, c) || zone(r, c))) continue;   // kein Zugende im VTG oder in der Sperrzone
-      ziele.push(k);
+    // filter (optional): Prüfung des günstigsten Laufs je Feld, z. B. Strom/Fischerruten
+    function ziele(l0, filter) {
+      const { best, aus } = lauf(l0), out = [];
+      for (let k = 0; k < R * C; k++) if (best[k] >= 0 && feldOk((k / C) | 0, k % C, l0) && (!filter || filter(aus(best[k])))) out.push(k);
+      return out;
     }
-    return ziele;
+    function weg(l0, k) {
+      const { best, vor, aus } = lauf(l0);
+      if (best[k] < 0) return null;
+      const w = []; for (let s = best[k]; s >= 0; s = vor[s]) w.unshift(aus(s));
+      return w;
+    }
+    return { punkte, bonus, wechsel, legal, weiter, endeOk, innerhalb, ziele, weg, extra };
   }
 
   /* Felder bis zu jedem Feld, ohne Wind (Regelklärung 5), nach den Zugrichtungen. -1 = unerreichbar.
@@ -350,7 +377,7 @@
   OS.regeln = {
     B, R, C, RICHTUNG, KURZ, DR, DC, HAFEN,
     feld, befahrbar, hafenNach, hafenAuf, imHafen, besetzt,
-    reichweite, distanzen, hafenDistanz, naechsterHafen, naechsteHaefen,
+    reichweite, zugModell, distanzen, hafenDistanz, naechsterHafen, naechsteHaefen,
     FELDER_VON_HAFEN, HAFEN_VON_FELD, wartefeld, imDurchgang, SF, schrittOffen, durchquertVerboten,
     STURM_VON_KARTE, sturmgebiet, ortsgebiet, imSturm
   };

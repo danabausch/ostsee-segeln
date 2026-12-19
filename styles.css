@@ -788,3 +788,40 @@ body.einzel-ipad .tisch{top:env(safe-area-inset-top, 0px)}
 body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
   height:calc(100vh - env(safe-area-inset-top, 0px));height:calc(100dvh - env(safe-area-inset-top, 0px));
 }
+
+/* =========================================================
+   FR-04 · KURSLINIE (SVG in #ebene > g#kurs-ebene, Masse von DEV über CW)
+   Weisse Linie mit dunklem Rand wie ein Kurs auf der Seekarte; Knoten je Feld,
+   gelbe +1-Marke an jeder Kursänderung, Schild mit den übrigen Punkten am Ende.
+   ========================================================= */
+#kurs-ebene text{font-family:var(--zahl);font-weight:700}
+.kurs-rand{stroke:var(--tinte);stroke-opacity:.5}
+.kurs{stroke:#fff}
+.kurs-knoten{fill:#fff;stroke:var(--tinte)}
+.kurs-knoten.gesperrt{fill:var(--tinte);stroke:#fff;opacity:.75}
+.kurs-wechsel circle{fill:var(--gelb);stroke:var(--tinte);filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.35))}
+.kurs-wechsel text{fill:var(--tinte);font-family:var(--zahl);font-weight:700}
+.kurs-rest rect{fill:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.kurs-rest text{fill:var(--tinte);font-family:var(--zahl);font-weight:700}
+.kurs-rest tspan{font-family:var(--ui);font-weight:600}
+.kurs-rest.null rect{fill:var(--gelb)}
+#kurs-ebene .kurs-halt{font-family:var(--ui);font-weight:700;fill:var(--tinte);stroke:#fff;paint-order:stroke;stroke-linejoin:round}
+.kurs-halten{stroke:var(--gelb);filter:drop-shadow(0 0 2px rgba(14,42,71,.6))}
+
+/* Schalter „Erreichbare Felder zeigen“ in der Seitenleiste: Pille wie die Rundknöpfe,
+   eigenes Kästchen (Marine mit weissem Haken), Text zweizeilig, ganze Pille antippbar */
+.reich-schalter{
+  display:flex;align-items:center;gap:8px;margin-top:6px;min-height:48px;box-sizing:border-box;
+  padding:6px 12px 6px 8px;border-radius:24px;background:#fff;color:var(--tinte);
+  box-shadow:0 2px 6px rgba(0,0,0,.3);cursor:pointer;max-width:158px;
+  font:600 13px/1.15 var(--ui);-webkit-user-select:none;user-select:none;
+}
+.reich-schalter input{
+  appearance:none;-webkit-appearance:none;margin:0;flex:none;width:26px;height:26px;border-radius:7px;
+  border:2px solid var(--tinte);background:#fff;display:grid;place-items:center;cursor:pointer;
+}
+.reich-schalter input::after{content:"";width:12px;height:7px;border:solid #fff;border-width:0 0 3px 3px;transform:rotate(-45deg) translate(1px,-1px);opacity:0}
+.reich-schalter input:checked{background:var(--marine);border-color:var(--marine)}
+.reich-schalter input:checked::after{opacity:1}
+.reich-schalter input:focus-visible{outline:3px solid var(--gelb);outline-offset:2px}
+.reich-schalter:has(input:checked){background:#EEF0FF}

@@ -335,6 +335,110 @@ function spieleBisSieg(seed) {
   }
   return { V, n, zuLang: true };
 }
+// FR-04: Kurslinie in Teilfahrten
+{
+  // offenes Wasser suchen: 4 Felder in alle Richtungen befahrbar und offen, kein Hafen, kein Sonderfeld in der Nähe
+  let frei = null;
+  for (let r = 6; r < 35 && !frei; r++) for (let c = 6; c < 54 && !frei; c++) {
+    let gut = true;
+    for (let dr = -4; dr <= 4 && gut; dr++) for (let dc = -4; dc <= 4 && gut; dc++) {
+      const rr = r + dr, cc = c + dc;
+      if (G.feld(rr, cc) !== '.' || G.hafenAuf(rr, cc) || G.SF().vtg(rr, cc) || G.SF().zone(rr, cc) || G.imDurchgang(rr, cc) || G.wartefeld(rr, cc)) gut = false;
+      for (let h = 0; h < 8 && gut; h++) if (Math.max(Math.abs(dr), Math.abs(dc)) < 4 && !G.schrittOffen(rr, cc, h)) gut = false;
+    }
+    if (gut) frei = { r, c };
+  }
+  ok(!!frei, 'FR-04: offenes Wasser für die Tests ' + JSON.stringify(frei));
+  const A = (V, a) => P.anwenden(V, Object.assign({ von: 'plan' }, a));
+  const basis = (augen, spi) => {
+    let V = P.neuePartie({ seed: 11, streng: true });
+    V.skipper[0].pos = { ...frei }; V.skipper[1].pos = { r: frei.r + 3, c: frei.c + 3 }; V.wind = 0;   // Wind aus Nord
+    if (spi) V = A(V, { typ: 'spi_setzen', skipper: 0 });
+    return A(V, { typ: 'wuerfeln', vorgabe: augen });
+  };
+  const O = 2, SO = 3, S_ = 4;   // Richtungen: 0 N, 1 NO, 2 O, 3 SO, 4 S
+  const schritte = (von, h, n) => Array.from({ length: n }, (_, k) => [von.r + G.DR[h] * (k + 1), von.c + G.DC[h] * (k + 1)]);
+  let V = basis(4);
+  ok(V.zug.linie && V.zug.lauf.d === 0 && P.restPunkte(V) === 4, 'FR-04: Linie aktiv, 4 Punkte');
+  V = A(V, { typ: 'fahren', weg: schritte(frei, O, 2) });
+  ok(V.zug.phase === 'gesetzt' && V.skipper[0].pos.c === frei.c + 2 && P.restPunkte(V) === 2, 'FR-04: 2 Felder Ost, 2 übrig (erster Kurs gratis)');
+  const W = A(V, { typ: 'fahren', weg: schritte(V.skipper[0].pos, O, 2) });
+  ok(P.restPunkte(W) === 0 && W.skipper[0].pos.c === frei.c + 4, 'FR-04: weiter im selben Kurs kostet nichts extra');
+  ok(A(W, { typ: 'fahren', weg: schritte(W.skipper[0].pos, O, 1) }) === W || A(W, { typ: 'fahren', weg: schritte(W.skipper[0].pos, O, 1) }).skipper[0].pos.c === W.skipper[0].pos.c, 'FR-04: bei 0 Punkten keine Fahrt mehr');
+  const K = A(V, { typ: 'fahren', weg: schritte(V.skipper[0].pos, S_, 1) });
+  ok(P.restPunkte(K) === 0 && K.skipper[0].kurs === S_, 'FR-04: Kursänderung nach einer Teilfahrt kostet 1 (1 Feld + 1)');
+  const Z = A(K, { typ: 'zurueck' });
+  ok(Z.skipper[0].pos.c === frei.c + 2 && P.restPunkte(Z) === 2 && Z.zug.phase === 'gesetzt', 'FR-04: Zurück nimmt genau eine Teilfahrt zurück');
+  const Z2 = A(Z, { typ: 'zurueck' });
+  ok(Z2.skipper[0].pos.c === frei.c && P.restPunkte(Z2) === 4 && Z2.zug.phase === 'ziehen' && !Z2.zug.gezogen, 'FR-04: zweimal Zurück, wieder am Start');
+  ok(A(V, { typ: 'fahren', weg: schritte(V.skipper[0].pos, 0, 1) }).skipper[0].pos.r === V.skipper[0].pos.r, 'FR-04: gegen den Wind keine Fahrt');
+  ok(A(basis(4), { typ: 'fahren', weg: [[frei.r, frei.c + 2]] }).zug.gezogen === false, 'FR-04: Sprung über ein Feld abgelehnt');
+  // Speichern/Laden mitten im Zug
+  const L = JSON.parse(JSON.stringify(V)), L2 = A(L, { typ: 'fahren', weg: schritte(L.skipper[0].pos, SO, 1) });
+  ok(P.restPunkte(L2) === 0 && L2.skipper[0].pos.r === frei.r + 1, 'FR-04: nach Laden mitten im Zug weiter (Kurswechsel O→SO kostet 1)');
+  // Spi: Kursänderung 2
+  let Sp = basis(2, true);   // 2 × 2 = 4 Punkte, Wind aus Nord: Kurse S, SO, SW
+  ok(Sp.zug.punkte === 4, 'FR-04: unter Spi 4 Punkte');
+  Sp = A(Sp, { typ: 'fahren', weg: schritte(frei, S_, 1) });
+  const Sp2 = A(Sp, { typ: 'fahren', weg: schritte(Sp.skipper[0].pos, SO, 1) });
+  ok(P.restPunkte(Sp2) === 0 && Sp2.skipper[0].kurs === SO, 'FR-04: unter Spi kostet die Kursänderung 2');
+  ok(A(Sp, { typ: 'fahren', weg: schritte(Sp.skipper[0].pos, O, 1) }).skipper[0].kurs === S_, 'FR-04: unter Spi kein Kurs quer zum Wind');
+  // Zug beenden nach Teilfahrten, bei 5 danach die Windkarte
+  let F = basis(5); F = A(F, { typ: 'fahren', weg: schritte(frei, O, 2) }); F = A(F, { typ: 'fertig' });
+  ok(F.zug.phase === 'windkarte' && F.aktiv === 0, 'FR-04: 5 → Windkarte erst nach „Zug beenden“');
+  // gelber Punkt (Checkbox) fährt den günstigsten Weg und lässt Restpunkte
+  const ziel = basis(4);
+  const P2 = A(ziel, { typ: 'setzen', r: frei.r + 1, c: frei.c + 1 });
+  ok(P2.zug.lauf && P2.zug.lauf.d === 1 && P.restPunkte(P2) === 3, 'FR-04: Punkt antippen fährt den Weg, 3 Punkte bleiben');
+  // Etappenhafen: Restpunkte verfallen
+  const H0 = P.neuePartie({ seed: 11, streng: true }), hz = G.hafenNach(H0.skipper[0].route[0].n);
+  H0.wind = 0;
+  let H = null;
+  for (let h = 0; h < 8 && !H; h++) {
+    const x = { r: hz.r - G.DR[h], c: hz.c - G.DC[h] }; if (!G.befahrbar(x.r, x.c) || G.hafenAuf(x.r, x.c)) continue;
+    const T = JSON.parse(JSON.stringify(H0)); T.skipper[0].pos = x;
+    const U = A(T, { typ: 'wuerfeln', vorgabe: 4 }), V2 = A(U, { typ: 'fahren', weg: [[hz.r, hz.c]] });
+    if (V2.zug.gezogen) H = V2;
+  }
+  ok(!!H, 'FR-04: Etappenhafen in einem Schritt angefahren');
+  if (H) {
+    ok(H.skipper[0].route[0].erreicht && H.zug.ziele === null && P.restPunkte(H) === 0, 'FR-04: im Etappenhafen verfallen die Restpunkte');
+  }
+}
+
+// FR-04 mit Strom (009): jede Teilfahrt endet nur dort, wo die Versetzung auf Wasser endet
+{
+  const A = (V, a) => P.anwenden(V, Object.assign({ von: 'plan' }, a));
+  let St = A(mitKarte('009'), { typ: 'karte' });
+  const M = P.fahrtModell(St), z = St.zug;
+  let gut = 0, schlecht = 0;
+  for (let h = 0; h < 8; h++) {
+    const l = M.weiter(z.lauf, h); if (!l) continue;
+    const V2 = A(St, { typ: 'fahren', weg: [[l.r, l.c]] }), drin = z.ziele.includes(l.r * G.C + l.c);
+    if (drin && V2.zug.gezogen) gut++; if (!drin && !V2.zug.gezogen) gut++; if (drin !== !!V2.zug.gezogen) schlecht++;
+  }
+  ok(gut > 0 && schlecht === 0, `FR-04: Strom – Teilfahrt nur auf gültige Ziele (${gut} geprüft)`);
+  // Verkehrstrennungsgebiet: Linie längs im VTG darf über die Würfelpunkte hinaus (Entscheid 19), Ende ausserhalb
+  let vtgOk = false;
+  const sf = G.SF();
+  for (let r = 1; r < 40 && !vtgOk; r++) for (let c = 1; c < 59 && !vtgOk; c++) {
+    const v = sf.vtg(r, c); if (!v) continue;
+    for (const h of v.laengs) {
+      const a = { r: r - G.DR[h], c: c - G.DC[h] }; if (!G.befahrbar(a.r, a.c) || sf.vtg(a.r, a.c)) continue;
+      const w = []; let p = { ...a }, imV = 0;
+      for (let k = 0; k < 6; k++) { p = { r: p.r + G.DR[h], c: p.c + G.DC[h] }; if (!G.befahrbar(p.r, p.c)) break; w.push([p.r, p.c]); if (sf.vtg(p.r, p.c)) imV++; else break; }
+      if (imV < 2 || sf.vtg(w[w.length - 1][0], w[w.length - 1][1]) || w.length > 6) continue;
+      let V = P.neuePartie({ seed: 11, streng: true }); V.skipper[0].pos = a; V.skipper[1].pos = { r: 0, c: 0 }; V.wind = (h + 4) % 8;
+      const punkte = w.length - Math.min(2, imV);
+      if (punkte < 1 || punkte > 5) continue;
+      V = A(V, { typ: 'wuerfeln', vorgabe: punkte }); if (!V.zug.linie || V.zug.phase !== 'ziehen') continue;
+      const V2 = A(V, { typ: 'fahren', weg: w });
+      if (V2.zug.gezogen) vtgOk = { a, h, w: w.length, punkte };
+    }
+  }
+  ok(!!vtgOk, 'FR-04: VTG längs mit Zusatzpunkten als Linie ' + JSON.stringify(vtgOk));
+}
+
 for (const seed of [1, 2, 3, 4, 5]) {
   const r = spieleBisSieg(seed);
   ok(r.V.zug.phase === 'sieg', `Partie Seed ${seed}: ${r.V.zug.phase === 'sieg' ? r.V.skipper[r.V.aktiv].name + ' gewinnt in Runde ' + r.V.runde : 'kein Sieg ' + JSON.stringify({ n: r.n, h: r.haengt, p: r.V.zug.phase })}`);
