@@ -1,31 +1,31 @@
 // Stand der Umsetzung von Dans Feld-Kommentaren (COORDINATOR, 2026-12-19).
 // grafik: im neu eingefärbten Plan umgesetzt (oder nichts zu zeichnen) · spiel: in den Spielregeln wirksam.
 // Ein Kommentarfeld gilt als offen, solange nicht beides erledigt ist oder Dan den Kommentar danach geändert hat.
-// Richtungen und Durchquerungs-Sperren werden erst mit DEVs Einbau in die Zugberechnung spielwirksam.
+// Seit 08106be sind Richtungen und Durchquerungs-Sperren in der Zugberechnung wirksam.
 window.KOMMENTARE_STAND = {
  "33,46": {
   "grafik": true,
-  "spiel": false,
+  "spiel": true,
   "text": "Linke Hälft richtung Kadetrinne, normales Wasser, Rechte Hälfte richtung Rügen, Untiefe"
  },
  "31,49": {
   "grafik": true,
-  "spiel": false,
+  "spiel": true,
   "text": "Hier hast Du das land verändert. Das war nicht die Absicht. Gehe auf die Originalkarte zurück!"
  },
  "32,47": {
   "grafik": true,
-  "spiel": false,
+  "spiel": true,
   "text": "Nur von oben und oben, oben links und unten offen. Alle anderen Richtungen sind zu."
  },
  "33,47": {
   "grafik": true,
-  "spiel": false,
+  "spiel": true,
   "text": "Nur von oben, unten und unten links offen, alle anderen Richtungen sind zu"
  },
  "40,53": {
   "grafik": true,
-  "spiel": false,
+  "spiel": true,
   "text": "Nur von oben offen."
  },
  "13,7": {
@@ -110,17 +110,17 @@ window.KOMMENTARE_STAND = {
  },
  "9,13": {
   "grafik": true,
-  "spiel": false,
+  "spiel": true,
   "text": "Dieses Feld kann nicht von Ost-West und West-Ost, Nordost-Südwest und Südwest-Nordost passiert werden. Es kann in diese Richtungen jeweils angefahren, aber nicht durchquert werden."
  },
  "15,24": {
   "grafik": true,
-  "spiel": false,
+  "spiel": true,
   "text": "kann nicht Nord-Süd oder Süd-Nord passiert werden. Aus diesen Richtungen anfahrbar, aber nicht durchquerbar."
  },
  "11,22": {
   "grafik": true,
-  "spiel": false,
+  "spiel": true,
   "text": "Dieses Feld kann nicht Nord-Süd oder Süd-Nord passiert werden. Es kann aus diesen Richtungen angefahren, aber nicht durchquert werden."
  },
  "15,42": {

@@ -32,7 +32,7 @@
 
   /* ---------- Modus: was ist dieses Fenster? ---------- */
   const q = new URLSearchParams(location.search);
-  const VEKTOR = q.has('vektor');   // nachgezeichneter Vektor-Plan (assets/spielplan.svg), bis Dan ihn abnimmt nur auf Wunsch
+  const VEKTOR = !q.has('original');   // Vektor-Plan (assets/spielplan.svg) als Standard; ?original zeigt den Scan (spielplan.jpg)
   const szene = q.get('szene');
   const geraet = q.get('geraet'), rolle = q.get('rolle');
   let handNr = +(q.get('skipper') || 0);
@@ -854,10 +854,10 @@
 
   function skaliere() {
     const t = $('#tisch');
-    if (einzel === 'ipad') { t.style.transform = 'none'; return; }
+    if (einzel) { t.style.transform = 'none'; return; }   // iPad und iPhone füllen den Bildschirm (CSS, Safe Area)
     t.style.transform = 'none';
-    const w = t.scrollWidth, h = t.scrollHeight + (einzel ? 0 : 20), oben = einzel ? 0 : 44;
-    const s = Math.min(innerWidth / (w + (einzel ? 0 : 40)), (innerHeight - oben) / h, einzel ? 4 : 1);
+    const w = t.scrollWidth, h = t.scrollHeight + 20, oben = 44;
+    const s = Math.min(innerWidth / (w + 40), (innerHeight - oben) / h, 1);
     t.style.transform = `translateX(-50%) scale(${s})`;
   }
   addEventListener('resize', () => { skaliere(); zoomZuletzt = null; if (planSitzung && $('#ipad')) renderIpad(planSitzung.zustand()); });
