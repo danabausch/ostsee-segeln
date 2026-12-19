@@ -243,7 +243,10 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   const nord = G.reichweite(X, 0, 2, false);
   ok(nord.includes(k(11, 22)) && !nord.includes(k(12, 22)), 'r11 c22: anfahren aus Norden erlaubt, nach Süden durchqueren verboten');
   X.skipper[0].pos = { r: 12, c: 22 }; const sued = G.reichweite(X, 0, 2, false);
-  ok(sued.includes(k(11, 22)) && !sued.includes(k(10, 22)), 'r11 c22: von Süden nach Norden durchqueren verboten');
+  ok(!sued.includes(k(11, 22)) && !sued.includes(k(10, 22)), 'r11 c22: von Süden zu (Dan, Prüfansicht 21:52), also auch kein Durchqueren');
+  // BUG-04, Dans Fall: auf h20 v29 (r12 c22) ist Kalundborg der nächste Hafen, Røsnæs nur aussen herum
+  { const n = G.naechsteHaefen({ r: 12, c: 22 }, true), dR = G.hafenDistanz(G.distanzen({ r: 12, c: 22 }, true), 'Røsnæs');
+    ok(n && n.haefen.length === 1 && n.haefen[0] === 'Kalundborg' && n.v === 1 && dR > 1, `BUG-04: h20 v29 → nächster Hafen Kalundborg (1), Røsnæs ${dR}`); }
   // h47 v10 (r31 c49): nur nach Osten verlassen
   ok(JSON.stringify(offen(31, 49)) === '[2]', 'r31 c49: nur nach Osten');
   // Prüfansicht und Zugberechnung: Schritte symmetrisch (was hin geht, geht zurück)

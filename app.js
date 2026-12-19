@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219220046';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261219220322';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -723,13 +723,14 @@
       ? `<button type="button" class="rundknopf" data-aktion="sieg-zeigen" aria-label="Sieger zeigen" title="Sieger zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0zM12 13v4M8 20h8M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/></svg></button>` : '';
     const koppelnKnopf = rtcPlan ? `<button type="button" class="rundknopf" data-aktion="koppeln" aria-label="Handys koppeln" title="Handys koppeln"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button>` : '';
     const klackKnopf = `<button type="button" class="rundknopf" data-aktion="klack" aria-pressed="${klackAn}" aria-label="Würfelgeräusch ${klackAn ? 'an' : 'aus'}" title="Würfelgeräusch ${klackAn ? 'ausschalten' : 'einschalten'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/>${klackAn ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg></button>`;
+    const diagKnopf = `<button type="button" class="rundknopf" data-aktion="diagnose" aria-label="Diagnose" title="Diagnose (Ton, Bewegung, Würfel)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>`;
     const neuKnopf = HOT ? `<button type="button" class="rundknopf" data-aktion="neues-spiel" aria-label="Neues Spiel" title="Neues Spiel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg></button>` : '';
     const menue = `<button type="button" class="rundknopf" data-aktion="sitz" aria-pressed="${gegen}" aria-label="Sitzordnung: ${gegen ? 'gegenüber' : 'nebeneinander'}" title="Sitzordnung umschalten">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${gegen ? '<path d="M8 3h8M8 21h8M4 8v8h16V8z"/>' : '<path d="M6 20h4M14 20h4M4 7v9h16V7z"/>'}</svg>
         </button>
         <button type="button" class="rundknopf" data-aktion="zoom" aria-pressed="${S.zoom}" aria-label="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}" title="${S.zoom ? 'Ganzer Plan' : 'Zur Yacht'}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${S.zoom ? '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>' : '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>'}</svg>
-        </button>${siegKnopf}${klackKnopf}${koppelnKnopf}${neuKnopf}
+        </button>${siegKnopf}${klackKnopf}${koppelnKnopf}${diagKnopf}${neuKnopf}
         <label class="reich-schalter" title="Gilt für ${esc(sk.name)}"><input type="checkbox" data-aktion="reich" ${reichAn(sk) ? 'checked' : ''}><span>Erreichbare Felder zeigen</span></label>`;
     menueHtml = menue;   // FR-07: im Hot-Seat steht das Menü im Kopf der Handleiste, nicht mehr links auf dem Plan
     hudEl.innerHTML = `
@@ -755,6 +756,26 @@
     if (!ipadWurf || ipadWurf.id !== S.id) { if (ipadWurf) { wuerfelParkt = false; const zn = $('#wurfzone', ipad); if (zn) zn.classList.remove('wirft', 'liegt', 'weg', 'geparkt'); } ipadWurf = { id: S.id, nr: z.wurfNr }; }
     else if (ipadWurf.nr !== z.wurfNr) { ipadWurf.nr = z.wurfNr; if (z.augen) wuerfelFaellt(z.augen); }
     if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
+  }
+
+  /* ---------- Diagnose iPad (BUG-05/06): Knopf „i“ im Menü zeigt Ton, reduzierte Bewegung und den letzten Wurf ---------- */
+  let diagWurf = null, diagUhr = null;
+  function diagnoseZeigen() {
+    let el = $('.diag-ipad', ipad);
+    if (el) { el.remove(); clearInterval(diagUhr); return; }
+    el = document.createElement('div'); el.className = 'diag-ipad';
+    el.style.cssText = 'position:absolute;left:12px;top:12px;z-index:60;max-width:420px;background:rgba(0,0,0,.82);color:#fff;font:12px/1.4 ui-monospace,monospace;padding:8px 10px;border-radius:8px;white-space:pre-wrap;pointer-events:none';
+    ipad.appendChild(el);
+    const zeigen = () => {
+      const zone = $('#wurfzone', ipad), w = diagWurf;
+      el.textContent = `Stand ${OS_STAND['app.js']}\n`
+        + `Ton (Würfelgeräusch): ${klackAn ? 'an' : 'aus'} · AudioContext ${ton.zustand()}\n`
+        + `Bewegung reduzieren: ${wenigerBewegung() ? 'JA (Würfel springt, keine Animation)' : 'nein'}\n`
+        + `Würfelzone jetzt: ${zone ? zone.className : '–'}${zone && zone.dataset.augen ? ' · Augen ' + zone.dataset.augen : ''}\n`
+        + (w ? `Letzter Wurf: ${w.augen} vor ${((performance.now() - w.t0) / 1000).toFixed(1)} s · Klassen ${w.klassen.join(' → ')}\n  Animation: ${w.animation || '–'}` : 'Noch kein Wurf seit dem Laden.')
+        + `\nGerät: ${navigator.userAgent.replace(/^Mozilla\/5.0 /, '').slice(0, 90)}`;
+    };
+    zeigen(); diagUhr = setInterval(() => { if (!el.isConnected) return clearInterval(diagUhr); zeigen(); }, 500);
   }
 
   /* ---------- FR-01: 3D-Würfel auf dem iPad (Optik IMPECCABLE in wuerfel.css) ---------- */
@@ -802,9 +823,11 @@
       '--rx': rx + 'deg', '--ry': ry + 'deg', '--rz': zuf(-20, 20) + 'deg' }).forEach(([k, v]) => zone.style.setProperty(k, v));
     void zone.offsetWidth;
     zone.classList.add('wirft');
+    diagWurf = { t0: performance.now(), augen: n, klassen: ['wirft'], animation: '' };
+    setTimeout(() => { const w = zone.querySelector('.wuerfel3d'), cs = w && getComputedStyle(w); if (cs && diagWurf) diagWurf.animation = `${cs.animationName} ${cs.animationDuration} ${cs.animationPlayState}`; }, 120);
     // Wurf 1,15 s mit drei leiser werdenden Aufschlägen (wuerfel.css: 40 %, 68 %, 82 %), dann 3 s liegen (IMPECCABLE)
     if (klackAn) [[460, 1], [780, 0.55], [940, 0.28]].forEach(([ms, st]) => wurfUhren.push(setTimeout(() => ton.aufschlag(st), ms + (Math.random() * 16 - 8))));
-    wurfUhren.push(setTimeout(() => { zone.classList.remove('wirft'); zone.classList.add('liegt'); }, 1150));
+    wurfUhren.push(setTimeout(() => { zone.classList.remove('wirft'); zone.classList.add('liegt'); if (diagWurf) diagWurf.klassen.push('liegt'); }, 1150));
     // FR-06 (Dan, geändert): 2,5 s in der Mitte liegen, dann in ~½ s auf halbe Grösse an die Windrose (bleibt bis zum nächsten Wurf)
     wurfUhren.push(setTimeout(() => { wuerfelParkt = true; wuerfelParken(); }, 3650));
   }
@@ -812,20 +835,38 @@
   /* Geräusche ohne Dateien (WebAudio): „Klack“ am iPad, Klappern im Becher am iPhone.
      iOS gibt Ton erst nach einer Berührung frei: Der erste Tipp auf die Seite schaltet ihn frei. */
   const ton = (() => {
-    let ctx = null;
-    const holen = () => { if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
-    const knall = (staerke, dauer, frequenz) => {
-      const c = holen(); if (!c || c.state !== 'running') return;
+    /* BUG-05 (iPad ohne Ton): iOS startet den AudioContext „suspended“; resume() ist asynchron und braucht eine
+       Berührung. Darum: (1) audioSession „playback“, damit Safari auch bei Stummschaltung spielt (ab iOS 16.4),
+       (2) beim ersten Tipp (pointerup/touchend, auch später, bis er läuft) entsperren, mit einem stillen Puffer,
+       (3) Töne nicht verwerfen, sondern nach resume() spielen. */
+    let ctx = null, letzterFehler = '';
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { /* älteres iOS */ }
+    const holen = () => {
+      if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); }
+      if (ctx.state !== 'running') ctx.resume().catch(e => { letzterFehler = e.message; });
+      return ctx;
+    };
+    const spielen = fn => {
+      const c = holen(); if (!c) return;
+      if (c.state === 'running') fn(c);
+      else c.resume().then(() => { if (c.state === 'running') fn(c); }).catch(e => { letzterFehler = e.message; });
+    };
+    const entsperren = () => {
+      const c = holen(); if (!c) return;
+      try { const b = c.createBuffer(1, 1, 22050), q = c.createBufferSource(); q.buffer = b; q.connect(c.destination); q.start(0); } catch (_) { /* egal */ }
+      if (c.state === 'running') ['pointerup', 'touchend', 'keydown'].forEach(t => removeEventListener(t, entsperren, true));
+    };
+    ['pointerup', 'touchend', 'keydown'].forEach(t => addEventListener(t, entsperren, true));
+    const knall = (staerke, dauer, frequenz) => spielen(c => {
       const n = Math.floor(c.sampleRate * dauer), puffer = c.createBuffer(1, n, c.sampleRate), d = puffer.getChannelData(0);
       for (let k = 0; k < n; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / n, 4);
       const q = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
       q.buffer = puffer; f.type = 'bandpass'; f.frequency.value = frequenz; f.Q.value = 1.2; g.gain.value = staerke;
       q.connect(f); f.connect(g); g.connect(c.destination); q.start();
-    };
+    });
     // Holzwürfel auf dem Tisch (Klang IMPECCABLE): heller Anschlag (Rauschen um 2,4 kHz) und hohler Körper
     // (zwei kurze, leicht fallende Sinustöne). Tonhöhe je Aufschlag ±7 %.
-    const aufschlag = (staerke) => {
-      const c = holen(); if (!c || c.state !== 'running') return;
+    const aufschlag = (staerke) => spielen(c => {
       const t = c.currentTime, f = 1 + (Math.random() - 0.5) * 0.14;
       const n = Math.floor(c.sampleRate * 0.018), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
       for (let k = 0; k < n; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / n, 3);
@@ -838,10 +879,10 @@
         g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * staerke, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + dauer);
         o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dauer + 0.02);
       });
-    };
-    addEventListener('pointerdown', holen, { once: true, capture: true });
+    });
     return {
       frei: holen, aufschlag,
+      zustand: () => (ctx ? ctx.state : 'noch keiner') + (navigator.audioSession ? ' · Sitzung ' + navigator.audioSession.type : ' · keine audioSession') + (letzterFehler ? ' · Fehler ' + letzterFehler : ''),
       klack: (s) => knall(0.9 * s, 0.06, 1800),
       klapper: () => { knall(0.5, 0.03, 3200); setTimeout(() => knall(0.35, 0.025, 2600), 45 + Math.random() * 40); }
     };
@@ -1876,6 +1917,7 @@
     // Hot-Seat
     else if (a === 'hand') leisteSetzen(handEl.dataset.zustand === 'offen' ? 'versteckt' : 'offen');
     else if (a === 'kurs-fahren') kursFahren();
+    else if (a === 'diagnose') diagnoseZeigen();
     else if (a === 'logbuch-auf') { logbuchAuf[+b.dataset.wer] = S.zugNr; zeichneHand(+b.dataset.wer); }
     else if (a === 'spi-setzen') senden({ typ: 'spi_setzen', skipper: +b.dataset.wer });
     else if (a === 'segeln') { if (wer === null) kursFahren(); else senden({ typ: 'segeln' }); }
