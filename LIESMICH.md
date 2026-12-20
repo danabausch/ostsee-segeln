@@ -130,6 +130,7 @@ Ein Planpaket ist ein Spielbrett mit allem, was zum Ort gehört. Regeln, Würfel
 |---|---|
 | `id`, `name`, `bereit` | Kennung (in `S.plan`), Anzeigename, spielbar ja/nein |
 | `meta`, `untertitel` | Text auf der Planwahl und im Startbildschirm |
+| `sonderfelder` | Aufzählung der geprüften Sonderfelder im Startbildschirm („Mit Sonderfeldern: … werden geprüft.“); fehlt sie: „Wartefelder und Durchfahrten“ |
 | `bild` | `{ vektor, scan, alt, vorschau }`: Planbild (SVG als Standard, `?original` zeigt den Scan), Alt-Text, Bild für die Planwahl |
 | `karteBild(nr)` | Pfad zum Bild der Ereigniskarte `nr` |
 | `daten` | Objekt oder Funktion mit den Globalen des Plans: `BOARD`, `EREIGNISKARTEN`, `SONDERFELDER`, `RICHTUNGEN_GESPERRT`, `RICHTUNGEN_DAN`, `RICHTUNGEN_SPEZIAL`, `RICHTUNGEN_KEIN_DURCHQUEREN`, `STURMGEBIETE`, `ORTSGEBIETE` und die Abfragen `sturmgebietVon`, `sturmgebieteVon`, `ortsgebietVon`. Die Ostsee braucht das Feld nicht, weil ihre Dateien (`data.js`, `sonderfelder.js`, `richtungen.js`, `sturmgebiete.js`) die Globalen seit Stufe A selbst setzen. |

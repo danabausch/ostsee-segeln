@@ -15,6 +15,7 @@
     id: 'ostsee', name: 'Ostsee', bereit: true,
     meta: 'Start und Ziel Kiel · das Original',
     untertitel: 'ab Kiel, alle Etappen, zurück nach Kiel',
+    sonderfelder: 'Wartefelder, Durchfahrten, Brücken und Fähren, Sperrzonen und Verkehrstrennung',
     bild: { vektor: 'assets/spielplan.svg', scan: 'assets/spielplan.jpg', alt: 'Spielplan Ostsee von Kiel bis Bornholm', vorschau: 'assets/spielplan.svg' },
     karteBild: nr => `assets/karten/${nr}.jpg`,
 

@@ -19,6 +19,7 @@
     id: 'schottland', name: 'Schottland', bereit: !!D,
     meta: 'Start und Ziel Oban · Westküste und Inseln',
     untertitel: 'ab Oban, alle Etappen, zurück nach Oban',
+    sonderfelder: 'Wartefelder und Schleusen',
     bild: { vektor: 'assets/schottland/spielplan.svg', scan: 'assets/schottland/spielplan.jpg', alt: 'Spielplan Schottland von Oban bis Orkney', vorschau: 'assets/schottland/vorschau.jpg' },
     karteBild: nr => D && D.karten.includes(nr) ? `assets/schottland/karten/${nr}.jpg` : 'assets/schottland/karten/platzhalter.jpg',
 

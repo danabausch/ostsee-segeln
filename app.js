@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220161552';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220214531';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const PLAN = G.PLAN, ZIEL = PLAN.ziel, ORTE = PLAN.orte || {};   // FR-12: Planpaket dieser Seite (plaene/)
@@ -1526,7 +1526,7 @@
     };
     const hinweis = beide ? `<b>${esc(w.namen[beginnt] || 'Skipper ' + (beginnt + 1))} beginnt.</b> Jeder zieht ${n} Hafenkarten, Start in ${esc(gewaehlt.start.hafen)}, Wind aus ${gewaehlt.start.windText}.` : 'Beide würfeln. Der höhere Wurf beginnt.';
     // Strenge Regeln (Stufe B) sind Standard (Entscheid COORDINATOR 2026-12-19); ?locker spielt ohne Sonderfelder-Prüfung
-    const streng = q.has('locker') ? ' Ohne Prüfung der Sonderfelder (?locker).' : ' Mit Sonderfeldern: Wartefelder, Durchfahrten, Brücken und Fähren, Sperrzonen und Verkehrstrennung werden geprüft.';
+    const streng = q.has('locker') ? ' Ohne Prüfung der Sonderfelder (?locker).' : ` Mit Sonderfeldern: ${esc(gewaehlt.sonderfelder || 'Wartefelder und Durchfahrten')} werden geprüft.`;
     return `<section class="start" data-sitz="${w.sitz}" aria-label="Neues Spiel">
       <div class="start-kopf"><h1>Neues Spiel<span>${esc(gewaehlt.name)}-Segeln · ${esc(gewaehlt.untertitel || '')}</span></h1>
         <div class="wahl"><span>Plan</span><div class="segment"><button type="button" data-aktion="plan-zurueck" aria-pressed="true" aria-label="Plan ${esc(gewaehlt.name)} ändern">${esc(gewaehlt.name)}<small>ändern</small></button></div></div>
