@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220011046';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220013325';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -33,6 +33,7 @@
   const UMBENANNT = { Maasholm: 'Kappeln', Eckenförde: 'Eckernförde' };   // Eckenförde: Schreibweise korrigiert (Dan)
   function aufwerten(S) {
     if (!S) return S;
+    if (!S.ansicht) S.ansicht = 'a';   // FR-10: alte Stände zeigen Ansicht A
     let t = JSON.stringify(S);
     for (const alt in UMBENANNT) if (G.hafenNach(UMBENANNT[alt]) && !G.hafenNach(alt)) t = t.split(alt).join(UMBENANNT[alt]);
     return JSON.parse(t);
@@ -154,6 +155,7 @@
     Object.assign(S, {
       variante: schnell ? 'schnell' : 'normal', anzahlHaefen: anzahl, streng: !!opt.streng, locker: !opt.streng && !!opt.locker,
       runde: demo ? 6 : 1, aktiv: Math.min(skipper.length - 1, Math.max(0, opt.beginnt | 0)), sitz: opt.sitz === 'gegen' ? 'gegen' : 'neben', zoom: false,
+      ansicht: opt.ansicht === 'c' ? 'c' : 'a',   // FR-10: Darstellung A (Kurs halten) oder C (Fernglas), reine Anzeige
       wind: 6, // Wind aus West
       windStapel: mischen(S, WINDKARTEN.map(k => k.id)), windAblage: [],
       karteStapel: mischen(S, KARTEN.map(k => k.nr)), karteAblage: [],
@@ -782,7 +784,7 @@
     if (a.von === 'plan') return true;
     if (ZUG.has(a.typ)) return a.von === S.aktiv;
     if (EIGEN.has(a.typ)) return a.von === a.skipper;
-    return a.typ === 'sitz' || a.typ === 'zoom';
+    return a.typ === 'sitz' || a.typ === 'zoom' || a.typ === 'ansicht';   // Darstellung: darf jedes Gerät
   }
 
   /* ---------- Einstieg: Aktion anwenden ---------- */
@@ -831,6 +833,7 @@
       case 'ablegen': lasse(S.skipper[a.skipper], a.nr); break;
       case 'sitz': S.sitz = S.sitz === 'neben' ? 'gegen' : 'neben'; break;
       case 'zoom': S.zoom = !S.zoom; break;
+      case 'ansicht': S.ansicht = a.wert === 'c' ? 'c' : 'a'; break;   // FR-10: Regeln, Phase und Plan bleiben unberührt
       case 'karte_schliessen': if (S.karteOffen && S.zug.phase !== 'karte') S.karteOffen = null; break;
       default: return alt;
     }

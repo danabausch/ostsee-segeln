@@ -1337,7 +1337,7 @@ button.chip-spi{cursor:pointer}
 /* Im Fernglas sind Felder fingerbreit: Yacht und Häfen etwas grösser, tippbare Felder gelb */
 .fg .quer-yacht{width:30px;height:30px;border-width:4px}
 .fg .quer-yacht.eigen{width:34px;height:34px;box-shadow:0 0 0 4px rgba(255,212,42,.9),0 2px 6px rgba(0,0,0,.5);outline:0}
-.fg .fg-feld{position:absolute;border-radius:6px;background:rgba(255,212,42,.45);box-shadow:inset 0 0 0 2px var(--gelb);transform:scale(calc(1 / var(--s,1)));pointer-events:auto}
+.fg .fg-feld{position:absolute;border-radius:4px;background:rgba(255,212,42,.45);box-shadow:inset 0 0 0 2px var(--gelb);pointer-events:auto}   /* Welt-px, so gross wie ein Feld */
 .fg .fg-feld.ziel{background:var(--gelb);box-shadow:inset 0 0 0 3px var(--tinte)}
 .fg .hafen-wahl{scale:1}
 .phone[data-ansicht="c"] .steuerstand{flex:none}
@@ -1373,3 +1373,15 @@ button.chip-spi{cursor:pointer}
 .lb2 .quer-logbuch .route li.naechstes .ort{font:700 15px var(--ui)}
 .lb2 .quer-logbuch .route li.naechstes .meta{font:600 12px var(--ui)}
 .lb2 .quer-logbuch .route:not([data-ordnen]) .griff{display:grid}
+
+/* FR-10 · Rückweg nach A auf dem iPad, nur in C: kleiner Knopf im Dock unter dem Status
+   <button class="rundknopf ansicht-knopf" data-aktion="ansicht" data-wert="a" aria-label="Zur Ansicht A">Ansicht A</button> */
+.kantendock .ansicht-knopf{
+  width:auto;height:36px;padding:0 14px;border-radius:18px;border:0;background:#fff;color:var(--marine);
+  font:600 14px var(--ui);box-shadow:0 0 0 2px var(--tinte),0 3px 8px rgba(0,0,0,.25);cursor:pointer;pointer-events:auto;
+}
+.kantendock .ansicht-knopf::before{content:"⇄";margin-right:6px}
+.ipad:not([data-ansicht="c"]) .ansicht-knopf{display:none}
+.fg .quer-hinweis.blinkt{animation:fg-blinkt 1.6s ease both}
+@keyframes fg-blinkt{0%,100%{opacity:0}12%,80%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.fg .quer-hinweis.blinkt{animation:none}}

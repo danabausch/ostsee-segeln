@@ -43,10 +43,12 @@
     if (!$('.start')) klick('[data-aktion=neues-spiel]');
     await schlaf(200);
     klick('[data-aktion=variante][data-wert=schnell]');
+    if (q.get('ansicht') === 'c') klick('.start [data-aktion=ansicht][data-wert=c]');   // FR-10: Partie in Ansicht C (ohne Handy: Rückfall auf A am iPad)
     for (let n = 0; n < 10; n++) { [0, 1].forEach(i => klick(`[data-aktion=startwurf][data-wer="${i}"]`)); if (!$('[data-aktion=auslaufen]').disabled) break; await schlaf(50); }
     log('Startwurf: ' + $('.start-fuss .hinweis').textContent);
     klick('[data-aktion=auslaufen]');
     await schlaf(500);
+    log('Ansicht ' + sitzung.zustand().ansicht + ', iPad ' + ($('#ipad') || { dataset: {} }).dataset.ansicht);
     log('Partie läuft, Runde ' + sitzung.zustand().runde + ', Skipper ' + sitzung.zustand().skipper.map(s => s.name + ' ' + s.route.length + ' Häfen').join(', '));
 
     // Kopplung mit Skipper 1 (Nicole), falls eine Hand im anderen Fenster wartet
@@ -99,6 +101,8 @@
           for (const k of z.ziele) { const d = G.hafenDistanz(G.distanzen({ r: (k / G.C) | 0, c: k % G.C }), zn); if (d >= 0 && d < d2) { d2 = d; k2 = k; } }
           if (k2 == null) k2 = z.ziele[0];   // kein Ziel mit bekannter Distanz: irgendein erreichbares Feld
           sitzung.aktion({ typ: 'setzen', r: (k2 / G.C) | 0, c: k2 % G.C });
+          for (const k of z.ziele) { if (sitzung.zustand().zug.gezogen) break; sitzung.aktion({ typ: 'setzen', r: (k / G.C) | 0, c: k % G.C }); }   // abgelehnt: die übrigen Punkte versuchen
+          if (!sitzung.zustand().zug.gezogen) { log('kein setzbarer gelber Punkt (' + z.ziele.length + ' Ziele)'); break; }
         }
         continue;
       }

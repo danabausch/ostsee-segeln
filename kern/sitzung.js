@@ -20,7 +20,7 @@
   function plan(t, S0, opt) {
     let S = S0 || null;
     const speichern = !opt || opt.speichern !== false;
-    const beobachter = [];
+    const beobachter = [], blickFn = [];
     const verteile = () => { t.senden({ art: 'zustand', S }); beobachter.forEach(fn => fn(S)); };
     function aktion(a) {
       const neu = OS.spiel.anwenden(S, a);
@@ -30,6 +30,7 @@
     t.empfangen(n => {
       if (n.art === 'absicht') aktion(n.aktion);
       else if (n.art === 'hallo') t.senden({ art: 'zustand', S });
+      else if (n.art === 'blick') blickFn.forEach(fn => fn(n));   // FR-10: Ausschnitt des Handys (keine Spielinformation)
     });
     if (speichern) sichern(S);
     t.senden({ art: 'zustand', S });
@@ -37,7 +38,8 @@
       rolle: 'plan',
       zustand: () => S,
       aktion: a => aktion(Object.assign({ von: 'plan' }, a)),
-      beobachte(fn) { beobachter.push(fn); }
+      beobachte(fn) { beobachter.push(fn); },
+      beiBlick(fn) { blickFn.push(fn); }
     };
   }
 
@@ -56,6 +58,7 @@
       rolle: 'hand', wer,
       zustand: () => S,
       aktion: a => t.senden({ art: 'absicht', aktion: Object.assign({}, a, { von: wer }) }),
+      blick: b => t.senden(Object.assign({ art: 'blick', wer }, b)),   // FR-10: Ausschnitt ans iPad (Fernglas-Rahmen)
       beobachte(fn) { beobachter.push(fn); }
     };
   }

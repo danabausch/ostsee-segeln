@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220011046';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220013325';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -236,7 +236,8 @@
     const ziele = suche(S, i, sk.pos, punkte, spi, opt);
     // Auf dem Wartefeld mit einer 1: genau 1 Feld, auch in die Durchfahrt
     const dWarte = wartefeld(sk.pos.r, sk.pos.c);
-    if (dWarte && opt.augen === 1) sf.durchFelder(dWarte).forEach(k => { if (!ziele.includes(k)) ziele.push(k); });
+    // (nicht auf ein Feld der Durchfahrt, auf dem schon eine Yacht liegt; im Hafen haben mehrere Platz)
+    if (dWarte && opt.augen === 1) sf.durchFelder(dWarte).forEach(k => { const r = (k / C) | 0, c = k % C; if (!ziele.includes(k) && (hafenAuf(r, c) || !besetzt(S, r, c, i))) ziele.push(k); });
     return ziele;
   }
 

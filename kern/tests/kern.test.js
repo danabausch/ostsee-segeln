@@ -451,6 +451,26 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 4 });
   ok(!T.zug.ziele.includes(32 * G.C + 14), 'Sperrzone h12 v9: kein Zugende'); }
 
+// Wartefeld mit der 1: kein Zielfeld in der Durchfahrt, auf dem schon eine Yacht liegt (Selbsttest hing bei Vordingborg)
+{ const d = G.wartefeld(25, 32), innen = G.SF().durchFelder(d), frei = innen.find(k => !G.hafenAuf((k / G.C) | 0, k % G.C));
+  let T = P.neuePartie({ seed: 5, streng: true }); T.skipper[0].pos = { r: 25, c: 32 }; T.zug.start = { r: 25, c: 32 }; T.skipper[0].spiMast = false; T.skipper[1].pos = { r: (frei / G.C) | 0, c: frei % G.C };
+  T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
+  ok(!T.zug.ziele.includes(frei) && T.zug.ziele.some(k => innen.includes(k)), 'Wartefeld mit 1: besetztes Durchfahrtsfeld ist kein Ziel, die übrigen schon'); }
+
+// FR-10: Ansicht A/C ist reine Darstellung, jederzeit umschaltbar, ohne Zustandsverlust
+{ let S = P.neuePartie({ seed: 5, streng: true }); ok(S.ansicht === 'a' && P.neuePartie({ seed: 5, ansicht: 'c' }).ansicht === 'c', 'neue Partie: Ansicht a, wählbar c');
+  const ohne = (X, Y) => { const a = JSON.parse(JSON.stringify(X)), b = JSON.parse(JSON.stringify(Y)); delete a.ansicht; delete b.ansicht; return JSON.stringify(a) === JSON.stringify(b); };
+  let gleich = true; const phasen = [];
+  const pruefe = X => { phasen.push(X.zug.phase); for (const von of ['plan', 0, 1]) { const Y = anwendenRoh(X, { typ: 'ansicht', wert: X.ansicht === 'c' ? 'a' : 'c', von }); if (Y.ansicht === X.ansicht || !ohne(X, Y)) gleich = false; } };
+  pruefe(S); S = P.anwenden(S, { typ: 'wuerfeln', von: 'plan', vorgabe: 4 }); pruefe(S);
+  const M = P.fahrtModell(S), k = S.zug.ziele[0], w = M.direkt(S.zug.lauf, k).map(l => [l.r, l.c]); S = P.anwenden(S, { typ: 'kurs', von: 'plan', weg: w }); pruefe(S);
+  // offene Karte, Wartefeld, Windstapel
+  let K = P.neuePartie({ seed: 5, streng: true }); K.karteStapel = ['017'].concat(K.karteStapel.filter(x => x !== '017')); K = anwendenRoh(K, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); pruefe(K); K = anwendenRoh(K, { typ: 'karte_ziehen', von: 'plan' }); pruefe(K);
+  let W = P.neuePartie({ seed: 5, streng: true }); const [wr, wc] = ctx.SONDERFELDER.durchfahrten.find(x => x.id === 'guldborgsund').wartefelder[0]; W.skipper[0].pos = { r: wr, c: wc }; W.zug.start = { r: wr, c: wc }; W.skipper[0].spiMast = false; W = P.anwenden(W, { typ: 'wuerfeln', von: 'plan', vorgabe: 4 }); pruefe(W);
+  let V = P.neuePartie({ seed: 5, streng: true }); V = anwendenRoh(V, { typ: 'wuerfeln', von: 'plan', vorgabe: 5 }); V = anwendenRoh(V, { typ: 'fertig', von: 'plan' }); pruefe(V);
+  ok(gleich && S.zug.plan && phasen.join(',') === 'start,ziehen,ziehen,kartenstapel,karte,warten,windstapel', 'Ansicht umschalten ändert sonst nichts (vor dem Wurf, beim Ziehen, mit Kurs, Kartenstapel, offene Karte, Wartefeld, Windstapel), auch vom Handy: ' + phasen.join(','));
+  const alt = JSON.parse(JSON.stringify(S)); delete alt.ansicht; ok(P.aufwerten(alt).ansicht === 'a', 'alter Spielstand ohne Ansicht: a'); }
+
 // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
 { const mit = (nr, w, pos) => { let X = P.neuePartie({ seed: 5 }); X.skipper[1].pos = { r: 36, c: 15 }; if (pos) { X.skipper[0].pos = pos; X.zug.start = { ...pos }; }
     if (nr) X.karteStapel = [nr].concat(X.karteStapel.filter(x => x !== nr)); return P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: w }); };
