@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220014247';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220014602';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -287,8 +287,10 @@
     z.fahrten.push({ pos: { ...sk.pos }, kurs: sk.kurs, eintritt: sk.eintritt, lauf: z.lauf, ziele: z.ziele, erreichtJetzt: z.erreichtJetzt, spiGeborgen: !!z.spiGeborgen, phase: z.phase, spurN: (sk.spur || []).length });
     spurDazu(sk, 'fahrt', [[sk.pos.r, sk.pos.c]].concat(weg));
     sk.pos = { r: l.r, c: l.c }; if (l.h != null) { sk.kurs = l.h; sk.eintritt = l.h; } z.lauf = l; z.gezogen = true; z.phase = 'gesetzt';   // Bug zeigt in die letzte Fahrtrichtung
-    const hf = G.hafenAuf(l.r, l.c), j = hf ? sk.route.findIndex(x => x.n === hf.n && !x.erreicht) : -1;
-    if (j >= 0) {   // Etappenhafen: die restlichen Punkte verfallen (Entscheid 5)
+    // Nächste Etappe: hier endet die Fahrt, die restlichen Punkte verfallen (Entscheid 5). Eine Etappe ausser der Reihe zählt erst,
+    // wenn der Zug dort endet (Dan: „wenn der Zug endet“), siehe ankunft()
+    const hf = G.hafenAuf(l.r, l.c), nz = naechstesZiel(sk), j = hf && nz && nz.n === hf.n ? sk.route.indexOf(nz) : -1;
+    if (j >= 0) {
       sk.route[j].erreicht = true; z.erreichtJetzt = j;
       if (sk.spiMast) { spiVerbrauchen(sk); z.spiGeborgen = true; }
       melde(S, `Etappenhafen ${hf.n} erreicht. Restliche Punkte verfallen.`);
@@ -311,7 +313,7 @@
       const h = DR.findIndex((x, k) => x === f[0] - l.r && DC[k] === f[1] - l.c), n = h >= 0 ? M.weiter(l, h) : null;
       if (!n) break;
       l = n; gut.push([n.r, n.c]);
-      const hf = G.hafenAuf(n.r, n.c); if (hf && aktiv(S).route.some(x => x.n === hf.n && !x.erreicht)) break;   // Etappenhafen: hier endet die Linie
+      const hf = G.hafenAuf(n.r, n.c), nz = naechstesZiel(aktiv(S)); if (hf && nz && nz.n === hf.n) break;   // nächste Etappe: hier endet die Linie
     }
     z.plan = gut.length ? { weg: gut, wp: (Array.isArray(wp) ? wp : []).filter(k => Number.isInteger(k) && k >= 0 && k < gut.length), d: l.d } : null;
   }
@@ -331,6 +333,7 @@
   function wuerfeln(S, vorgabe) {
     const sk = aktiv(S), z = S.zug;
     if (z.phase !== 'start') return;
+    z.gewuerfelt = true;   // Dan: Törnplanung nur vor dem ersten Wurf des eigenen Zuges
     z.augen = vorgabe >= 1 && vorgabe <= 6 ? vorgabe : 1 + (zufall(S) * 6 | 0);
     z.wurfNr++;
     z.spi = sk.spiMast;
@@ -436,9 +439,9 @@
     else if (sw) { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'fahrt', [[z.start.r, z.start.c]].concat(sw)); }
     else { spurKuerzen(sk, z.spurBasis); spurDazu(sk, 'gesetzt', [[z.start.r, z.start.c], [r, c]]); }   // ohne erlaubten Weg: gerade (gestrichelt)
     sk.pos = { r, c }; z.gezogen = true;
-    const h = G.hafenAuf(r, c);
-    if (h) {
-      const j = sk.route.findIndex(x => x.n === h.n && !x.erreicht);
+    const h = G.hafenAuf(r, c), nz = naechstesZiel(sk);
+    if (h && nz && nz.n === h.n) {   // nur die nächste Etappe sofort; ausser der Reihe zählt beim Zugende (ankunft)
+      const j = sk.route.indexOf(nz);
       if (j >= 0) {
         sk.route[j].erreicht = true; z.erreichtJetzt = j;
         if (sk.spiMast) { spiVerbrauchen(sk); z.spiGeborgen = true; }
@@ -614,8 +617,19 @@
     sk.letzterHafen = name;
     if (!sk.besucht.includes(name)) sk.besucht.push(name);
     if (name === 'Burg') sk.burg = true;
-    const et = sk.route.find(x => x.n === name && !x.erreicht);
-    if (et) { et.erreicht = true; spiVerbrauchen(sk); }
+    // Etappe in diesem Zug schon beim Hineinfahren abgehakt (nächste Etappe, z.erreichtJetzt) oder jetzt beim Zugende
+    const z = S.zug, jetzt = i === S.aktiv && z && z.erreichtJetzt != null ? sk.route[z.erreichtJetzt] : null;
+    const offen = sk.route.find(x => x.n === name && !x.erreicht), naechste = naechstesZiel(sk);
+    const et = offen || (jetzt && jetzt.n === name ? jetzt : null);
+    if (offen) {
+      offen.erreicht = true; spiVerbrauchen(sk);
+      // Dan: Etappenhafen ausser der Reihe = 2× aussetzen (gilt als erreicht). 008/031 führen zum nächsten, also nie hier.
+      if (naechste && offen !== naechste) {
+        sk.aussetzen += 2;
+        log(S, `${esc(sk.name)} läuft <b>${esc(name)}</b> ausser der Reihe an: 2× aussetzen.`, i);
+        melde(S, `Etappe ausser der Reihe – 2× aussetzen (${sk.name}, ${name}).`);
+      }
+    }
     if (!et) return;   // 003, 005, 036, 043 wirken nur im nächsten Etappenhafen (Dan, Frage 9)
     ['005', '036'].forEach(nr => {
       if (sk.gehalten.includes(nr)) { sk.aussetzen++; lasse(sk, nr); log(S, `${esc(sk.name)} setzt in ${esc(name)} 1× aus (${esc(ereigniskarte(nr).titel)}).`, i); }
@@ -760,7 +774,10 @@
   }
 
   /* Offenen Hafen in der Route verschieben (nur zwischen offenen Zeilen). */
+  // Dan: Die Törnplanung darf man nur vor dem ersten Wurf des eigenen Zuges ändern
+  const darfOrdnen = (S, i) => !!S.zug && S.aktiv === i && S.zug.phase === 'start' && !S.zug.gewuerfelt;
   function routeOrdnen(S, i, von, nach) {
+    if (!darfOrdnen(S, i)) return;
     const r = S.skipper[i].route;
     if (!(von >= 0 && von < r.length && nach >= 0 && nach < r.length) || r[von].erreicht || r[nach].erreicht) return;
     const [x] = r.splice(von, 1); r.splice(nach, 0, x);
@@ -844,6 +861,6 @@
     restPunkte, fahrtModell: modell, fahrtEndeOk,
     VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon, aufwerten,
     neuePartie, anwenden, erlaubt, kannBelt, istSieg, sturmWahl,
-    aktiv, offeneRoute, naechstesZiel, wirkungText
+    aktiv, offeneRoute, naechstesZiel, wirkungText, darfOrdnen
   };
 })(window.OS = window.OS || {});

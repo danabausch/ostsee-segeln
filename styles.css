@@ -1321,7 +1321,7 @@ button.chip-spi{cursor:pointer}
 /* Handy hochkant */
 .phone[data-ansicht="c"]{gap:0}
 .phone[data-ansicht="c"] :is(.lb-ziel,.lb-sack,.lb-blatt,.kartenfach,.lb-faecher,.lb-erreicht){display:none}
-.phone[data-ansicht="c"][data-lb="voll"] :is(.lb-ziel,.lb-blatt,.lb-faecher,.lb-erreicht){display:flex}
+.phone[data-ansicht="c"][data-lb="voll"] :is(.lb-faecher,.lb-erreicht){display:flex}
 .phone[data-ansicht="c"][data-lb="voll"] .lb-blatt{display:grid}
 .phone[data-ansicht="c"][data-lb="voll"] .fg{display:none}
 .fg{position:relative;flex:1 1 auto;min-height:260px;margin:0 10px;border-radius:22px;overflow:hidden;box-shadow:inset 0 0 0 3px #fff}
@@ -1337,7 +1337,7 @@ button.chip-spi{cursor:pointer}
 /* Im Fernglas sind Felder fingerbreit: Yacht und Häfen etwas grösser, tippbare Felder gelb */
 .fg .quer-yacht{width:30px;height:30px;border-width:4px}
 .fg .quer-yacht.eigen{width:34px;height:34px;box-shadow:0 0 0 4px rgba(255,212,42,.9),0 2px 6px rgba(0,0,0,.5);outline:0}
-.fg .fg-feld{position:absolute;border-radius:4px;background:rgba(255,212,42,.45);box-shadow:inset 0 0 0 2px var(--gelb);pointer-events:auto}   /* Welt-px, so gross wie ein Feld */
+.fg .fg-feld{position:absolute;border-radius:2px;background:rgba(255,212,42,.26);box-shadow:inset 0 0 0 1.5px rgba(255,212,42,.9);pointer-events:auto}   /* Welt-px, so gross wie ein Feld */
 .fg .fg-feld.ziel{background:var(--gelb);box-shadow:inset 0 0 0 3px var(--tinte)}
 .fg .hafen-wahl{scale:1}
 .phone[data-ansicht="c"] .steuerstand{flex:none}
@@ -1385,3 +1385,71 @@ button.chip-spi{cursor:pointer}
 .fg .quer-hinweis.blinkt{animation:fg-blinkt 1.6s ease both}
 @keyframes fg-blinkt{0%,100%{opacity:0}12%,80%{opacity:1}}
 @media (prefers-reduced-motion: reduce){.fg .quer-hinweis.blinkt{animation:none}}
+.phone[data-ansicht="c"][data-lb="voll"] .lb-blatt{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.phone[data-ansicht="c"] > .steuerstand{flex:none}
+.fernglas-rahmen[data-zu]{display:none}   /* Handy zeigt gerade das Logbuch, nicht das Fernglas */
+
+/* =========================================================
+   FR-11 · ROUTE NEU PLANEN (iPad, Vollbild-Overlay)
+   <div class="umplanen" role="dialog" aria-modal="true" aria-labelledby="up-titel">
+     <div class="up-plan">                                   links drei Viertel
+       <div class="up-welt" style="width;height">            Plan in voller Grösse eingepasst (contain), Positionen in px
+         <img class="up-karte" src="assets/spielplan.svg">
+         <svg class="up-linien" viewBox="0 0 W H"><polyline points="…"/></svg>   Reihenfolge, nur offene Häfen (+ Yacht als Start)
+         <span class="up-hafen [naechstes]" style="left;top">IV</span> …           wie die Querkarte nummeriert
+         <span class="up-yacht" style="left;top;--farbe"></span>
+       </div>
+     </div>
+     <aside class="up-liste">                                rechts ein Viertel
+       <h2 id="up-titel">Route neu planen</h2><p class="up-hinweis">Am Griff ziehen ändert die Reihenfolge.</p>
+       <ol class="route" data-ordnen> … wie routeHtml, erreichte mit .erreicht (ausgegraut) … </ol>
+       <div class="up-knoepfe"><button class="knopf knopf-hell" data-aktion="umplanen-abbrechen">Abbrechen</button><button class="knopf knopf-gelb" data-aktion="umplanen-fertig">Fertig</button></div>
+     </aside>
+   </div>
+   Knopf in der Leiste (.lb-toern) und im Zahnrad: <button class="lb-umplanen" data-aktion="umplanen" [disabled] title="Grund">Route neu planen</button>
+   (+ optional <small class="lb-umplanen-grund">…</small> direkt danach, wenn gesperrt)
+   ========================================================= */
+.umplanen{
+  position:absolute;inset:0;z-index:40;display:grid;grid-template-columns:3fr 1fr;
+  background:rgba(14,42,71,.55);animation:up-auf .25s var(--ease) both;
+}
+@keyframes up-auf{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion: reduce){.umplanen{animation:none}}
+.up-plan{position:relative;overflow:hidden;display:grid;place-items:center;background:var(--see)}
+.up-welt{position:relative}
+.up-karte{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;pointer-events:none;filter:saturate(.75) brightness(1.04)}
+.up-linien{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.up-linien polyline{fill:none;stroke:var(--marine);stroke-width:4;stroke-dasharray:10 8;stroke-linecap:round;stroke-linejoin:round;
+  filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff)}
+.up-hafen{
+  position:absolute;transform:translate(-50%,-50%);min-width:30px;height:26px;padding:0 6px;border-radius:7px;box-sizing:border-box;
+  background:var(--marine);color:#fff;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.4);
+  font:700 15px/22px var(--ui);text-align:center;white-space:nowrap;z-index:2;
+  transition:left .3s var(--ease),top .3s var(--ease),background .2s;
+}
+.up-hafen.naechstes{background:var(--gelb);color:var(--tinte);border-color:var(--tinte)}
+.up-hafen.zieht{background:#fff;color:var(--marine);box-shadow:0 0 0 3px var(--gelb),0 4px 10px rgba(0,0,0,.4)}
+.up-yacht{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:var(--farbe,#0000FE);border:3px solid #fff;box-sizing:border-box;box-shadow:0 0 0 3px rgba(255,212,42,.9),0 2px 5px rgba(0,0,0,.4);z-index:3}
+.up-liste{background:var(--himmel);display:flex;flex-direction:column;gap:10px;padding:max(18px, env(safe-area-inset-top, 0px)) 18px max(18px, env(safe-area-inset-bottom, 0px));min-width:0;box-shadow:-6px 0 20px rgba(0,0,0,.25)}
+.up-liste h2{margin:0;font:400 26px/1.1 var(--marke);color:var(--marine)}
+.up-hinweis{margin:0;font-size:14px;color:var(--tinte-2)}
+.up-liste .route{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:block}
+.up-liste .route li{height:46px}
+.up-liste .route li.erreicht{opacity:.5}
+.up-liste .route li.erreicht .griff{visibility:hidden}
+.up-liste .route li.naechstes{background:#fff;border-radius:10px;box-shadow:0 0 0 2px var(--gelb)}
+.up-liste .route li.naechstes .nr{background:var(--gelb);color:var(--tinte)}
+.up-liste .route .ort small{display:none}
+.up-knoepfe{display:flex;gap:10px;flex:none}
+.up-knoepfe .knopf{flex:1;height:52px}
+.up-knoepfe .knopf-hell{background:#fff;color:var(--tinte)}
+/* Knopf „Route neu planen“ */
+.lb-umplanen{
+  align-self:flex-start;height:34px;padding:0 14px;border-radius:17px;border:2px solid var(--marine);background:#fff;color:var(--marine);
+  font:600 14px var(--ui);cursor:pointer;white-space:nowrap;
+}
+.lb-umplanen::before{content:"↻ "}
+.lb-umplanen[disabled]{border-color:#B8C4D0;color:#7A8A9C;background:rgba(255,255,255,.5);cursor:default}
+.lb-umplanen-grund{display:block;font-size:12.5px;line-height:1.25;color:var(--tinte-2);max-width:260px}
+.handkante .lb2 .lb-toern .lb-umplanen-zeile{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.hk-einst .lb-umplanen{width:100%;border-radius:10px;height:42px;margin-bottom:4px}

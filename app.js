@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220014247';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220014602';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -285,7 +285,7 @@
       kurs.halt = '';
       pfad.push({ r: neu.r, c: neu.c, l: neu, ok: endeErlaubt(M, neu) });
       const hf = G.hafenAuf(neu.r, neu.c);
-      if (hf && aktiv().route.some(x => x.n === hf.n && !x.erreicht)) { kurs.halt = 'Etappenhafen: Hier endet die Fahrt.'; kurs.haltH = -1; break; }
+      if (hf && naechstesZiel(aktiv()) && naechstesZiel(aktiv()).n === hf.n) { kurs.halt = 'Etappenhafen: Hier endet die Fahrt.'; kurs.haltH = -1; break; }   // nur die nächste Etappe; ausser der Reihe darf man durchfahren
     }
   }
   function endeErlaubt(M, l) {
@@ -537,8 +537,9 @@
     } else if (zugPhase) {
       if (linie) {
         const e = kurs.pfad[kurs.pfad.length - 1], rest = Math.max(0, z.punkte - e.l.d);
-        const hf = G.hafenAuf(e.r, e.c), etappe = hf && sk.route.some(x => x.n === hf.n && !x.erreicht);
-        status = etappe ? 'Etappenhafen ' + esc(hf.n) : (rest === 1 ? '1 Punkt' : rest + ' Punkte') + ' bleiben';
+        const hf = G.hafenAuf(e.r, e.c), nz = naechstesZiel(sk), etappe = hf && nz && nz.n === hf.n;
+        const ausser = hf && !etappe && sk.route.some(x => x.n === hf.n && !x.erreicht);   // Dan: Etappe ausser der Reihe = 2× aussetzen
+        status = etappe ? 'Etappenhafen ' + esc(hf.n) : ausser ? titel('Ausser der Reihe: 2× aussetzen', esc(hf.n)) : (rest === 1 ? '1 Punkt' : rest + ' Punkte') + ' bleiben';
       } else status = !z.ziele || !z.ziele.length ? 'Kein Feld erreichbar' : `${z.punkte === 1 ? '1 Punkt' : z.punkte + ' Punkte'} · Kurs ziehen`;
       knoepfe = (sk.spiMast ? k('bergen', 'Spi bergen', false, faehrt, ` data-wer="${S.aktiv}"`) : '')
         + k('kurs-zurueck', 'Zurück', false, !linie || faehrt) + k('kurs-fahren', linie ? 'Fahren' : 'Liegen bleiben', true, faehrt);
@@ -1348,7 +1349,8 @@
     return `<div class="lb-pips" aria-hidden="true">${'<i class="ok"></i>'.repeat(n)}${'<i class="jetzt"></i>'.repeat(jetzt)}${'<i></i>'.repeat(Math.max(0, sk.route.length - n - jetzt))}</div>`;
   }
   const erreichtHtml = sk => { const e = sk.route.filter(x => x.erreicht && !x.gestrichen).map(x => esc(x.n)); return `<div class="lb-erreicht">${e.length ? `${HAKEN}<span>${e.join(' · ')}</span>` : ''}</div>`; };
-  const ordnenKnopf = i => S.skipper[i].route.some(x => !x.erreicht) ? `<button type="button" class="lb-ordnen" data-aktion="ordnen" data-wer="${i}">${ordnen[i] ? 'Fertig' : 'Reihenfolge ändern'}</button>` : '';
+  const ordnenKnopf = i => { if (!P.darfOrdnen(S, i)) { ordnen[i] = false; return ''; } return ordnenKnopfHtml(i); };
+  const ordnenKnopfHtml = i => S.skipper[i].route.some(x => !x.erreicht) ? `<button type="button" class="lb-ordnen" data-aktion="ordnen" data-wer="${i}">${ordnen[i] ? 'Fertig' : 'Reihenfolge ändern'}</button>` : '';
   const spiFach = i => `<section class="lb-fach"><span class="lb-titel">Segelsack</span><div class="lb-spis">${spiTokens(i)}</div><p>Antippen setzt den Spi für den nächsten Wurf.</p></section>`;
   const kartenFach = (sk, attr) => `<section class="lb-fach"><span class="lb-titel">Kartenfach</span>${sk.gehalten.length ? sk.gehalten.map(nr => `<button type="button" class="chip" ${attr}="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('') : '<p>Noch keine Karte.</p>'}</section>`;
   const mitOrdnen = (html, i) => ordnen[i] ? html.replace('<ol class="route"', '<ol class="route" data-ordnen') : html;
@@ -1448,12 +1450,12 @@
   const GRIFF = '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="7" cy="5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="7" cy="10" r="1.6"/><circle cx="13" cy="10" r="1.6"/><circle cx="7" cy="15" r="1.6"/><circle cx="13" cy="15" r="1.6"/></svg>';
 
   function routeHtml(i, d) {
-    const sk = S.skipper[i], naechstes = naechstesZiel(sk);
+    const sk = S.skipper[i], naechstes = naechstesZiel(sk), darf = P.darfOrdnen(S, i);   // Dan: Törnplanung nur vor dem ersten Wurf
     const rows = sk.route.map((x, j) => {
       const dist = G.hafenDistanz(d, x.n), h = G.hafenNach(x.n);
       const cls = [x.erreicht ? 'erreicht' : '', naechstes === x ? 'naechstes' : ''].join(' ');
       const meta = x.gestrichen ? 'gestrichen' : x.erreicht ? `${HAKEN}erreicht`
-        : `${dist > 0 ? felderText(dist) : ''}<button type="button" class="griff" data-griff="${j}" aria-label="${esc(x.n)} verschieben">${GRIFF}</button>`;
+        : `${dist > 0 ? felderText(dist) : ''}${darf ? `<button type="button" class="griff" data-griff="${j}" aria-label="${esc(x.n)} verschieben">${GRIFF}</button>` : ''}`;
       return `<li class="${cls}" data-zeile="${j}"><span class="nr">${ROEM[j]}</span><span class="ort">${esc(x.n)}${h ? `<small>${esc(h.reg.split(' ')[0] || '')}</small>` : ''}</span><span class="meta">${meta}</span></li>`;
     }).join('');
     return `<ol class="route" id="route-${i}" aria-label="Route">${rows}</ol>`;

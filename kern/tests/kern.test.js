@@ -457,6 +457,62 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
   ok(!T.zug.ziele.includes(frei) && T.zug.ziele.some(k => innen.includes(k)), 'Wartefeld mit 1: besetztes Durchfahrtsfeld ist kein Ziel, die übrigen schon'); }
 
+// Dan: Etappenhafen ausser der Reihe = 2× aussetzen; anlaufen = Zug endet dort; Törnplanung nur vor dem ersten Wurf
+{ const DR = [-1, -1, 0, 1, 1, 1, 0, -1], DC = [0, 1, 1, 1, 0, -1, -1, -1];
+  // ein Ein-Feld-Hafen, durch den man geradeaus fahren kann: A → Hafen → B
+  let pass = null;
+  for (const h of G.B.harbors) { if (pass || h.n === 'Kiel' || (G.FELDER_VON_HAFEN[h.n] || []).length !== 1) continue;
+    for (let d = 0; d < 8 && !pass; d++) { const A = { r: h.r - DR[d], c: h.c - DC[d] }, B = { r: h.r + DR[d], c: h.c + DC[d] };
+      if (G.feld(A.r, A.c) === '.' && G.feld(B.r, B.c) === '.' && !G.hafenAuf(A.r, A.c) && !G.hafenAuf(B.r, B.c) && G.schrittOffen(A.r, A.c, d) && G.schrittOffen(h.r, h.c, d)) pass = { h, A, B, d }; } }
+  ok(!!pass, 'Testgeometrie: Hafen zum Durchfahren gefunden (' + (pass && pass.h.n) + ')');
+  const partie = (zweiter) => { let T = P.neuePartie({ seed: 5, streng: true }); const sk = T.skipper[0];
+    sk.route = [{ n: 'Gedser', erreicht: false }, { n: zweiter, erreicht: false }].concat(sk.route.filter(x => x.n !== 'Gedser' && x.n !== zweiter).slice(0, 6));
+    sk.pos = { ...pass.A }; T.zug.start = { ...pass.A }; sk.spiMast = false; T.skipper[1].pos = { r: 36, c: 15 }; T.wind = (pass.d + 4) % 8; return T; };
+  // a) Zug endet in einer Etappe ausser der Reihe: erreicht, 2× aussetzen
+  let T = P.anwenden(partie(pass.h.n), { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+  T = P.anwenden(T, { typ: 'fahren', von: 'plan', weg: [[pass.h.r, pass.h.c]] }); T = P.anwenden(T, { typ: 'fertig', von: 'plan' });
+  ok(T.skipper[0].route[1].erreicht && !T.skipper[0].route[0].erreicht && T.skipper[0].aussetzen === 2, 'ausser der Reihe: Etappe erreicht, 2× aussetzen');
+  let ph = [];
+  for (let k = 0; k < 6; k++) { T = P.anwenden(T, T.aktiv === 1 ? { typ: 'wuerfeln', von: 'plan', vorgabe: 2 } : { typ: 'fertig', von: 'plan' }); if (T.aktiv === 1 && T.zug.phase !== 'start') T = P.anwenden(T, { typ: 'fertig', von: 'plan' }); if (T.aktiv === 0) { ph.push(T.zug.phase); if (T.zug.phase === 'start') break; } }
+  ok(ph.join(',') === 'aussetzen,aussetzen,start', 'ausser der Reihe: zwei eigene Züge aussetzen, dann weiter (' + ph.join(',') + ')');
+  // b) Durchfahren zählt nicht
+  T = P.anwenden(partie(pass.h.n), { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+  T = P.anwenden(T, { typ: 'fahren', von: 'plan', weg: [[pass.h.r, pass.h.c], [pass.B.r, pass.B.c]] }); T = P.anwenden(T, { typ: 'fertig', von: 'plan' });
+  ok(T.skipper[0].pos.r === pass.B.r && !T.skipper[0].route[1].erreicht && !T.skipper[0].aussetzen, 'durch eine Etappe ausser der Reihe hindurch: nicht erreicht, keine Strafe');
+  // c) nächste Etappe: keine Strafe
+  let N = partie('Gedser'); N.skipper[0].route[0] = { n: pass.h.n, erreicht: false }; N.skipper[0].route[1] = { n: 'Gedser', erreicht: false };
+  N = P.anwenden(P.anwenden(P.anwenden(N, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'fahren', von: 'plan', weg: [[pass.h.r, pass.h.c]] }), { typ: 'fertig', von: 'plan' });
+  ok(N.skipper[0].route[0].erreicht && !N.skipper[0].aussetzen, 'nächste Etappe: erreicht, keine Strafe');
+  // d) Hafen, der keine Etappe ist: keine Strafe
+  let H = partie('Gedser'); H.skipper[0].route = H.skipper[0].route.filter(x => x.n !== pass.h.n);
+  H = P.anwenden(P.anwenden(P.anwenden(H, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'fahren', von: 'plan', weg: [[pass.h.r, pass.h.c]] }), { typ: 'fertig', von: 'plan' });
+  ok(H.skipper[0].pos.r === pass.h.r && !H.skipper[0].aussetzen, 'Hafen ohne Etappe: keine Strafe');
+  // e) 008 (nächster eingeplanter Hafen): nie Strafe
+  let K = partie(pass.h.n); K.karteStapel = ['008'].concat(K.karteStapel.filter(x => x !== '008'));
+  K = P.anwenden(K, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); K = P.anwenden(K, { typ: 'karte', von: 'plan' }); K = P.anwenden(K, { typ: 'fertig', von: 'plan' });
+  ok(!K.skipper[0].aussetzen && (K.skipper[0].route[0].erreicht || K.skipper[0].pos.r === pass.A.r), 'Karte 008: zum nächsten Hafen, keine Strafe');
+  // f) 022 (nächstgelegener Hafen) in eine Etappe ausser der Reihe: Strafe
+  let Z = partie('Gedser'); const nh = G.naechsteHaefen(pass.A, true); Z.skipper[0].route[1] = { n: nh.haefen[0], erreicht: false }; Z.karteStapel = ['022'].concat(Z.karteStapel.filter(x => x !== '022'));
+  Z = P.anwenden(Z, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); Z = P.anwenden(Z, { typ: 'karte', von: 'plan', wahl: nh.haefen[0] }); Z = P.anwenden(Z, { typ: 'fertig', von: 'plan' });
+  ok(Z.skipper[0].route[1].erreicht && Z.skipper[0].aussetzen === 2, 'Karte 022 in eine Etappe ausser der Reihe: erreicht, 2× aussetzen');
+  // g) Sturm in eine Etappe ausser der Reihe: Strafe
+  let W = partie('Gedser'); W.skipper[0].route[1] = { n: nh.haefen[0], erreicht: false }; const id = P.WINDKARTEN.find(k => k.sturm === 'alle').id; W.windStapel = [id].concat(W.windStapel.filter(x => x !== id)); W.skipper[1].pos = { r: 36, c: 15 };
+  W = P.anwenden(P.anwenden(W, { typ: 'wuerfeln', von: 'plan', vorgabe: 5 }), { typ: 'fertig', von: 'plan' });
+  const ws = W.sturm && W.sturm.wahl && W.sturm.wahl.find(x => x.i === 0); if (ws) W = P.anwenden(W, { typ: 'sturm_hafen', von: 'plan', skipper: 0, hafen: nh.haefen[0] });
+  ok(W.skipper[0].route[1].erreicht && W.skipper[0].aussetzen === 2, 'Sturm in eine Etappe ausser der Reihe: erreicht, 2× aussetzen');
+  // h) Törnplanung nur vor dem ersten Wurf des eigenen Zuges
+  let R = partie(pass.h.n); const vor = R.skipper[0].route.map(x => x.n).join();
+  let R1 = P.anwenden(R, { typ: 'route', von: 0, skipper: 0, von_zeile: 0, nach_zeile: 1 });
+  ok(R1.skipper[0].route[0].n === pass.h.n, 'Törnplanung: vor dem Wurf änderbar');
+  let R2 = P.anwenden(P.anwenden(R, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'route', von: 0, skipper: 0, von_zeile: 0, nach_zeile: 1 });
+  ok(R2.skipper[0].route.map(x => x.n).join() === vor, 'Törnplanung: nach dem Wurf gesperrt');
+  let R3 = P.anwenden(R, { typ: 'route', von: 1, skipper: 1, von_zeile: 0, nach_zeile: 1 });
+  ok(JSON.stringify(R3.skipper[1].route) === JSON.stringify(R.skipper[1].route), 'Törnplanung: nicht im fremden Zug');
+  // i) Karten der Etappe (043, 005) greifen auch nach einer normalen Fahrt in die nächste Etappe
+  let E = partie('Gedser'); E.skipper[0].route[0] = { n: pass.h.n, erreicht: false }; E.skipper[0].gehalten.push('043', '005');
+  E = P.anwenden(P.anwenden(P.anwenden(E, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'fahren', von: 'plan', weg: [[pass.h.r, pass.h.c]] }), { typ: 'fertig', von: 'plan' });
+  ok(E.skipper[0].angebot && E.skipper[0].aussetzen === 1 && !E.skipper[0].gehalten.includes('043'), '043 und 005 greifen nach normaler Fahrt in die Etappe'); }
+
 // FR-10: Ansicht A/C ist reine Darstellung, jederzeit umschaltbar, ohne Zustandsverlust
 { let S = P.neuePartie({ seed: 5, streng: true }); ok(S.ansicht === 'a' && P.neuePartie({ seed: 5, ansicht: 'c' }).ansicht === 'c', 'neue Partie: Ansicht a, wählbar c');
   const ohne = (X, Y) => { const a = JSON.parse(JSON.stringify(X)), b = JSON.parse(JSON.stringify(Y)); delete a.ansicht; delete b.ansicht; return JSON.stringify(a) === JSON.stringify(b); };
