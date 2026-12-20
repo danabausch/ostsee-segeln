@@ -1276,7 +1276,7 @@ button.chip-spi{cursor:pointer}
 .hk-einst .rundknopf{width:auto;height:42px;border-radius:10px;box-shadow:none;justify-content:flex-start;gap:10px;padding:0 4px;font:600 15px var(--ui)}
 .hk-einst .rundknopf[data-aktion="neues-spiel"]{order:99;margin-top:6px;justify-content:center;background:var(--rot);color:#fff}
 /* Dock bleibt bei offener Leiste vollständig: Status und Knöpfe stehen über der Leiste */
-.ipad[data-hand="offen"]:has(.lb2) .kantendock :is(.dock-status,.dock-knoepfe){display:revert}
+.ipad[data-hand="offen"]:has(.lb2) .kantendock .dock-status:not(:empty){display:block}
 .ipad[data-hand="offen"]:has(.lb2) .kantendock .dock-knoepfe{display:flex}
 
 /* iPhone */
@@ -1453,3 +1453,5 @@ button.chip-spi{cursor:pointer}
 .lb-umplanen-grund{display:block;font-size:12.5px;line-height:1.25;color:var(--tinte-2);max-width:260px}
 .handkante .lb2 .lb-toern .lb-umplanen-zeile{display:flex;align-items:center;gap:12px;justify-content:space-between}
 .hk-einst .lb-umplanen{width:100%;border-radius:10px;height:42px;margin-bottom:4px}
+/* FR-11 Feinschliff: Rand um den eingepassten Plan dunkel statt Seeblau, damit die Kante des Plans klar ist */
+.up-plan{background:var(--tinte)}

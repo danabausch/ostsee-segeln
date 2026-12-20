@@ -527,8 +527,12 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
     ok(P.anwenden(U, { typ: 'route_setzen', von: 0, skipper: 0, reihe: neu.slice(1).concat('Kiel') }).skipper[0].route.map(x => x.n).join() === r0.join(), 'route_setzen: andere Häfen abgelehnt');
     const U2 = P.anwenden(P.anwenden(U, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'route_setzen', von: 0, skipper: 0, reihe: neu });
     ok(U2.skipper[0].route.map(x => x.n).join() === r0.join(), 'route_setzen: nach dem Wurf gesperrt'); }
-  const altS = JSON.parse(JSON.stringify(P.neuePartie({ seed: 5 }))); altS.skipper.forEach(sk => delete sk.hatGewuerfelt);
-  ok(P.aufwerten(altS).skipper.every(sk => sk.hatGewuerfelt === true), 'alte Partie: Planung vor dem Spiel gilt als vorbei');
+  // alte Partie ohne Merkmal: aus dem Spielverlauf abgeleitet (Dan hat gewürfelt und gezogen, Nicole noch nicht)
+  let A = P.neuePartie({ seed: 5, streng: true }); A = P.anwenden(P.anwenden(A, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'fertig', von: 'plan' });
+  const altS = JSON.parse(JSON.stringify(A)); altS.skipper.forEach(sk => delete sk.hatGewuerfelt);
+  const auf = P.aufwerten(altS); ok(auf.skipper[A.aktiv === 1 ? 0 : 1].hatGewuerfelt === true && auf.skipper[A.aktiv].hatGewuerfelt === false, 'alte Partie: „schon gewürfelt“ aus dem Verlauf abgeleitet');
+  const altLang = JSON.parse(JSON.stringify(P.neuePartie({ seed: 5 }))); altLang.skipper.forEach(sk => delete sk.hatGewuerfelt); altLang.verlauf = Array.from({ length: 40 }, () => ({ s: 0, t: 'x' }));
+  ok(P.aufwerten(altLang).skipper.every(sk => sk.hatGewuerfelt === true), 'alte Partie mit langem Verlauf: Planung vor dem Spiel vorbei');
   // i) Karten der Etappe (043, 005) greifen auch nach einer normalen Fahrt in die nächste Etappe
   let E = partie('Gedser'); E.skipper[0].route[0] = { n: pass.h.n, erreicht: false }; E.skipper[0].gehalten.push('043', '005');
   E = P.anwenden(P.anwenden(P.anwenden(E, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'fahren', von: 'plan', weg: [[pass.h.r, pass.h.c]] }), { typ: 'fertig', von: 'plan' });

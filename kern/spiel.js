@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220014930';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220015117';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -34,7 +34,14 @@
   function aufwerten(S) {
     if (!S) return S;
     if (!S.ansicht) S.ansicht = 'a';   // FR-10: alte Stände zeigen Ansicht A
-    (S.skipper || []).forEach(sk => { if (sk.hatGewuerfelt === undefined) sk.hatGewuerfelt = true; });   // alte Partien: die Planung vor dem Spiel ist vorbei
+    // Alte Partien: „schon gewürfelt“ aus Kielwasser, erreichten Etappen, Logbuch (Verlauf) und laufendem Zug ableiten.
+    // Ist der Verlauf schon gekürzt (40 Einträge), gilt die Planung vor dem Spiel als vorbei.
+    (S.skipper || []).forEach((sk, i) => {
+      if (sk.hatGewuerfelt !== undefined) return;
+      const imVerlauf = (S.verlauf || []).some(v => v.s === i && /würfelt/.test(v.t)), lang = (S.verlauf || []).length >= 40;
+      const jetzt = S.aktiv === i && S.zug && (S.zug.augen > 0 || S.zug.phase !== 'start');
+      sk.hatGewuerfelt = !!((sk.spur && sk.spur.length) || sk.route.some(x => x.erreicht) || imVerlauf || lang || jetzt);
+    });
     let t = JSON.stringify(S);
     for (const alt in UMBENANNT) if (G.hafenNach(UMBENANNT[alt]) && !G.hafenNach(alt)) t = t.split(alt).join(UMBENANNT[alt]);
     return JSON.parse(t);
