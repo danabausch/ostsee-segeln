@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220013325';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220014247';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -544,7 +544,9 @@
         + k('kurs-zurueck', 'Zurück', false, !linie || faehrt) + k('kurs-fahren', linie ? 'Fahren' : 'Liegen bleiben', true, faehrt);
     }
     const stapel = el.querySelector('.kartenstapel');   // den laufenden Stapel nicht neu aufbauen (seine Animation)
-    el.innerHTML = `${wuerfelDa ? '<div class="dock-wuerfel" aria-hidden="true"></div>' : ''}<p class="dock-status">${status}</p><div class="dock-knoepfe">${knoepfe}</div>`;
+    // FR-10: Rückweg nach A, solange das iPad C zeigt (sichtbar nur bei #ipad[data-ansicht="c"], Optik IMPECCABLE)
+    const zuA = S.ansicht === 'c' ? '<button type="button" class="rundknopf ansicht-knopf" data-aktion="ansicht" data-wert="a" aria-label="Zur Ansicht A">Ansicht A</button>' : '';
+    el.innerHTML = `${wuerfelDa ? '<div class="dock-wuerfel" aria-hidden="true"></div>' : ''}<p class="dock-status">${status}</p><div class="dock-knoepfe">${knoepfe}</div>${zuA}`;
     if (stapel) el.insertBefore(stapel, el.querySelector('.dock-status'));
   }
   const nyhavnOffen = i => { const h = nyhavnHtml(i); return !!h; };
