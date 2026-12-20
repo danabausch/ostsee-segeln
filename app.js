@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220014738';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220014930';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -922,6 +922,7 @@
     else if (ipadWurf.nr !== z.wurfNr) { ipadWurf.nr = z.wurfNr; if (z.augen) wuerfelFaellt(z.augen); }
     if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
     ansichtIpad();
+    if (HOT) umplanenZeichnen();
   }
   /* FR-10 Ansicht C (Fernglas) auf dem iPad. C gilt nur, wenn das Handy des aktiven Skippers verbunden ist (WebRTC oder es
      meldet gerade seinen Ausschnitt); sonst Rückfall auf A, damit nie eine Entscheidung fehlt. Der gelbe Rahmen zeigt den
@@ -1355,16 +1356,59 @@
   const kartenFach = (sk, attr) => `<section class="lb-fach"><span class="lb-titel">Kartenfach</span>${sk.gehalten.length ? sk.gehalten.map(nr => `<button type="button" class="chip" ${attr}="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('') : '<p>Noch keine Karte.</p>'}</section>`;
   const mitOrdnen = (html, i) => ordnen[i] ? html.replace('<ol class="route"', '<ol class="route" data-ordnen') : html;
 
+  /* ---------- FR-11 „Route neu planen“ (iPad, Vollbild): 3/4 Plan mit den offenen Etappen des Skippers am Zug (römisch
+     nummeriert, gestrichelte Linie von der Yacht über alle Etappen bis Kiel), 1/4 Liste mit Griffen. Umsortiert wird nur in
+     der Liste (Dan), die Karte zeigt nur. „Fertig“ speichert (route_setzen), „Verwerfen“ verwirft. Offen nur, solange
+     Umplanen erlaubt ist (P.darfOrdnen). Optik: styles.css „FR-11 · ROUTE NEU PLANEN“. */
+  let umplan = null;   // { i, route: Kopie }
+  function umplanenKnopf(i, zeile) {
+    const sk = S.skipper[i]; if (!sk || !sk.route.some(x => !x.erreicht)) return '';
+    const darf = P.darfOrdnen(S, i), grund = 'Umplanen nur vor dem Würfeln';
+    return `<button type="button" class="lb-umplanen" data-aktion="umplanen" data-wer="${i}"${darf ? '' : ` disabled title="${grund}"`}>Route neu planen</button>${darf ? '' : `<small class="lb-umplanen-grund">${grund}</small>`}`;
+  }
+  function umplanenZeichnen() {
+    let el = $('#umplanen', ipad);
+    if (umplan && (!S || !S.skipper[umplan.i] || !P.darfOrdnen(S, umplan.i) || startOffen)) umplan = null;   // Regel greift nicht mehr: schliessen
+    ipad.toggleAttribute('data-umplanen', !!umplan);
+    if (!umplan) { if (el) el.remove(); return; }
+    const i = umplan.i, sk = S.skipper[i], route = umplan.route;
+    if (!el) { el = document.createElement('div'); el.id = 'umplanen'; el.className = 'umplanen'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'up-titel'); ipad.appendChild(el); }
+    // Plan eingepasst (contain) in die linken drei Viertel
+    const bw = VW * 3 / 4, bh = VH, a = B.bild.w / B.bild.h, W = Math.min(bw, bh * a), H = W / a;
+    const pt = (r, c) => ({ x: (B.cell.x0 + (c + 0.5) * B.cell.w) * W, y: (B.cell.y0 + (r + 0.5) * B.cell.h) * H });
+    const offen = route.map((x, j) => ({ x, j })).filter(o => !o.x.erreicht && !o.x.gestrichen && G.hafenNach(o.x.n));
+    const naechstes = offen[0];
+    const kiel = G.hafenNach('Kiel'), y0 = pt(sk.pos.r, sk.pos.c);
+    const linie = [y0].concat(offen.map(o => { const h = G.hafenNach(o.x.n); return pt(h.r, h.c); }), [pt(kiel.r, kiel.c)]).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const haefen = offen.map(o => { const h = G.hafenNach(o.x.n), p = pt(h.r, h.c); return `<span class="up-hafen${o === naechstes ? ' naechstes' : ''}" style="left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px" title="${esc(o.x.n)}">${ROEM[o.j]}</span>`; }).join('');
+    const d = G.distanzen(posE(sk), !!S.streng);
+    const rows = route.map((x, j) => {
+      const dist = G.hafenDistanz(d, x.n), cls = [x.erreicht ? 'erreicht' : '', naechstes && naechstes.x === x ? 'naechstes' : ''].join(' ');
+      const meta = x.gestrichen ? 'gestrichen' : x.erreicht ? `${HAKEN}erreicht` : `${dist > 0 ? felderText(dist) : ''}<button type="button" class="griff" data-griff="${j}" aria-label="${esc(x.n)} verschieben">${GRIFF}</button>`;
+      return `<li class="${cls}" data-zeile="${j}"><span class="nr">${ROEM[j]}</span><span class="ort">${esc(x.n)}</span><span class="meta">${meta}</span></li>`;
+    }).join('');
+    const listeY = el.querySelector('#route-up') ? el.querySelector('#route-up').scrollTop : 0;
+    el.innerHTML = `<div class="up-plan"><div class="up-welt" style="width:${W.toFixed(1)}px;height:${H.toFixed(1)}px">
+        <img class="up-karte" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt="">
+        <svg class="up-linien" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" aria-hidden="true"><polyline points="${linie}"/></svg>
+        ${haefen}<span class="up-yacht" style="left:${y0.x.toFixed(1)}px;top:${y0.y.toFixed(1)}px;--farbe:${sk.farbe}"></span></div></div>
+      <aside class="up-liste"><h2 id="up-titel">Route neu planen</h2><p class="up-hinweis">${esc(sk.name)}: Am Griff ziehen ändert die Reihenfolge. Die Karte zeigt sie.</p>
+        <ol class="route" id="route-up" data-ordnen aria-label="Route">${rows}</ol>
+        <div class="up-knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="umplanen-verwerfen">Verwerfen</button><button type="button" class="knopf knopf-gelb" data-aktion="umplanen-fertig">Fertig</button></div></aside>`;
+    el.querySelector('#route-up').scrollTop = listeY;
+    bindeRoute(i, el, { id: 'route-up', route, fertig: (von, nach) => { const [x] = route.splice(von, 1); route.splice(nach, 0, x); umplanenZeichnen(); } });
+  }
+
   function handHtml(i, zustand) {
     const sk = S.skipper[i];
     const kopf = `<div class="hk-kopf"><span class="hk-marke" style="color:${sk.farbe}">Logbuch</span><span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>
       ${HOT ? `<button type="button" class="hk-zahnrad" data-aktion="einstellungen" aria-expanded="${einstOffen}" aria-label="Einstellungen">${ZAHNRAD}</button>` : ''}<button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}${zustand === 'offen' ? 'Plan frei' : 'Logbuch'}</button></div>`;
-    const einst = HOT ? `<div class="hk-einst"${einstOffen && zustand === 'offen' ? ' data-offen' : ''}>${ansichtWahl(S.ansicht)}${mitWort(menueHtml)}</div>` : '';
+    const einst = HOT ? `<div class="hk-einst"${einstOffen && zustand === 'offen' ? ' data-offen' : ''}>${umplanenKnopf(i, false)}${ansichtWahl(S.ansicht)}${mitWort(menueHtml)}</div>` : '';
     const d = G.distanzen(posE(sk), !!S.streng), n = sk.route.filter(x => x.erreicht).length;
     // Hafenkarten-Angebote (Hilfe unter Seglern, Nyhavn) bleiben in der Leiste (COORDINATOR); alle anderen Entscheide im Dock
     const angebot = angebotHtml(i) + nyhavnHtml(i);
     const toern = `<section class="lb-toern"><div class="lb-fortschritt"><span class="lb-titel">Törn · ${n} von ${sk.route.length} Häfen</span>${pipsHtml(sk)}</div>
-      ${angebot ? `<div class="lb-angebot">${angebot}</div>` : ''}${erreichtHtml(sk)}${mitOrdnen(routeHtml(i, d), i)}${ordnenKnopf(i)}</section>`;
+      ${angebot ? `<div class="lb-angebot">${angebot}</div>` : ''}${erreichtHtml(sk)}${routeHtml(i, d)}<div class="lb-umplanen-zeile">${umplanenKnopf(i, true)}</div></section>`;   // FR-11: der Planer ersetzt „Reihenfolge ändern“
     return `${kopf}${einst}<div class="hk-koerper lb2">${toern}${spiFach(i)}${kartenFach(sk, 'data-fach')}</div>`;
   }
 
@@ -2178,13 +2222,13 @@
     for (; x && x !== document.body; x = x.parentElement) { const o = getComputedStyle(x).overflowY; if ((o === 'auto' || o === 'scroll') && x.scrollHeight > x.clientHeight) return x; }
     return null;
   }
-  function bindeRoute(i, el) {
-    const liste = $('#route-' + i, el); if (!liste) return;
+  function bindeRoute(i, el, opt) {   // opt (FR-11): { id, route, fertig(von, nach) } für den Planer (lokal, erst „Fertig“ speichert)
+    const liste = $('#' + (opt && opt.id || 'route-' + i), el); if (!liste) return;
     liste.querySelectorAll('[data-griff]').forEach(g => g.addEventListener('pointerdown', e => {
       e.preventDefault();
       if (liste.querySelector('li.zieht')) return;   // schon ein Finger am Ziehen (zweiter Finger zählt nicht)
       const id = e.pointerId; try { g.setPointerCapture(id); } catch (_) { /* */ }
-      const route = S.skipper[i].route.slice(), anfang = +g.dataset.griff; let von = anfang;
+      const route = (opt && opt.route || S.skipper[i].route).slice(), anfang = +g.dataset.griff; let von = anfang;
       const li = g.closest('li'); li.classList.add('zieht'); const y0 = e.clientY;
       // Zeilenhöhe auf dem Bildschirm und Massstab der Darstellung direkt messen (Hochkant, quer, Handkante, skaliert)
       const hoehe = li.getBoundingClientRect().height || 44, sc = hoehe / (li.offsetHeight || hoehe);
@@ -2224,7 +2268,7 @@
         window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
         cancelAnimationFrame(uhr); uhr = 0;
         li.classList.remove('zieht'); li.style.transform = '';
-        if (ev.type === 'pointerup' && von !== anfang && li.isConnected) aktionFuer(i, { typ: 'route', skipper: i, von_zeile: anfang, nach_zeile: von });
+        if (ev.type === 'pointerup' && von !== anfang && li.isConnected) { if (opt && opt.fertig) opt.fertig(anfang, von); else aktionFuer(i, { typ: 'route', skipper: i, von_zeile: anfang, nach_zeile: von }); }
         else zeichneAlles();
       };
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
@@ -2283,6 +2327,9 @@
     // Hot-Seat
     else if (a === 'hand') { einstOffen = false; leisteSetzen(handEl.dataset.zustand === 'offen' ? 'versteckt' : 'offen'); }
     else if (a === 'einstellungen') { einstOffen = !einstOffen; zeichneAlles(); }
+    else if (a === 'umplanen') { const w = +b.dataset.wer; if (P.darfOrdnen(S, w)) { umplan = { i: w, route: S.skipper[w].route.map(x => ({ ...x })) }; einstOffen = false; zeichneAlles(); } }
+    else if (a === 'umplanen-verwerfen') { umplan = null; zeichneAlles(); }
+    else if (a === 'umplanen-fertig') { const u = umplan; umplan = null; if (u) planAktion({ typ: 'route_setzen', skipper: u.i, reihe: u.route.map(x => x.n) }); zeichneAlles(); }
     else if (a === 'ordnen') { const w = +b.dataset.wer; ordnen[w] = !ordnen[w]; if (wer === null) zeichneAlles(); else zeichneHand(w); }
     else if (a === 'kurs-fahren') kursFahren();
     else if (a === 'hafen-waehlen') { if (b.dataset.wer != null) senden({ typ: 'sturm_hafen', skipper: +b.dataset.wer, hafen: b.dataset.hafen }); else senden({ typ: 'karte', wahl: b.dataset.hafen }); }

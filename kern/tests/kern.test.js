@@ -517,6 +517,16 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   V = P.anwenden(V, { typ: 'fertig', von: 'plan' }); V = P.anwenden(V, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
   const vorher = JSON.stringify(V.skipper[1].route); V = P.anwenden(V, { typ: 'route', von: 1, skipper: 1, von_zeile: 0, nach_zeile: 1 });
   ok(JSON.stringify(V.skipper[1].route) === vorher && V.skipper[1].hatGewuerfelt, 'nach dem eigenen ersten Wurf: gesperrt');
+  // FR-11: ganze Reihenfolge auf einmal (route_setzen), nur wenn Umplanen erlaubt; erreichte bleiben an ihrem Platz
+  { let U = P.neuePartie({ seed: 5, streng: true }); U.skipper[0].route[1].erreicht = true; const r0 = U.skipper[0].route.map(x => x.n);
+    const neu = r0.slice(); [neu[0], neu[3]] = [neu[3], neu[0]];
+    const U1 = P.anwenden(U, { typ: 'route_setzen', von: 0, skipper: 0, reihe: neu });
+    ok(U1.skipper[0].route.map(x => x.n).join() === neu.join() && U1.skipper[0].route[1].erreicht, 'route_setzen: neue Reihenfolge übernommen, erreichte bleibt');
+    const falsch = r0.slice(); [falsch[0], falsch[1]] = [falsch[1], falsch[0]];
+    ok(P.anwenden(U, { typ: 'route_setzen', von: 0, skipper: 0, reihe: falsch }).skipper[0].route.map(x => x.n).join() === r0.join(), 'route_setzen: erreichte Etappe darf nicht wandern');
+    ok(P.anwenden(U, { typ: 'route_setzen', von: 0, skipper: 0, reihe: neu.slice(1).concat('Kiel') }).skipper[0].route.map(x => x.n).join() === r0.join(), 'route_setzen: andere Häfen abgelehnt');
+    const U2 = P.anwenden(P.anwenden(U, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'route_setzen', von: 0, skipper: 0, reihe: neu });
+    ok(U2.skipper[0].route.map(x => x.n).join() === r0.join(), 'route_setzen: nach dem Wurf gesperrt'); }
   const altS = JSON.parse(JSON.stringify(P.neuePartie({ seed: 5 }))); altS.skipper.forEach(sk => delete sk.hatGewuerfelt);
   ok(P.aufwerten(altS).skipper.every(sk => sk.hatGewuerfelt === true), 'alte Partie: Planung vor dem Spiel gilt als vorbei');
   // i) Karten der Etappe (043, 005) greifen auch nach einer normalen Fahrt in die nächste Etappe

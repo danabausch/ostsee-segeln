@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220014738';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220014930';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -785,6 +785,16 @@
     if (!(von >= 0 && von < r.length && nach >= 0 && nach < r.length) || r[von].erreicht || r[nach].erreicht) return;
     const [x] = r.splice(von, 1); r.splice(nach, 0, x);
   }
+  /* FR-11 „Route neu planen“: die ganze Reihenfolge auf einmal (Namen). Gleiche Häfen, erreichte bleiben an ihrem Platz,
+     nur wenn Umplanen erlaubt ist (darfOrdnen). */
+  function routeSetzen(S, i, reihe) {
+    if (!darfOrdnen(S, i) || !Array.isArray(reihe)) return;
+    const r = S.skipper[i].route;
+    if (reihe.length !== r.length || [...reihe].sort().join('|') !== r.map(x => x.n).sort().join('|')) return;
+    if (r.some((x, j) => x.erreicht && reihe[j] !== x.n)) return;
+    const nach = reihe.map(n => r.find(x => x.n === n));
+    S.skipper[i].route = nach;
+  }
   /* Hilfe unter Seglern (043): angebotenen Hafen gegen eine offene Etappe tauschen. */
   function tausche(S, i, neu, zeile) {
     const sk = S.skipper[i];
@@ -799,7 +809,7 @@
 
   /* ---------- Rechte ---------- */
   const ZUG = new Set(['los', 'wuerfeln', 'karte', 'karte_ziehen', 'setzen', 'fahren', 'kurs', 'segeln', 'zurueck', 'fertig', 'belt', 'ausweichen', 'warten', 'wegsegeln']);
-  const EIGEN = new Set(['spi_setzen', 'spi_bergen', 'route', 'ablegen', 'tausch', 'angebot_ende', 'sturm_hafen', 'sturm_setzen', 'nyhavn']);
+  const EIGEN = new Set(['spi_setzen', 'spi_bergen', 'route', 'route_setzen', 'ablegen', 'tausch', 'angebot_ende', 'sturm_hafen', 'sturm_setzen', 'nyhavn']);
   function erlaubt(S, a) {
     if (a.von === 'plan') return true;
     if (ZUG.has(a.typ)) return a.von === S.aktiv;
@@ -848,6 +858,7 @@
       case 'spi_setzen': spiSetzen(S, a.skipper); break;
       case 'spi_bergen': spiBergen(S, a.skipper); break;
       case 'route': routeOrdnen(S, a.skipper, a.von_zeile, a.nach_zeile); break;
+      case 'route_setzen': routeSetzen(S, a.skipper, a.reihe); break;
       case 'tausch': tausche(S, a.skipper, a.neu, a.zeile); break;
       case 'angebot_ende': S.skipper[a.skipper].angebot = null; break;
       case 'ablegen': lasse(S.skipper[a.skipper], a.nr); break;
