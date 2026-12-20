@@ -413,13 +413,16 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   // alter Spielstand: Maasholm wird zu Kappeln, erreicht bleibt erreicht
   const alt = JSON.parse(JSON.stringify(P.neuePartie({ seed: 5 })).split('Kappeln').join('Maasholm')); alt.skipper[0].route[0] = { n: 'Maasholm', erreicht: true }; alt.hafenStapel.push('Maasholm');
   const neu = P.aufwerten(alt);
-  ok(neu.skipper[0].route[0].n === 'Kappeln' && neu.skipper[0].route[0].erreicht && !JSON.stringify(neu).includes('Maasholm'), 'alter Spielstand: Maasholm wird Kappeln, erreicht bleibt'); }
+  ok(neu.skipper[0].route[0].n === 'Kappeln' && neu.skipper[0].route[0].erreicht && !JSON.stringify(neu).includes('Maasholm'), 'alter Spielstand: Maasholm wird Kappeln, erreicht bleibt');
+  const alt2 = JSON.parse(JSON.stringify(P.neuePartie({ seed: 6 })).split('Eckernförde').join('Eckenförde')); alt2.skipper[1].route[1] = { n: 'Eckenförde', erreicht: true };
+  const neu2 = P.aufwerten(alt2); ok(G.hafenNach('Eckernförde') && !G.hafenNach('Eckenförde') && neu2.skipper[1].route[1].n === 'Eckernförde' && neu2.skipper[1].route[1].erreicht && !JSON.stringify(neu2).includes('Eckenförde'), 'Eckernförde (Schreibweise), alter Spielstand mit Eckenförde wird umbenannt'); }
 
 // CR-11 (Dan): neuer Hafen Damp auf h10 v8 = r33 c12
 { ok(G.hafenAuf(33, 12) && G.hafenAuf(33, 12).n === 'Damp' && G.feld(33, 12) === 'H', 'Damp r33 c12 ist Hafen');
   ok(G.imSturm('Kieler Bucht', 33, 12), 'Damp liegt in der Kieler Bucht');
   ok(!G.schrittOffen(32, 11, 3) && !G.schrittOffen(33, 12, 7), 'Damp: keine Verbindung zur Durchfahrt Schlei');
   ok(G.schrittOffen(34, 12, 0) && G.schrittOffen(33, 12, 4), 'Damp: von h10 v7 nach Norden hinein (Dan 00:29)');
+  ok(G.schrittOffen(33, 12, 1) && G.schrittOffen(32, 13, 5) && G.schrittOffen(33, 12, 2) && G.schrittOffen(33, 13, 6), 'Damp: nach NO und O offen, in beide Richtungen (Dan 00:59)');
   const k = 33 * G.C + 12, d = G.distanzen({ r: 36, c: 15 }, true); ok(d[k] > 0, `Damp ab Kiel erreichbar (${d[k]} Felder)`);
   let T = P.neuePartie({ seed: 5, streng: true }); T.skipper[0].route[0] = { n: 'Damp', erreicht: false }; T.skipper[0].pos = { r: 33, c: 14 }; T.zug.start = { r: 33, c: 14 }; T.skipper[0].spiMast = false; T.skipper[1].pos = { r: 36, c: 15 }; T.wind = 0;
   T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
@@ -443,7 +446,7 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
 { const z = G.SF().zone(32, 14); ok(z && z.gesperrt, 'h12 v9 ist Sperrzone (gesperrt)');
   ok([0, 1, 2, 3, 4, 5, 6, 7].every(h => !G.schrittOffen(32, 14, h) && !G.schrittOffen(32 + [-1, -1, 0, 1, 1, 1, 0, -1][h], 14 + [0, 1, 1, 1, 0, -1, -1, -1][h], (h + 4) % 8)), 'Sperrzone h12 v9: kein Schritt hinein oder hinaus');
   const d = G.distanzen({ r: 36, c: 15 }, true), eck = G.B.harbors.find(h => h.n.startsWith('Eck'));
-  ok(d[32 * G.C + 14] < 0 && d[33 * G.C + 12] === 4 && d[33 * G.C + 10] === 6 && d[eck.r * G.C + eck.c] === 5, 'Kiel → Damp 4, Kappeln 6, Eckenförde 5 (keine Umwege durch die Sperrzone)');
+  ok(d[32 * G.C + 14] < 0 && d[33 * G.C + 12] === 4 && d[33 * G.C + 10] === 6 && d[eck.r * G.C + eck.c] === 5, 'Kiel → Damp 4, Kappeln 6, Eckernförde 5 (keine Umwege durch die Sperrzone)');
   let T = P.neuePartie({ seed: 5, streng: true }); T.skipper[0].pos = { r: 33, c: 16 }; T.zug.start = { r: 33, c: 16 }; T.skipper[0].spiMast = false; T.skipper[1].pos = { r: 36, c: 15 }; T.wind = 0;
   T = P.anwenden(T, { typ: 'wuerfeln', von: 'plan', vorgabe: 4 });
   ok(!T.zug.ziele.includes(32 * G.C + 14), 'Sperrzone h12 v9: kein Zugende'); }

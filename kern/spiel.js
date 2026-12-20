@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220005601';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220010323';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -28,9 +28,9 @@
   (KARTEN || []).forEach(k => { if (ETAPPE_TEXT[k.nr]) k.anweisung = ETAPPE_TEXT[k.nr]; });
   const VERSION = 2;
   /* Alte Spielstände nachführen (beim Laden). CR-10 (Dan): Maasholm ist aufgelöst, dafür gibt es Kappeln. Im Logbuch,
-     im Hafenstapel und im Verlauf wird Maasholm zu Kappeln; ein erreichter Hafen bleibt erreicht. Eine Yacht auf einem
+     im Hafenstapel und im Verlauf wird Maasholm zu Kappeln (ebenso Eckenförde zu Eckernförde); ein erreichter Hafen bleibt erreicht. Eine Yacht auf einem
      Feld, das kein Hafen mehr ist, bleibt ohne Sonderbehandlung dort stehen. */
-  const UMBENANNT = { Maasholm: 'Kappeln' };
+  const UMBENANNT = { Maasholm: 'Kappeln', Eckenförde: 'Eckernförde' };   // Eckenförde: Schreibweise korrigiert (Dan)
   function aufwerten(S) {
     if (!S) return S;
     let t = JSON.stringify(S);
