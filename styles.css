@@ -1220,3 +1220,156 @@ button.chip-spi{cursor:pointer}
   filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 1px 1px rgba(0,0,0,.4));
 }
 .quer-yacht.eigen[style*="--kurs"]::after{transform:translate(-50%,-50%) rotate(var(--kurs)) translateY(-18px)}
+
+/* =========================================================
+   LOGBUCH AUFGERÄUMT (Dan: „Das aufgeräumte Logbuch kannst Du umsetzen“, Tafel „Weniger Leiste, mehr Törn“)
+   Alles gilt nur unter .lb2 (DEV setzt die Klasse mit dem neuen Markup), so bleibt der alte Stand unberührt.
+   iPad (Hot-Seat, Leiste offen):
+     .hk-kopf: Marke · wer · <button class="hk-zahnrad" data-aktion="einstellungen" aria-expanded>  · Plan frei
+     <div class="hk-einst" [data-offen]> … bisheriges menueHtml … </div>     Popover über dem Zahnrad
+     <div class="hk-koerper lb2">
+       <section class="lb-toern"> .lb-fortschritt (.lb-titel + .lb-pips > i.ok|i.jetzt|i) · .lb-erreicht · ol.route[data-ordnen] · button.lb-ordnen </section>
+       <section class="lb-fach"> .lb-titel „Segelsack“ · .lb-spis (die bisherigen .spi) · p </section>
+       <section class="lb-fach"> .lb-titel „Kartenfach“ · .chip data-fach … oder p „leer“ </section>
+     </div>
+   iPhone: #phone-N.lb2, Ziel-Karte mit .lb-pips, darunter .lb-erreicht, Route, .lb-faecher (Segelsack + Kartenfach).
+   ========================================================= */
+.lb2 .lb-titel{font:700 12px var(--ui);letter-spacing:.09em;text-transform:uppercase;color:var(--tinte-2)}
+.lb-pips{display:flex;gap:4px;flex:1;min-width:0}
+.lb-pips i{flex:1;height:6px;border-radius:3px;background:#C9DCEB}
+.lb-pips i.ok{background:#1D6B33}
+.lb-pips i.jetzt{background:var(--gelb);box-shadow:0 0 0 1.5px var(--tinte)}
+.lb-erreicht{display:flex;align-items:center;gap:6px;min-height:28px;font-size:14px;font-weight:500;color:#3F6C8F;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb-erreicht .haken{width:16px;height:16px;color:#1D6B33;flex:none}
+.lb-erreicht:empty{display:none}
+.lb2 .route li.erreicht{display:none}                         /* erreicht steht in .lb-erreicht */
+.lb2 .route .ort small{display:none}                          /* keine Regionsnamen mehr */
+.lb2 .route:not([data-ordnen]) .griff{display:none}           /* Griffe erst mit „Reihenfolge ändern“ */
+.lb2 .route[data-ordnen] li:not(.erreicht){background:rgba(255,255,255,.35)}
+.lb2 .route li.naechstes{background:#fff;border-radius:10px;border-bottom-color:transparent;box-shadow:0 0 0 2px var(--gelb)}
+.lb2 .route li.naechstes .nr{background:var(--gelb);color:var(--tinte)}
+.lb2 .route li.naechstes .ort{font:700 22px/1 var(--zahl)}
+.lb2 .route li.naechstes .meta{font:700 18px var(--zahl);color:var(--tinte)}
+.lb-ordnen{border:0;background:none;padding:4px 0;font:600 14px var(--ui);color:var(--marine);text-decoration:underline;cursor:pointer;justify-self:end}
+.lb-fach{background:rgba(255,255,255,.5);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.lb-fach p{margin:0;font-size:14px;line-height:1.3;color:var(--tinte-2)}
+.lb-spis{display:flex;gap:10px;flex-wrap:wrap}
+.lb-spis .spi{position:static;width:48px;height:48px}
+.lb-spis .spi.leer{display:none}
+.lb-fach .chip{align-self:flex-start}
+
+/* iPad-Leiste */
+.handkante .hk-koerper.lb2{grid-template-columns:minmax(0,1fr) 230px 230px;gap:20px}
+.handkante .lb2 .lb-toern{display:grid;grid-template-rows:auto auto 1fr auto;gap:6px;min-height:0}
+.handkante .lb2 .lb-fortschritt{display:flex;align-items:center;gap:14px}
+.handkante .lb2 .route{grid-template-rows:repeat(4,42px);column-gap:22px}
+.handkante .lb2 .route li.naechstes{height:46px}
+.handkante .hk-koerper.lb2 .steuerstand,.handkante:has(.lb2) .hk-zeile{display:none}   /* Entscheide stehen im Dock */
+.handkante:has(.lb2) .hk-menue{display:none}
+.hk-zahnrad{width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:var(--marine);display:grid;place-items:center;margin-left:auto;box-shadow:0 1px 3px rgba(0,0,0,.2);cursor:pointer}
+.hk-zahnrad svg{width:22px;height:22px}
+.hk-zahnrad[aria-expanded="true"]{background:var(--marine);color:#fff}
+.hk-einst{display:none;position:absolute;right:150px;bottom:calc(100% - 52px);width:290px;z-index:20;background:#fff;border-radius:16px;padding:10px 16px 12px;
+  box-shadow:0 0 0 2px var(--tinte),0 10px 30px rgba(0,0,0,.35);flex-direction:column;gap:2px}
+.hk-einst[data-offen]{display:flex}
+.hk-einst .reich-schalter{max-width:none;min-height:42px;box-shadow:none;border-bottom:1px solid #E3E8EE;border-radius:0;padding:0;font-size:15px;justify-content:space-between}
+.hk-einst .rundknopf{width:auto;height:42px;border-radius:10px;box-shadow:none;justify-content:flex-start;gap:10px;padding:0 4px;font:600 15px var(--ui)}
+.hk-einst .rundknopf[data-aktion="neues-spiel"]{order:99;margin-top:6px;justify-content:center;background:var(--rot);color:#fff}
+/* Dock bleibt bei offener Leiste vollständig: Status und Knöpfe stehen über der Leiste */
+.ipad[data-hand="offen"]:has(.lb2) .kantendock :is(.dock-status,.dock-knoepfe){display:revert}
+.ipad[data-hand="offen"]:has(.lb2) .kantendock .dock-knoepfe{display:flex}
+
+/* iPhone */
+.phone.lb2 .mast-spalte{display:none}
+.phone.lb2 .lb-blatt{grid-template-columns:minmax(0,1fr)}
+.phone.lb2[data-lb="voll"] .lb-ziel{display:none}             /* im vollen Logbuch steht das Ziel als gelbe Zeile in der Route */
+.phone.lb2 .lb-ziel .lb-pips{margin-top:4px}
+.phone.lb2 .lb-erreicht{margin:6px 16px 0}
+.phone.lb2 .lb-faecher{display:flex;gap:10px;margin:6px 14px 0}
+.phone.lb2 .lb-faecher .lb-fach{flex:1;padding:10px 12px;gap:8px}
+.phone.lb2 .lb-faecher .spi{width:40px;height:40px;font-size:13px}
+.phone.lb2 > .kartenfach{display:none}                          /* steht jetzt in .lb-faecher */
+.phone.lb2 .lb-segel,.phone.lb2 .lb-rose{display:none}
+
+/* =========================================================
+   ANSICHT C · FERNGLAS (Dan: „als Variante in der App anwählen … oder auch während des Spiels umschalten“)
+   Reine Darstellung, schaltet über data-ansicht="c" (sonst gilt Ansicht A, der heutige Stand).
+   iPad:  #ipad[data-ansicht="c"]  + .fernglas-rahmen (style left/top/width/height in Plan-px, in der Planebene)
+          #ipad[data-hand-gekoppelt] wenn das Handy des aktiven Skippers verbunden ist (sonst Rückfall auf A-Bedienung)
+   Handy: .phone[data-ansicht="c"] > .lb-kopf · .fg (Fernglas: .quer-plan > .quer-welt … wie die Querkarte, + .fg-ziel)
+          · .steuerstand wie heute · Logbuch (.lb2) erst nach „Logbuch ⌃“ (data-lb="voll")
+   ========================================================= */
+/* iPad: Leiste und Griff weg, das Logbuch ist privat auf dem Handy */
+.ipad[data-ansicht="c"] :is(.handkante,.leisten-griff){display:none}
+.ipad[data-ansicht="c"] .karten-buehne{bottom:0}
+/* Mit gekoppeltem Handy hat das iPad keine Knöpfe: Würfel und Status bleiben im Dock */
+.ipad[data-ansicht="c"][data-hand-gekoppelt] .kantendock .dock-knoepfe{display:none}
+.ipad[data-ansicht="c"] .kantendock{bottom:14px}
+/* Fernglas-Rahmen: zeigt, wohin der Skipper am Handy schaut */
+.fernglas-rahmen{
+  position:absolute;pointer-events:none;z-index:5;border-radius:calc(10px * var(--k,1));
+  border:calc(4px * var(--k,1)) solid var(--gelb);
+  box-shadow:0 0 0 calc(2px * var(--k,1)) var(--tinte),0 0 0 100vmax rgba(14,42,71,.22);
+  transition:left .35s var(--ease),top .35s var(--ease),width .35s var(--ease),height .35s var(--ease);
+}
+.fernglas-rahmen::after{
+  content:attr(data-name) " schaut";position:absolute;left:0;bottom:100%;margin-bottom:calc(6px * var(--k,1));
+  padding:calc(3px * var(--k,1)) calc(9px * var(--k,1));border-radius:calc(8px * var(--k,1));background:var(--gelb);color:var(--tinte);
+  font:700 calc(15px * var(--k,1))/1.2 var(--zahl);white-space:nowrap;box-shadow:0 0 0 calc(2px * var(--k,1)) var(--tinte);
+}
+
+/* Handy hochkant */
+.phone[data-ansicht="c"]{gap:0}
+.phone[data-ansicht="c"] :is(.lb-ziel,.lb-sack,.lb-blatt,.kartenfach,.lb-faecher,.lb-erreicht){display:none}
+.phone[data-ansicht="c"][data-lb="voll"] :is(.lb-ziel,.lb-blatt,.lb-faecher,.lb-erreicht){display:flex}
+.phone[data-ansicht="c"][data-lb="voll"] .lb-blatt{display:grid}
+.phone[data-ansicht="c"][data-lb="voll"] .fg{display:none}
+.fg{position:relative;flex:1 1 auto;min-height:260px;margin:0 10px;border-radius:22px;overflow:hidden;box-shadow:inset 0 0 0 3px #fff}
+.fg .quer-plan{position:absolute;inset:0}
+.fg::after{content:"";position:absolute;inset:0;border-radius:22px;box-shadow:inset 0 0 0 3px #fff;pointer-events:none;z-index:4}
+.fg-ziel{
+  position:absolute;right:10px;top:10px;z-index:5;background:#fff;border-radius:12px;padding:6px 10px;
+  font:600 14px var(--ui);color:var(--tinte);box-shadow:0 1px 4px rgba(0,0,0,.25);max-width:calc(100% - 70px);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.fg-ziel .nr{display:inline-block;min-width:24px;height:20px;margin-right:6px;border-radius:4px;background:var(--gelb);font:600 12px/20px var(--ui);text-align:center}
+.fg .quer-knoepfe{left:10px;right:auto;top:auto;bottom:10px;flex-direction:row}
+/* Im Fernglas sind Felder fingerbreit: Yacht und Häfen etwas grösser, tippbare Felder gelb */
+.fg .quer-yacht{width:30px;height:30px;border-width:4px}
+.fg .quer-yacht.eigen{width:34px;height:34px;box-shadow:0 0 0 4px rgba(255,212,42,.9),0 2px 6px rgba(0,0,0,.5);outline:0}
+.fg .fg-feld{position:absolute;border-radius:6px;background:rgba(255,212,42,.45);box-shadow:inset 0 0 0 2px var(--gelb);transform:scale(calc(1 / var(--s,1)));pointer-events:auto}
+.fg .fg-feld.ziel{background:var(--gelb);box-shadow:inset 0 0 0 3px var(--tinte)}
+.fg .hafen-wahl{scale:1}
+.phone[data-ansicht="c"] .steuerstand{flex:none}
+.phone[data-ansicht="c"] .lb-auf{display:block}
+
+/* Umschalter A/C (Startbildschirm und Zahnrad-Menü): <div class="ansicht-wahl" role="radiogroup"><button aria-pressed>A · Kurs halten</button><button>C · Fernglas</button></div> */
+.ansicht-wahl{display:flex;gap:4px;padding:4px;border-radius:14px;background:#E3E8EE}
+.ansicht-wahl button{flex:1;height:40px;border:0;border-radius:10px;background:none;font:600 15px var(--ui);color:var(--tinte-2);cursor:pointer;white-space:nowrap}
+.ansicht-wahl button[aria-pressed="true"]{background:#fff;color:var(--marine);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+/* FR-09 Feinschliff nach DEVs Stand 010848 */
+.lb-spis .spi{background:var(--rot);color:#fff;border:0;box-shadow:0 0 0 2.5px #fff,0 2px 5px rgba(0,0,0,.2);font:700 15px/1 var(--zahl)}
+.lb-spis .spi.verbraucht{background:none;color:var(--rot);box-shadow:inset 0 0 0 2px var(--rot);opacity:.5}
+.lb-spis button.spi{cursor:pointer}
+.handkante .lb2 .route{grid-template-rows:repeat(4,40px)}
+.handkante .lb2 .lb-toern{gap:4px}
+.handkante .lb2 .lb-ordnen{margin-top:-2px}
+.handkante:has(.hk-einst[data-offen]){overflow:visible}
+.hk-einst .rundknopf{display:flex;align-items:center;width:100%}
+.hk-einst .rundknopf svg{flex:none}
+.hk-einst .reich-schalter{justify-content:flex-start;gap:10px;background:none}
+.phone.lb2[data-lb="kurz"] .lb-faecher{display:none}   /* kurz: Segelsack steht schon in der Zeile .lb-sack */
+/* FR-09 · Hafenkarten-Angebote (043 Hilfe unter Seglern, 042 Nyhavn) in der Leiste: selten, sie verdrängen die Route */
+.handkante .lb2 .lb-toern:has(.lb-angebot:not(:empty)){grid-template-rows:auto minmax(0,1fr)}
+.handkante .lb2 .lb-toern:has(.lb-angebot:not(:empty)) :is(.lb-erreicht,.route,.lb-ordnen){display:none}
+.lb-angebot:empty{display:none}
+.handkante .lb-angebot{background:#fff;border-radius:14px;padding:10px 14px;box-shadow:0 0 0 2px var(--gelb);overflow-y:auto;min-height:0}
+.handkante .lb-angebot .zeile{margin:0 0 8px;font-size:15px;font-weight:600}
+.handkante .lb-angebot .knoepfe{display:flex;gap:10px;margin-top:8px}
+.lb-fach .chip{height:34px;padding:0 14px;border-radius:17px;background:#fff;border:2px solid var(--marine);color:var(--marine);font:600 15px/30px var(--ui);cursor:pointer;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* Querkarte (FR-02) bleibt wie bisher, auch wenn .lb2 gesetzt ist */
+.lb2 .quer-logbuch .route li.erreicht{display:grid}
+.lb2 .quer-logbuch .route li.naechstes{border-radius:0;box-shadow:none;background:rgba(255,255,255,.55)}
+.lb2 .quer-logbuch .route li.naechstes .ort{font:700 15px var(--ui)}
+.lb2 .quer-logbuch .route li.naechstes .meta{font:600 12px var(--ui)}
+.lb2 .quer-logbuch .route:not([data-ordnen]) .griff{display:grid}

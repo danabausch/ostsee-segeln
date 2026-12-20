@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220010443';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220011046';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -1290,22 +1290,47 @@
     return `<span class="lb-wind" title="Wind aus ${RICHTUNG[S.wind]}"><svg viewBox="0 0 24 24" style="transform:rotate(${rot}deg)" aria-hidden="true"><path d="M12 3l5 7h-3.5v11h-3V10H7z" fill="#F81B50"/></svg>Wind aus ${RICHTUNG[S.wind]}</span>`;
   }
 
+  /* Aufgeräumtes Logbuch (Dan: „Das aufgeräumte Logbuch kannst Du umsetzen“, Optik IMPECCABLE, styles.css .lb2):
+     Kopf mit Zahnrad (Einstellungen als Popover), darunter Törn (Fortschritt, erreichte Häfen, Route), Segelsack und
+     Kartenfach. Entscheide stehen nur im Kantendock; die Reihenfolge ändert man erst nach „Reihenfolge ändern“. */
+  const ZAHNRAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+  let einstOffen = false;   // Einstellungen (Zahnrad) im Kopf der Leiste offen
+  const ordnen = {};        // Skipper → Reihenfolge ändern aktiv
+  // Im Popover stehen Icon und Wort nebeneinander: jedem Rundknopf ein sichtbares Wort
+  const KNOPF_WORT = { sitz: 'Sitzordnung', zoom: () => S.zoom ? 'Ganzer Plan' : 'Zur Yacht', klack: 'Ton', koppeln: 'Handys koppeln', diagnose: 'Diagnose', 'neues-spiel': 'Neues Spiel …', 'sieg-zeigen': 'Sieger zeigen' };
+  const mitWort = html => html.replace(/(<button type="button" class="rundknopf" data-aktion="([^"]+)"[^>]*>)([\s\S]*?)<\/button>/g, (m, a, akt, inhalt) => {
+    const w = KNOPF_WORT[akt]; return w ? `${a}${inhalt}<span>${esc(typeof w === 'function' ? w() : w)}</span></button>` : m; });
+  function spiTokens(i) {
+    const sk = S.skipper[i], z = S.zug, dran = i === S.aktiv;
+    const sackKann = dran && z.phase === 'start' && !sk.spiMast && sk.spi.includes('sack');
+    return sk.spi.map((st, j) => {
+      if (st === 'mast') return `<span class="spi leer" aria-hidden="true">Spi ${j + 1}</span>`;
+      if (st === 'leer') return `<span class="spi leer" aria-hidden="true"></span>`;
+      if (st === 'verbraucht') return `<span class="spi verbraucht" aria-label="Spi ${j + 1} verbraucht">Spi ${j + 1}</span>`;
+      return sackKann ? `<button type="button" class="spi" data-spi="${j}" aria-label="Spi ${j + 1} setzen">Spi ${j + 1}</button>` : `<span class="spi">Spi ${j + 1}</span>`;
+    }).join('');
+  }
+  function pipsHtml(sk) {
+    const n = sk.route.filter(x => x.erreicht).length, jetzt = naechstesZiel(sk) ? 1 : 0;
+    return `<div class="lb-pips" aria-hidden="true">${'<i class="ok"></i>'.repeat(n)}${'<i class="jetzt"></i>'.repeat(jetzt)}${'<i></i>'.repeat(Math.max(0, sk.route.length - n - jetzt))}</div>`;
+  }
+  const erreichtHtml = sk => { const e = sk.route.filter(x => x.erreicht && !x.gestrichen).map(x => esc(x.n)); return `<div class="lb-erreicht">${e.length ? `${HAKEN}<span>${e.join(' · ')}</span>` : ''}</div>`; };
+  const ordnenKnopf = i => S.skipper[i].route.some(x => !x.erreicht) ? `<button type="button" class="lb-ordnen" data-aktion="ordnen" data-wer="${i}">${ordnen[i] ? 'Fertig' : 'Reihenfolge ändern'}</button>` : '';
+  const spiFach = i => `<section class="lb-fach"><span class="lb-titel">Segelsack</span><div class="lb-spis">${spiTokens(i)}</div><p>Antippen setzt den Spi für den nächsten Wurf.</p></section>`;
+  const kartenFach = (sk, attr) => `<section class="lb-fach"><span class="lb-titel">Kartenfach</span>${sk.gehalten.length ? sk.gehalten.map(nr => `<button type="button" class="chip" ${attr}="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('') : '<p>Noch keine Karte.</p>'}</section>`;
+  const mitOrdnen = (html, i) => ordnen[i] ? html.replace('<ol class="route"', '<ol class="route" data-ordnen') : html;
+
   function handHtml(i, zustand) {
-    const sk = S.skipper[i], z = S.zug;
-    const fach = sk.gehalten.length ? `<span class="hk-fach">${sk.gehalten.map(nr => `<button type="button" class="chip" data-fach="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('')}</span>` : '';
-    const kopf = `<div class="hk-kopf"><span class="hk-marke" style="color:${sk.farbe}">Logbuch</span><span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>${fach}${windHtml()}
-      ${HOT ? `<div class="hk-menue">${menueHtml}</div>` : ''}<button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}${zustand === 'offen' ? 'Plan frei' : 'Logbuch'}</button></div>`;
-    let gross = '', knoepfe = '';
-    if (z.phase === 'ziehen' || z.phase === 'gesetzt') { gross = punkteGross(z); knoepfe = zugKnoepfe(); }
-    else if (z.phase === 'ausweichen') {
-      gross = 'Ausweichen';
-      knoepfe = ausweichZiele().map(t => `<button type="button" class="knopf ${t.ok ? 'knopf-gelb' : 'knopf-hell'}" data-aktion="ausweichen" data-wert="${t.seite}">${t.seite === 'backbord' ? 'Backbord' : 'Steuerbord'}${t.ok ? '' : ' (aussetzen)'}</button>`).join('');
-    }
-    else gross = { start: 'ist am Zug', aussetzen: 'setzt aus', karte: 'Ereigniskarte', kartenstapel: 'Karte ziehen', windstapel: 'Windkarte ziehen', windkarte: 'Wind dreht', nichts: 'Zug beenden', ausweichen: 'Ausweichen', sieg: 'gewinnt!' }[z.phase] || '';
-    const zeile = `<div class="hk-zeile"><span class="punkt" style="background:${sk.farbe}"></span><div class="tafel-text"><small>Runde ${S.runde} · ${esc(sk.name)}${z.augen ? ' · Wurf ' + z.augen : ''}${z.spi ? ' · unter Spi' : ''}</small><strong>${gross}</strong></div>
-      <button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}Logbuch</button>${knoepfe}</div>`;
-    const d = G.distanzen(posE(sk), !!S.streng);
-    return `${kopf}${zeile}<div class="hk-koerper">${routeHtml(i, d)}${mastHtml(i)}${steuerstand(i, rolltJetzt(i), true)}</div>`;
+    const sk = S.skipper[i];
+    const kopf = `<div class="hk-kopf"><span class="hk-marke" style="color:${sk.farbe}">Logbuch</span><span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>
+      ${HOT ? `<button type="button" class="hk-zahnrad" data-aktion="einstellungen" aria-expanded="${einstOffen}" aria-label="Einstellungen">${ZAHNRAD}</button>` : ''}<button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}${zustand === 'offen' ? 'Plan frei' : 'Logbuch'}</button></div>`;
+    const einst = HOT ? `<div class="hk-einst"${einstOffen && zustand === 'offen' ? ' data-offen' : ''}>${mitWort(menueHtml)}</div>` : '';
+    const d = G.distanzen(posE(sk), !!S.streng), n = sk.route.filter(x => x.erreicht).length;
+    // Hafenkarten-Angebote (Hilfe unter Seglern, Nyhavn) bleiben in der Leiste (COORDINATOR); alle anderen Entscheide im Dock
+    const angebot = angebotHtml(i) + nyhavnHtml(i);
+    const toern = `<section class="lb-toern"><div class="lb-fortschritt"><span class="lb-titel">Törn · ${n} von ${sk.route.length} Häfen</span>${pipsHtml(sk)}</div>
+      ${angebot ? `<div class="lb-angebot">${angebot}</div>` : ''}${erreichtHtml(sk)}${mitOrdnen(routeHtml(i, d), i)}${ordnenKnopf(i)}</section>`;
+    return `${kopf}${einst}<div class="hk-koerper lb2">${toern}${spiFach(i)}${kartenFach(sk, 'data-fach')}</div>`;
   }
 
   function wechselHtml() {
@@ -1398,26 +1423,6 @@
       return `<li class="${cls}" data-zeile="${j}"><span class="nr">${ROEM[j]}</span><span class="ort">${esc(x.n)}${h ? `<small>${esc(h.reg.split(' ')[0] || '')}</small>` : ''}</span><span class="meta">${meta}</span></li>`;
     }).join('');
     return `<ol class="route" id="route-${i}" aria-label="Route">${rows}</ol>`;
-  }
-
-  function mastHtml(i) {
-    const sk = S.skipper[i], z = S.zug, dran = i === S.aktiv;
-    const sackKann = dran && z.phase === 'start' && !sk.spiMast && sk.spi.includes('sack');
-    const spiTokens = sk.spi.map((st, j) => {
-      if (st === 'mast') return `<span class="spi leer" aria-hidden="true">Spi ${j + 1}</span>`;
-      if (st === 'leer') return `<span class="spi leer" aria-hidden="true"></span>`;
-      if (st === 'verbraucht') return `<span class="spi verbraucht" aria-label="Spi ${j + 1} verbraucht">Spi ${j + 1}</span>`;
-      return sackKann ? `<button type="button" class="spi" data-spi="${j}" aria-label="Spi ${j + 1} an den Mast setzen">Spi ${j + 1}</button>`
-        : `<span class="spi">Spi ${j + 1}</span>`;
-    }).join('');
-    return `<div class="mast-spalte">
-          <div class="mast" style="background:${sk.farbe}">
-            <div class="ring${sackKann ? ' offen' : ''}" id="ring-${i}" style="${sk.spiMast ? 'background:rgba(255,255,255,.25)' : ''}">${sk.spiMast ? `<span class="spi" style="width:44px;height:44px">Spi</span>` : ''}</div>
-            <span class="mast-label">Mast</span>
-          </div>
-          <div class="wortmarke" style="color:${sk.farbe}">Logbuch</div>
-          <div class="segelsack" style="background:${sk.farbe}"><span class="sack-label">Segelsack</span>${spiTokens}</div>
-        </div>`;
   }
 
   /* =========================================================
@@ -1778,7 +1783,7 @@
     const sk = S.skipper[i], ziel = naechstesZiel(sk);
     const name = ziel ? ziel.n : 'Kiel', j = ziel ? sk.route.indexOf(ziel) : -1, weit = G.hafenDistanz(d, name);
     return `<div class="lb-ziel"><span class="lb-ziel-titel">${ziel ? 'Nächstes Ziel' : 'Zurück nach'}</span>
-      <div class="lb-ziel-zeile">${j >= 0 ? `<span class="nr">${ROEM[j]}</span>` : ''}<b>${esc(name)}</b><span class="lb-ziel-weit">${weit > 0 ? felderText(weit) : weit === 0 ? 'da' : ''}</span></div></div>`;
+      <div class="lb-ziel-zeile">${j >= 0 ? `<span class="nr">${ROEM[j]}</span>` : ''}<b>${esc(name)}</b><span class="lb-ziel-weit">${weit > 0 ? felderText(weit) : weit === 0 ? 'da' : ''}</span></div>${pipsHtml(sk)}</div>${erreichtHtml(sk)}`;
   }
   function sackZeileHtml(i) {
     const sk = S.skipper[i], z = S.zug, dran = i === S.aktiv;
@@ -1805,6 +1810,7 @@
     const dran = i === S.aktiv && S.zug.phase !== 'sieg';
     const lb = dran && logbuchAuf[i] !== S.zugNr ? 'kurz' : 'voll';
     el.dataset.lb = lb;
+    el.classList.add('lb2');   // aufgeräumtes Logbuch (Optik IMPECCABLE)
     el.innerHTML = `
       <div class="lb-kopf">
         <span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>
@@ -1815,12 +1821,11 @@
         <svg class="lb-segel" viewBox="0 0 210 250" aria-hidden="true"><path d="M200 0 V240 H0 Z" fill="#fff"/></svg>
         <svg class="lb-rose" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#fff" stroke-width="1.2"><circle cx="50" cy="50" r="44"/><circle cx="50" cy="50" r="14"/><path d="M50 2 L56 44 L98 50 L56 56 L50 98 L44 56 L2 50 L44 44 Z"/></svg>
         <div>
-          ${routeHtml(i, d)}
-          <div class="lb-hinweis">${alleDa ? `Alle Häfen erreicht: zurück nach Kiel (${dk} Felder).` : 'Am Griff ziehen ändert die Reihenfolge.'}</div>
+          ${mitOrdnen(routeHtml(i, d), i)}
+          ${alleDa ? `<div class="lb-hinweis">Alle Häfen erreicht: zurück nach Kiel (${dk} Felder).</div>` : ordnenKnopf(i)}
         </div>
-        ${mastHtml(i)}
       </div>
-      <div class="kartenfach">${sk.gehalten.length ? 'Kartenfach' + sk.gehalten.map(nr => `<button type="button" class="chip" data-zeige="${nr}">${esc(P.ereigniskarte(nr).titel)}</button>`).join('') : ''}</div>
+      <div class="lb-faecher">${spiFach(i)}${kartenFach(sk, 'data-zeige')}</div>
       ${steuerstand(i, rolltJetzt(i), false)}
       ${kartenblatt(i)}`;
     scrollSetzen(el, '.lb-blatt', blattY);
@@ -1997,7 +2002,9 @@
       const lage = () => {
         const dy = yJetzt - y0 + (box ? box.scrollTop - s0 : 0) - versatz * hoehe;
         li.style.transform = `translateY(${dy / sc}px)`;
-        const schritt = Math.round(dy / hoehe), nach = von + schritt;
+        const schritt = Math.round(dy / hoehe); let nach = von + schritt;
+        if (schritt && liste.querySelector('li.erreicht') && getComputedStyle(liste.querySelector('li.erreicht')).display === 'none')   // aufgeräumt: erreichte Zeilen sind ausgeblendet
+          while (nach >= 0 && nach < route.length && route[nach].erreicht) nach += Math.sign(schritt);
         if (schritt !== 0 && nach >= 0 && nach < route.length && !route[nach].erreicht) {
           const [x] = route.splice(von, 1); route.splice(nach, 0, x);
           const nb = liste.children[nach + (schritt > 0 ? 1 : 0)]; liste.insertBefore(li, schritt > 0 ? nb : liste.children[nach]);
@@ -2042,8 +2049,8 @@
       const up = ev => {
         window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
         if (ev.type === 'pointercancel') { b.classList.remove('zieht'); b.style.transform = ''; return; }
-        const ring = $('#ring-' + i, el).getBoundingClientRect();
-        const treffer = ev.clientX > ring.left - 20 && ev.clientX < ring.right + 20 && ev.clientY > ring.top - 20 && ev.clientY < ring.bottom + 20;
+        const ringEl = $('#ring-' + i, el), ring = ringEl && ringEl.getBoundingClientRect();
+        const treffer = !ring || (ev.clientX > ring.left - 20 && ev.clientX < ring.right + 20 && ev.clientY > ring.top - 20 && ev.clientY < ring.bottom + 20);   // ohne Mast (Logbuch aufgeräumt): Antippen setzt
         if (!bewegt || treffer) aktionFuer(i, { typ: 'spi_setzen', skipper: i }); else { b.classList.remove('zieht'); b.style.transform = ''; }
       };
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
@@ -2055,6 +2062,7 @@
 
   /* ---------- Knöpfe: Absicht an die richtige Sitzung ---------- */
   document.addEventListener('click', e => {
+    if (einstOffen && !e.target.closest('.hk-einst, .hk-zahnrad')) { einstOffen = false; const p = $('.hk-einst', ipad || document); if (p) p.removeAttribute('data-offen'); const z = $('.hk-zahnrad', ipad || document); if (z) z.setAttribute('aria-expanded', 'false'); }
     const b = e.target.closest('[data-aktion], [data-zeige], [data-fach]'); if (!b || b.disabled) return;
     const phone = b.closest('.phone'), wer = phone ? +phone.id.slice(-1) : null;
     const senden = a => wer === null ? planAktion(a) : handAktion(wer, a);
@@ -2081,7 +2089,9 @@
     else if (a === 'ablegen') { zeigeKarte[wer] = null; senden({ typ: 'ablegen', skipper: +b.dataset.wer, nr: b.dataset.nr }); }
     else if (a === 'neu') senden({ typ: 'neu' });
     // Hot-Seat
-    else if (a === 'hand') leisteSetzen(handEl.dataset.zustand === 'offen' ? 'versteckt' : 'offen');
+    else if (a === 'hand') { einstOffen = false; leisteSetzen(handEl.dataset.zustand === 'offen' ? 'versteckt' : 'offen'); }
+    else if (a === 'einstellungen') { einstOffen = !einstOffen; zeichneAlles(); }
+    else if (a === 'ordnen') { const w = +b.dataset.wer; ordnen[w] = !ordnen[w]; if (wer === null) zeichneAlles(); else zeichneHand(w); }
     else if (a === 'kurs-fahren') kursFahren();
     else if (a === 'hafen-waehlen') { if (b.dataset.wer != null) senden({ typ: 'sturm_hafen', skipper: +b.dataset.wer, hafen: b.dataset.hafen }); else senden({ typ: 'karte', wahl: b.dataset.hafen }); }
     else if (a === 'warten-wuerfeln') { senden({ typ: 'warten', nach: b.dataset.nach ? +b.dataset.nach : undefined }); senden({ typ: 'wuerfeln', vorgabe: vorgabe() }); }

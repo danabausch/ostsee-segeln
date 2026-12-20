@@ -59,23 +59,25 @@
       klick('.kopplung [data-zu]'); await schlaf(300);
     }
 
+    // FR-09: Entscheide stehen im Kantendock; die Leiste (aufgeräumtes Logbuch) hat nur noch Angebote und Route
+    const knopf = sel => klick('#kantendock ' + sel) || klick('#handkante ' + sel);
     let n = 0, tipps = 0, tippFehl = 0;
     while (n++ < 4000) {
       const S = sitzung.zustand(), z = S.zug;
       if ($('.sieg')) break;
       if (window.OSTSEE.segelt && window.OSTSEE.segelt()) { n--; await schlaf(100); continue; }   // FR-04: Absegeln abwarten (zählt nicht als Schritt)
       if ($('.wechsel')) { klick('.wechsel [data-aktion=los]'); await schlaf(20); continue; }
-      if (z.phase === 'start') { if (klick('#handkante [data-aktion=angebot-ende]')) continue; if (!klick('#handkante [data-aktion=wuerfeln]')) { log('kein Würfeln-Knopf'); break; } await schlaf(20); continue; }
+      if (z.phase === 'start') { if (klick('#handkante [data-aktion=angebot-ende]')) continue; if (!knopf('[data-aktion=wuerfeln]')) { log('kein Würfeln-Knopf'); break; } await schlaf(20); continue; }
       if (z.phase === 'kartenstapel' || z.phase === 'windstapel') {   // FR-05: oberste Karte antippen (Zeigerereignisse wie ein Finger)
         await schlaf(30); const k = $('.kartenstapel .stapel-oben'); if (!k) { log('kein Kartenstapel'); break; }
         const r = k.getBoundingClientRect(), o = { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
         k.dispatchEvent(new PointerEvent('pointerdown', o)); k.dispatchEvent(new PointerEvent('pointerup', o)); continue;
       }
-      if (z.phase === 'karte') { const bs = [...document.querySelectorAll('#handkante .steuerstand [data-aktion=karte]')]; if (!bs.length) { log('kein Kartenknopf'); break; } bs[bs.length - 1].click(); continue; }
-      if (z.phase === 'ausweichen') { klick('#handkante [data-aktion=ausweichen]'); continue; }
-      if (z.phase === 'wartewahl') { if (!klick(`#handkante [data-aktion=${n % 2 ? 'wegsegeln' : 'warten'}]`)) { log('keine Wartefeld-Wahl'); break; } continue; }
-      if (z.phase === 'warten') { if (!klick('#handkante [data-aktion=warten]')) { log('kein Nochmal-Knopf'); break; } continue; }
-      if (z.phase === 'windkarte') { if (S.sturm && S.sturm.wahl.length) { klick('#handkante [data-aktion=sturm-hafen]'); continue; } if (!klick('#handkante .steuerstand [data-aktion=fertig]')) { log('kein Weiter'); break; } continue; }
+      if (z.phase === 'karte') { const bs = [...document.querySelectorAll('#kantendock [data-aktion=karte]')].concat([...document.querySelectorAll('#handkante .steuerstand [data-aktion=karte]')]).filter(b => !b.disabled); if (!bs.length) { log('kein Kartenknopf'); break; } bs[bs.length - 1].click(); continue; }
+      if (z.phase === 'ausweichen') { knopf('[data-aktion=ausweichen]'); continue; }
+      if (z.phase === 'wartewahl') { if (!knopf(`[data-aktion=${n % 2 ? 'wegsegeln' : 'warten'}]`) && !knopf('[data-aktion=warten-wuerfeln]')) { log('keine Wartefeld-Wahl'); break; } continue; }
+      if (z.phase === 'warten') { if (!knopf('[data-aktion=warten-wuerfeln]') && !knopf('[data-aktion=warten]')) { log('kein Nochmal-Knopf'); break; } continue; }
+      if (z.phase === 'windkarte') { if (S.sturm && S.sturm.wahl.length) { if (!klick('#hafenwahl [data-aktion=hafen-waehlen]') && !klick('#handkante [data-aktion=sturm-hafen]')) { const w = S.sturm.wahl[0]; sitzung.aktion(w.art === 'kutterstag' ? { typ: 'sturm_hafen', skipper: w.i, hafen: w.haefen[0] } : { typ: 'sturm_hafen', skipper: w.i, hafen: w.haefen[0] }); } await schlaf(20); continue; } if (!knopf('[data-aktion=fertig]')) { log('kein Weiter'); break; } continue; }
       if (z.phase === 'ziehen' && !z.gezogen && z.ziele && z.ziele.length) {
         await schlaf(30);
         // gelben Punkt antippen, der dem nächsten Ziel am nächsten liegt und sichtbar ist
@@ -100,7 +102,7 @@
         }
         continue;
       }
-      if (!klick('#handkante .hk-zeile [data-aktion=fertig]') && !klick('#handkante .steuerstand [data-aktion=fertig]') && !klick('#handkante [data-aktion=segeln]')) { log('kein Fertig in Phase ' + z.phase); break; }
+      if (!knopf('[data-aktion=fertig]') && !knopf('[data-aktion=kurs-fahren]') && !knopf('[data-aktion=segeln]')) { log('kein Fertig in Phase ' + z.phase); break; }
       await schlaf(20);   // FR-04: „Fahren“ segelt auf dem iPad erst ab (ohne Kurs sofort)
     }
     const S = sitzung.zustand();
