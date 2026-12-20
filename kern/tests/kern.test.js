@@ -506,8 +506,19 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   ok(R1.skipper[0].route[0].n === pass.h.n, 'Törnplanung: vor dem Wurf änderbar');
   let R2 = P.anwenden(P.anwenden(R, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'route', von: 0, skipper: 0, von_zeile: 0, nach_zeile: 1 });
   ok(R2.skipper[0].route.map(x => x.n).join() === vor, 'Törnplanung: nach dem Wurf gesperrt');
+  R.skipper[1].hatGewuerfelt = true;
   let R3 = P.anwenden(R, { typ: 'route', von: 1, skipper: 1, von_zeile: 0, nach_zeile: 1 });
-  ok(JSON.stringify(R3.skipper[1].route) === JSON.stringify(R.skipper[1].route), 'Törnplanung: nicht im fremden Zug');
+  ok(JSON.stringify(R3.skipper[1].route) === JSON.stringify(R.skipper[1].route), 'Törnplanung: nicht im fremden Zug (wer schon gewürfelt hat)');
+  // vor dem Spiel: der zweite Skipper plant auch während des ersten Zugs, bis er selbst würfelt
+  let V = P.neuePartie({ seed: 5, streng: true }); const n1 = V.skipper[1].route[0].n;
+  V = P.anwenden(V, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+  V = P.anwenden(V, { typ: 'route', von: 1, skipper: 1, von_zeile: 0, nach_zeile: 2 });
+  ok(V.skipper[1].route[2].n === n1, 'vor dem Spiel: Skipper 2 ordnet während des ersten Zugs um');
+  V = P.anwenden(V, { typ: 'fertig', von: 'plan' }); V = P.anwenden(V, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 });
+  const vorher = JSON.stringify(V.skipper[1].route); V = P.anwenden(V, { typ: 'route', von: 1, skipper: 1, von_zeile: 0, nach_zeile: 1 });
+  ok(JSON.stringify(V.skipper[1].route) === vorher && V.skipper[1].hatGewuerfelt, 'nach dem eigenen ersten Wurf: gesperrt');
+  const altS = JSON.parse(JSON.stringify(P.neuePartie({ seed: 5 }))); altS.skipper.forEach(sk => delete sk.hatGewuerfelt);
+  ok(P.aufwerten(altS).skipper.every(sk => sk.hatGewuerfelt === true), 'alte Partie: Planung vor dem Spiel gilt als vorbei');
   // i) Karten der Etappe (043, 005) greifen auch nach einer normalen Fahrt in die nächste Etappe
   let E = partie('Gedser'); E.skipper[0].route[0] = { n: pass.h.n, erreicht: false }; E.skipper[0].gehalten.push('043', '005');
   E = P.anwenden(P.anwenden(P.anwenden(E, { typ: 'wuerfeln', von: 'plan', vorgabe: 3 }), { typ: 'fahren', von: 'plan', weg: [[pass.h.r, pass.h.c]] }), { typ: 'fertig', von: 'plan' });

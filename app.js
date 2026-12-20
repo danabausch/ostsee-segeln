@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220014602';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220014738';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -940,13 +940,13 @@
     const b = blicke[S.aktiv];
     if (!c || !b) { if (r) r.hidden = true; return; }
     if (!r) { r = document.createElement('div'); r.className = 'fernglas-rahmen'; planEl.appendChild(r); }
-    r.hidden = false; r.dataset.name = S.skipper[S.aktiv].name;
+    r.hidden = false; r.dataset.name = S.skipper[S.aktiv].name; r.toggleAttribute('data-zu', !!b.zu);   // Handy zeigt das Logbuch
     Object.assign(r.style, { left: (b.l * BW).toFixed(1) + 'px', top: (b.t * BH).toFixed(1) + 'px', width: (b.w * BW).toFixed(1) + 'px', height: (b.h * BH).toFixed(1) + 'px' });
   }
   if (planSitzung && planSitzung.beiBlick) planSitzung.beiBlick(n => {
     if (n.wer == null || !isFinite(n.l)) return;
     const war = handGekoppelt(n.wer);
-    blicke[n.wer] = { l: +n.l, t: +n.t, w: +n.w, h: +n.h, zeit: performance.now() };
+    blicke[n.wer] = { l: +n.l, t: +n.t, w: +n.w, h: +n.h, zu: !!n.zu, zeit: performance.now() };
     if (!war && S && n.wer === S.aktiv && !segelLaeuft) zeichneAlles(); else ansichtIpad();
   });
 
@@ -1909,7 +1909,7 @@
     const groesse = `${Math.round(m.W)}x${Math.round(m.H)}`;
     if (!fg._kam || fg._zug !== S.zugNr + ':' + S.aktiv || fg._groesse !== groesse) { fg._zug = S.zugNr + ':' + S.aktiv; fg._groesse = groesse; fgZeige(fg, i, sk.pos.r, sk.pos.c); } else fgKamera(fg, i, fg._kam);
     if (!fg._ro && window.ResizeObserver) { fg._ro = new ResizeObserver(() => { const mm = fgMasse(fg), g = `${Math.round(mm.W)}x${Math.round(mm.H)}`; if (fg._groesse !== g && S && S.skipper[i]) { fg._groesse = g; welt.style.width = mm.PW + 'px'; welt.style.height = mm.PH + 'px'; fgZeige(fg, i, S.skipper[i].pos.r, S.skipper[i].pos.c); } }); fg._ro.observe(fg.querySelector('.quer-plan')); }
-    if (!fg._puls) fg._puls = setInterval(() => { if (fg.isConnected && el.dataset.ansicht === 'c' && fg._kam) blickSenden(i, fg, true); }, 5000);
+    if (!fg._puls) fg._puls = setInterval(() => { if (fg.isConnected && el.dataset.ansicht === 'c' && fg._kam) { if (el.dataset.lb === 'voll') { const hs = handSitzung[i]; if (hs && hs.blick) hs.blick({ l: 0, t: 0, w: 0, h: 0, zu: true }); } else blickSenden(i, fg, true); } }, 5000);
   }
   function fgMasse(fg) {
     const plan = fg.querySelector('.quer-plan'), W = Math.max(1, plan.clientWidth), H = Math.max(1, plan.clientHeight);
@@ -1933,7 +1933,8 @@
   const blickUhr = {};
   function blickSenden(i, fg, sofort) {
     const hs = handSitzung[i]; if (!hs || !hs.blick || !fg._kam) return;
-    const los = () => { blickUhr[i] = null; const k = fg._kam, m = fgMasse(fg);
+    const los = () => { blickUhr[i] = null; const k = fg._kam, m = fgMasse(fg), ph = fg.closest('.phone');
+      if (ph && ph.dataset.lb === 'voll') return;   // Logbuch offen: der Rahmen bleibt aus
       hs.blick({ l: (-k.tx / k.s) / m.PW, t: (-k.ty / k.s) / m.PH, w: (m.W / k.s) / m.PW, h: (m.H / k.s) / m.PH }); };
     if (sofort) return los();
     if (!blickUhr[i]) blickUhr[i] = setTimeout(los, 250);
@@ -1971,7 +1972,7 @@
     fg.addEventListener('click', e => {
       const b = e.target.closest('[data-aktion^="fg-"]'); if (!b) return; e.stopPropagation();
       const k = fg._kam, m = fgMasse(fg), sk = S.skipper[i];
-      if (b.dataset.aktion === 'fg-ich') return fgZeige(fg, i, sk.pos.r, sk.pos.c);
+      if (b.dataset.aktion === 'fg-ich') return fgZeige(fg, i, sk.pos.r, sk.pos.c);   // (zeigt das Fernglas wieder, sendet den Ausschnitt)
       const f = b.dataset.aktion === 'fg-plus' ? 1.4 : 1 / 1.4, cx = m.W / 2, cy = m.H / 2;
       fgKamera(fg, i, { s: k.s * f, tx: cx - (cx - k.tx) * f, ty: cy - (cy - k.ty) * f });
     });
@@ -2018,6 +2019,7 @@
       ${kartenblatt(i)}`;
     scrollSetzen(el, '.lb-blatt', blattY);
     if (C) fernglas(i, el, fgAlt); else if (fgAlt) blickStopp(i);
+    if (C && lb === 'voll' && handSitzung[i] && handSitzung[i].blick) handSitzung[i].blick({ l: 0, t: 0, w: 0, h: 0, zu: true });   // Logbuch offen: kein Ausschnitt (Rahmen aus)
     const st2 = el.querySelector(':scope > .steuerstand');
     if (st2 && stY && st2.querySelector('h2') && st2.querySelector('h2').textContent === stTitel) st2.scrollTop = stY;
     bindeRoute(i, el); bindeSpi(i, el);

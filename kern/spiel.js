@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220014602';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220014738';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -34,6 +34,7 @@
   function aufwerten(S) {
     if (!S) return S;
     if (!S.ansicht) S.ansicht = 'a';   // FR-10: alte Stände zeigen Ansicht A
+    (S.skipper || []).forEach(sk => { if (sk.hatGewuerfelt === undefined) sk.hatGewuerfelt = true; });   // alte Partien: die Planung vor dem Spiel ist vorbei
     let t = JSON.stringify(S);
     for (const alt in UMBENANNT) if (G.hafenNach(UMBENANNT[alt]) && !G.hafenNach(alt)) t = t.split(alt).join(UMBENANNT[alt]);
     return JSON.parse(t);
@@ -149,7 +150,8 @@
         spi: demo ? (i === 0 ? ['verbraucht', 'sack', 'sack'] : ['sack', 'sack', 'leer']) : schnell ? ['sack', 'sack', 'sack'] : ['sack', 'sack', 'leer'],
         spiMast: false, gehalten: demo && i === 1 ? ['044'] : [], aussetzen: 0,
         letzterHafen: demo ? ['Bagenkop', 'Nyborg'][i] : 'Kiel', besucht: ['Kiel'], spur: [], burg: false, sauna: false,
-        bonusNaechster: null, angebot: null, karten: 0, spiGesetzt: 0
+        bonusNaechster: null, angebot: null, karten: 0, spiGesetzt: 0,
+        hatGewuerfelt: false   // Dan: Vor dem Spiel plant jeder seinen Törn, bis er selbst zum ersten Mal würfelt
       };
     });
     Object.assign(S, {
@@ -333,7 +335,7 @@
   function wuerfeln(S, vorgabe) {
     const sk = aktiv(S), z = S.zug;
     if (z.phase !== 'start') return;
-    z.gewuerfelt = true;   // Dan: Törnplanung nur vor dem ersten Wurf des eigenen Zuges
+    z.gewuerfelt = true; sk.hatGewuerfelt = true;   // Dan: Törnplanung nur vor dem ersten Wurf des eigenen Zuges
     z.augen = vorgabe >= 1 && vorgabe <= 6 ? vorgabe : 1 + (zufall(S) * 6 | 0);
     z.wurfNr++;
     z.spi = sk.spiMast;
@@ -775,7 +777,8 @@
 
   /* Offenen Hafen in der Route verschieben (nur zwischen offenen Zeilen). */
   // Dan: Die Törnplanung darf man nur vor dem ersten Wurf des eigenen Zuges ändern
-  const darfOrdnen = (S, i) => !!S.zug && S.aktiv === i && S.zug.phase === 'start' && !S.zug.gewuerfelt;
+  // … und vor dem Spiel: Wer in dieser Partie noch nie gewürfelt hat, darf jederzeit umordnen (auch im Zug des anderen)
+  const darfOrdnen = (S, i) => !!S.zug && !!S.skipper[i] && ((S.aktiv === i && S.zug.phase === 'start' && !S.zug.gewuerfelt) || S.skipper[i].hatGewuerfelt === false);
   function routeOrdnen(S, i, von, nach) {
     if (!darfOrdnen(S, i)) return;
     const r = S.skipper[i].route;
