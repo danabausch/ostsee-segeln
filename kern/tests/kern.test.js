@@ -313,7 +313,15 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   const alt = JSON.parse(JSON.stringify(auf())); Object.assign(alt.zug, { phase: 'wartewahl', augen: 5 });
   ok(P.anwenden(alt, { typ: 'wegsegeln', von: 'plan' }).zug.phase === 'start' && P.anwenden(alt, { typ: 'warten', von: 'plan' }).zug.warten === 1, 'alter Spielstand in der Wartewahl: weiter als Wurf 1 von 3');
   let E = P.anwenden(auf(), { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
-  ok(E.zug.phase === 'ziehen' && E.zug.ziele.some(k => blau.includes(k)), 'Wartefeld: 1. Wurf 1 → auch in die Durchfahrt'); }
+  ok(E.zug.phase === 'ziehen' && E.zug.ziele.some(k => blau.includes(k)), 'Wartefeld: 1. Wurf 1 → auch in die Durchfahrt');
+  // Regel 4 (FERNGLAS, Befund 5): mit der 1 genau 1 Feld, auch unter Spi. Svendborgsund r24 c20, Wind aus Nord:
+  // früher zählte die 1 unter Spi doppelt (auch r26 c20, 2 Felder weit)
+  { const Y = P.neuePartie({ seed: 5, streng: true }); Y.wind = 0; Y.skipper[0].pos = { r: 24, c: 20 }; Y.skipper[1].pos = { r: 36, c: 15 };
+    Y.skipper[0].spiMast = true; Y.zug.start = { r: 24, c: 20 };
+    const Z = P.anwenden(Y, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 }), ohne = JSON.parse(JSON.stringify(Y)); ohne.skipper[0].spiMast = false;
+    const Z0 = P.anwenden(ohne, { typ: 'wuerfeln', von: 'plan', vorgabe: 1 });
+    ok(G.wartefeld(24, 20) && Z.zug.phase === 'ziehen' && Z.zug.spi && Z.zug.punkte === 1 && Z.zug.ziele.includes(25 * G.C + 20) && !Z.zug.ziele.includes(26 * G.C + 20)
+      && Z.zug.ziele.every(k => Z0.zug.ziele.includes(k)), 'Wartefeld unter Spi: mit der 1 genau 1 Feld'); } }
 
 // CR (Dan): Tipp auf gelben Punkt = direktester erlaubter Kurs (wenigste Felder, wenigste Kurswechsel, nah an der Luftlinie)
 { const S0 = P.neuePartie({ seed: 3, streng: true }); S0.skipper[0].pos = { r: 30, c: 14 };

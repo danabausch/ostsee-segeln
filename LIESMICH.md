@@ -53,7 +53,7 @@ Im Logbuch (und unter dem Zahnrad) steht **„Route neu planen“**. Der Knopf g
 
 Beim neuen Spiel und unter dem Zahnrad wählt ihr die Ansicht:
 - **A · Kurs halten:** Alles läuft auf dem iPad, so wie bisher. Das ist der Standard.
-- **C · Fernglas:** Das iPhone des Skippers, der dran ist, wird zum Fernglas. Wischen und Zoomen schieben den Ausschnitt, ein Tippen setzt den Kurs. Auf dem iPad zeigt ein gelber Rahmen, wohin das Handy schaut. Würfeln, Segeln und Karten gehen über das Handy. Das Logbuch auf dem Handy wischt ihr hoch zum Öffnen und am Kopf nach unten zum Schliessen.
+- **C · Fernglas:** Das iPhone des Skippers, der dran ist, wird zum Fernglas. Den Kurs zieht ihr dort mit dem Finger, genau wie in A auf dem iPad: Finger auf die eigene Yacht (oder das Linienende) und ziehen, lang auf die Linie tippen setzt einen Wegpunkt, „Zurück“ und „Fahren“ wie in A. Ein Finger anderswo verschiebt die Karte, zwei Finger zoomen. Auf dem iPad zeigt ein gelber Rahmen, wohin das Handy schaut. Würfeln, Segeln und Karten gehen über das Handy. Das Logbuch auf dem Handy wischt ihr hoch zum Öffnen und am Kopf nach unten zum Schliessen.
 
 Ohne gekoppeltes Handy bleibt das iPad in A. Unter dem Zahnrad steht dann ein Hinweis. Ihr könnt jederzeit umschalten, der Spielstand bleibt gleich. Während die Yacht segelt, wartet der Wechsel, bis sie angekommen ist.
 

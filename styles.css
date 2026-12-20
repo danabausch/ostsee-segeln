@@ -799,7 +799,7 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
    Weisse Linie mit dunklem Rand wie ein Kurs auf der Seekarte; Knoten je Feld,
    gelbe +1-Marke an jeder Kursänderung, Schild mit den übrigen Punkten am Ende.
    ========================================================= */
-#kurs-ebene text{font-family:var(--zahl);font-weight:700}
+#kurs-ebene text,.fg-kurs text{font-family:var(--zahl);font-weight:700}
 .kurs-rand{stroke:var(--tinte);stroke-opacity:.5}
 .kurs{stroke:#fff}
 .kurs-knoten{fill:#fff;stroke:var(--tinte)}
@@ -810,7 +810,7 @@ body.einzel-ipad .tisch,body.einzel-ipad .geraet-ipad,body.einzel-ipad .ipad{
 .kurs-rest text{fill:var(--tinte);font-family:var(--zahl);font-weight:700}
 .kurs-rest tspan{font-family:var(--ui);font-weight:600}
 .kurs-rest.null rect{fill:var(--gelb)}
-#kurs-ebene .kurs-halt{font-family:var(--ui);font-weight:700;fill:var(--tinte);stroke:#fff;paint-order:stroke;stroke-linejoin:round}
+#kurs-ebene .kurs-halt,.fg-kurs .kurs-halt{font-family:var(--ui);font-weight:700;fill:var(--tinte);stroke:#fff;paint-order:stroke;stroke-linejoin:round}
 .kurs-halten{stroke:var(--gelb);filter:drop-shadow(0 0 2px rgba(14,42,71,.6))}
 
 /* Schalter „Erreichbare Felder zeigen“ in der Seitenleiste: Pille wie die Rundknöpfe,
@@ -1338,7 +1338,7 @@ button.chip-spi{cursor:pointer}
 .fg .quer-yacht{width:30px;height:30px;border-width:4px}
 .fg .quer-yacht.eigen{width:34px;height:34px;box-shadow:0 0 0 4px rgba(255,212,42,.9),0 2px 6px rgba(0,0,0,.5);outline:0}
 .fg .fg-feld{position:absolute;border-radius:2px;background:rgba(255,212,42,.26);box-shadow:inset 0 0 0 1.5px rgba(255,212,42,.9);pointer-events:auto}   /* Welt-px, so gross wie ein Feld */
-.fg .fg-feld.ziel{background:var(--gelb);box-shadow:inset 0 0 0 3px var(--tinte)}
+.fg .fg-kurs{overflow:visible;pointer-events:none}   /* Kurslinie wie FR-04, in Welt-px */
 .fg .hafen-wahl{scale:1}
 .phone[data-ansicht="c"] .steuerstand{flex:none}
 .phone[data-ansicht="c"] .lb-auf{display:block}
@@ -1469,6 +1469,7 @@ button.chip-spi{cursor:pointer}
 /* Hinweis unter dem A/C-Umschalter (COORDINATOR nach FR-10): steht direkt nach .ansicht-wahl, nur wenn C gewählt ist
    und kein Handy gekoppelt ist (Hot-Seat). <p class="ansicht-hinweis">C nutzt die Handys als Fernglas. Ohne gekoppeltes Handy bleibt das iPad in A.</p> */
 .ansicht-hinweis{display:flex;gap:8px;align-items:flex-start;margin:8px 2px 0;font:500 13px/1.3 var(--ui);color:var(--tinte-2);text-align:left;white-space:normal}
+.ansicht-hinweis[data-aus]{visibility:hidden}   /* Startbildschirm bei A: Platz bleibt, Wahl springt nicht */
 .ansicht-hinweis::before{content:"i";flex:none;width:18px;height:18px;margin-top:-1px;border-radius:50%;background:var(--marine);color:#fff;font:700 12px/18px var(--zahl);text-align:center}
 /* Rose in der Kartenecke (DEV: #windrose.ecke-ol|or|ul|ur, die Dock-Ecke ist nie belegt): Karte weicht in die freie Nachbarecke aus. */
 .ipad:has(#hafenwahl > .hafen-wahl):has(#windrose.ecke-ol) .karten-buehne.offen:not(.gegen){place-items:start end}

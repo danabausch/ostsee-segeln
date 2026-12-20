@@ -68,7 +68,7 @@
     // FR-09: Entscheide stehen im Kantendock; die Leiste (aufgeräumtes Logbuch) hat nur noch Angebote und Route
     const knopf = sel => klick('#kantendock ' + sel) || klick('#handkante ' + sel);
     let n = 0, tipps = 0, tippFehl = 0;
-    const folge = [];   // Zugfolge für den Vergleich: Runde/Skipper/Phase/Augen/Position bei jeder Änderung
+    const folge = window.SELBSTTEST_FOLGE = [];   // Zugfolge für den Vergleich: Runde/Skipper/Phase/Augen/Position bei jeder Änderung
     while (n++ < 4000) {
       const S = sitzung.zustand(), z = S.zug;
       { const sk = S.skipper[S.aktiv], f = `${S.runde}/${S.aktiv}/${z.phase}/${z.augen}/${sk.pos.r},${sk.pos.c}`; if (folge[folge.length - 1] !== f) folge.push(f); }
@@ -93,11 +93,15 @@
         const punkte = [...document.querySelectorAll('#ebene .reich-punkt')];
         const hk = $('#handkante').getBoundingClientRect();
         let best = null, bd = 1e9;
+        // ?seed (Vergleich): Wahl unabhängig von Kamera und Timing. Gewählt wird der beste Punkt überhaupt; angetippt wird er
+        // erst, wenn die Kamera steht, und nur, wenn er sichtbar ist (sonst direkt gesetzt, siehe unten).
+        if (q.has('seed')) { let vor = ''; for (let n = 0; n < 40; n++) { const pe = $('#plan'), t = pe ? getComputedStyle(pe).transform : ''; if (t === vor) break; vor = t; await schlaf(60); } }
         punkte.forEach((el, j) => {
           const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-          if (x < 70 || x > innerWidth - 10 || y < 10 || y > Math.min(innerHeight, hk.top) - 10) return;
+          const sichtbar = !(x < 70 || x > innerWidth - 10 || y < 10 || y > Math.min(innerHeight, hk.top) - 10);
+          if (!sichtbar && !q.has('seed')) return;
           const k = z.ziele[j], d = G.hafenDistanz(G.distanzen({ r: (k / G.C) | 0, c: k % G.C }), zn);
-          if (d >= 0 && d < bd) { bd = d; best = { x, y }; }
+          if (d >= 0 && d < bd) { bd = d; best = sichtbar ? { x, y } : null; }
         });
         tipps++;
         if (best) { tippe(best.x, best.y); await schlaf(20); }

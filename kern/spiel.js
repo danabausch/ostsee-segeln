@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220114558';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220150628';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const PLAN = G.PLAN, ORTE = PLAN.orte || {}, START = PLAN.start, ZIEL = PLAN.ziel;   // FR-12: Planpaket
@@ -231,12 +231,15 @@
     basis = Math.max(0, basis);
     z.punkte = (z.spi && !z.nur) ? basis * 2 : basis;
     z.basis = basis;
+    const dIn = S.streng && G.imDurchgang(sk.pos.r, sk.pos.c), dW = S.streng && G.wartefeld(sk.pos.r, sk.pos.c);
+    const wartStart = !!(dW && (z.augen === 1 || z.warten) && !z.nur);
+    // Regel 4 (SPIELVERSTAENDNIS): Vom roten Wartefeld geht es mit der 1 genau 1 Feld weiter, auch unter Spi (FERNGLAS, Befund 5)
+    if (wartStart) z.punkte = 1;
     z.ziele = G.reichweite(S, S.aktiv, z.punkte, z.spi, modellOpt(S));
     // FR-04: Kurslinie in Teilfahrten. Der Lauf trägt Feld, letzten Kurs, VTG-Schritte und verbrauchte Punkte
     // über die Teilfahrten. Sonderstart (in einer Durchfahrt, Wartefeld mit der 1) bleibt bei den gelben Punkten.
     z.lauf = { r: sk.pos.r, c: sk.pos.c, h: null, L: 0, d: 0 }; z.fahrten = []; z.spurBasis = (sk.spur || []).length;
-    const dIn = S.streng && G.imDurchgang(sk.pos.r, sk.pos.c), dW = S.streng && G.wartefeld(sk.pos.r, sk.pos.c);
-    z.linie = !(dIn && G.SF().rotFelder(dIn).length) && !(dW && (z.augen === 1 || z.warten) && !z.nur);
+    z.linie = !(dIn && G.SF().rotFelder(dIn).length) && !wartStart;
     // Wartefeld nach „Nochmal würfeln“: die 1 führt nur in die Durchfahrt, kein Wegsegeln mehr (Frage 25)
     if (z.warten && S.streng && !WARTE.zurueck) { const d = G.wartefeld(z.start.r, z.start.c); if (d) { const f = new Set(G.SF().durchFelder(d)); z.ziele = z.ziele.filter(k => f.has(k)); } }
     // Strom und Fischerruten (Dans Entscheide 5, 6, 16): nur Ziele, nach denen die Versetzung bzw. das Ausweichen auf Wasser endet
