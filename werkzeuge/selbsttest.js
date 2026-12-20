@@ -75,7 +75,7 @@
         const r = k.getBoundingClientRect(), o = { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
         k.dispatchEvent(new PointerEvent('pointerdown', o)); k.dispatchEvent(new PointerEvent('pointerup', o)); continue;
       }
-      if (z.phase === 'karte') { const bs = [...document.querySelectorAll('#kantendock [data-aktion=karte]')].concat([...document.querySelectorAll('#handkante .steuerstand [data-aktion=karte]')]).filter(b => !b.disabled); if (!bs.length) { log('kein Kartenknopf'); break; } bs[bs.length - 1].click(); continue; }
+      if (z.phase === 'karte') { const bs = [...document.querySelectorAll('#kantendock [data-aktion=karte]')].concat([...document.querySelectorAll('#handkante .steuerstand [data-aktion=karte]')]).filter(b => !b.disabled); if (!bs.length) { if (klick('#ipad .hafen-wahl[data-aktion=hafen-waehlen]')) { await schlaf(20); continue; } log('kein Kartenknopf'); break; } bs[bs.length - 1].click(); continue; }
       if (z.phase === 'ausweichen') { knopf('[data-aktion=ausweichen]'); continue; }
       if (z.phase === 'wartewahl') { if (!knopf(`[data-aktion=${n % 2 ? 'wegsegeln' : 'warten'}]`) && !knopf('[data-aktion=warten-wuerfeln]')) { log('keine Wartefeld-Wahl'); break; } continue; }
       if (z.phase === 'warten') { if (!knopf('[data-aktion=warten-wuerfeln]') && !knopf('[data-aktion=warten]')) { log('kein Nochmal-Knopf'); break; } continue; }

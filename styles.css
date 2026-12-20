@@ -1455,3 +1455,13 @@ button.chip-spi{cursor:pointer}
 .hk-einst .lb-umplanen{width:100%;border-radius:10px;height:42px;margin-bottom:4px}
 /* FR-11 Feinschliff: Rand um den eingepassten Plan dunkel statt Seeblau, damit die Kante des Plans klar ist */
 .up-plan{background:var(--tinte)}
+
+/* ---------- Karte bei offener Hafenwahl (Nachtprüfung USER-INTERACTION) ----------
+   Liegen Hafenwahl-Ringe auf dem Plan (#hafenwahl > .hafen-wahl), rückt die offene Karte klein in die freie Ecke
+   oben links (gegenüber: unten rechts, gedreht). Keine Abdunklung, keine Tippsperre: die Ringe bleiben sichtbar
+   und antippbar. Kein Markup nötig, der Zustand folgt aus :has(). */
+.ipad:has(#hafenwahl > .hafen-wahl) .karten-buehne.offen{background:none;pointer-events:none;place-items:start;padding:18px}
+.ipad:has(#hafenwahl > .hafen-wahl) .karten-buehne.offen .kartenhalter{transform:scale(.58);transform-origin:0 0;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(14,24,40,.45))}
+.ipad:has(#hafenwahl > .hafen-wahl) .karten-buehne.gegen.offen{place-items:end}
+.ipad:has(#hafenwahl > .hafen-wahl) .karten-buehne.gegen.offen .kartenhalter{transform:scale(.58) translate(-100%,-100%) rotate(180deg);transform-origin:100% 100%}
+.ipad:has(#hafenwahl > .hafen-wahl) .karten-buehne.offen .kartenhalter > *{animation:none}

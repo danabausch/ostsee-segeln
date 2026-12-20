@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220015117';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220032250';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -36,8 +36,8 @@
   /* ---------- Modus: was ist dieses Fenster? ---------- */
   const q = new URLSearchParams(location.search);
   const VEKTOR = !q.has('original');
-  // FR-10: Umschalter A/C. Bis zur Freigabe nur mit ?ansicht in der Adresse sichtbar (Zwischenstände bleiben veröffentlichbar)
-  const ANSICHT_WAHL = q.has('ansicht');
+  // FR-10: Umschalter A/C. Freigegeben (Startbildschirm, Zahnrad, Handy); ?ansicht=a blendet ihn zur Not wieder aus
+  const ANSICHT_WAHL = q.get('ansicht') !== 'a';
   const ansichtWahl = wert => ANSICHT_WAHL ? `<div class="ansicht-wahl" role="radiogroup" aria-label="Ansicht"><button type="button" data-aktion="ansicht" data-wert="a" aria-pressed="${wert !== 'c'}">A · Kurs halten</button><button type="button" data-aktion="ansicht" data-wert="c" aria-pressed="${wert === 'c'}">C · Fernglas</button></div>` : '';   // Vektor-Plan (assets/spielplan.svg) als Standard; ?original zeigt den Scan (spielplan.jpg)
   const szene = q.get('szene');
   const geraet = q.get('geraet'), rolle = q.get('rolle');
@@ -2022,8 +2022,30 @@
     });
   }
 
+  /* FR-10: In C öffnet ein Wisch nach oben über dem Logbuch-Streifen (Kopf, Ziel-Karte, Segelsack, Steuerstand) das Logbuch,
+     ein Wisch nach unten über dem Kopf schliesst es wieder (zurück zum Fernglas). Auf dem Fernglas selbst verschiebt der Finger die Karte. */
+  function bindeLbWisch(i, el) {
+    if (el._lbWisch) return; el._lbWisch = true;
+    let w = null;
+    el.addEventListener('pointerdown', e => {
+      if (el.dataset.ansicht !== 'c' || !S || !S.skipper[i] || e.target.closest('.fg, .lb-blatt, .lb-griff, .spi-token, .chip, input, select')) { w = null; return; }
+      w = { id: e.pointerId, x: e.clientX, y: e.clientY, kopf: !!e.target.closest('.lb-kopf'), lb: el.dataset.lb };
+    });
+    const ende = e => {
+      if (!w || e.pointerId !== w.id) return;
+      const dx = e.clientX - w.x, dy = e.clientY - w.y, war = w; w = null;
+      if (e.type !== 'pointerup' || Math.abs(dy) < 40 || Math.abs(dx) > Math.abs(dy)) return;
+      if (dy < 0 && war.lb === 'kurz') logbuchAuf[i] = S.zugNr;
+      else if (dy > 0 && war.lb === 'voll' && war.kopf) logbuchAuf[i] = null;
+      else return;
+      el._wischZeit = performance.now(); zeichneHand(i);
+    };
+    el.addEventListener('pointerup', ende); el.addEventListener('pointercancel', ende);
+  }
+
   function renderPhone(i, neu) {
     const el = $('#phone-' + i); if (!el) return;
+    bindeLbWisch(i, el);
     if (MODUS === 'hand' && finger.size) { wartet = i; fingerPruefen(); return; }
     if (!neu) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Warte auf den Spielplan …</span></div>'; return; }
     S = neu;
@@ -2301,6 +2323,7 @@
     if (einstOffen && !e.target.closest('.hk-einst, .hk-zahnrad')) { einstOffen = false; const p = $('.hk-einst', ipad || document); if (p) p.removeAttribute('data-offen'); const z = $('.hk-zahnrad', ipad || document); if (z) z.setAttribute('aria-expanded', 'false'); }
     const b = e.target.closest('[data-aktion], [data-zeige], [data-fach]'); if (!b || b.disabled) return;
     const phone = b.closest('.phone'), wer = phone ? +phone.id.slice(-1) : null;
+    if (phone && phone._wischZeit && performance.now() - phone._wischZeit < 400) return;   // FR-10: Wisch zum Logbuch ist kein Tipp
     const senden = a => wer === null ? planAktion(a) : handAktion(wer, a);
     if (b.dataset.zeige) { zeigeKarte[wer] = b.dataset.zeige; return zeichneHand(wer); }
     if (b.dataset.fach) { fachKarte = fachKarte === b.dataset.fach ? null : b.dataset.fach; return zeichneAlles(); }
