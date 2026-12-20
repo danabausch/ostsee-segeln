@@ -20,6 +20,7 @@ Der Mac ist nicht mehr nötig.
 
 ## Neues Spiel
 
+0. **Wo segelt ihr?** Zuerst wählt ihr den Plan, dann tippt ihr auf **Weiter: Skipper**. Spielbar ist vorerst nur die **Ostsee**. **Schottland** steht ausgegraut mit „in Vorbereitung“ da. Der Plan gehört zur Partie: Sie bleibt auch nach dem Neuladen auf ihrem Plan, und gekoppelte Handys bekommen ihn mit.
 1. Namen eintragen, Yachtfarbe wählen.
 2. Variante: **Normal** (10 Häfen, 2 Spi) oder **Schnell** (8 Häfen, 3 Spi). Für einen ersten Test ist Schnell gut.
 3. Sitzordnung: **Nebeneinander** (das Logbuch steht immer unten) oder **Gegenüber** (das Logbuch dreht sich zum Skipper, der dran ist; Skipper 2 sitzt oben).
@@ -113,6 +114,44 @@ Was nicht klappt, notiert ihr bitte für den COORDINATOR. Der ausführliche Test
 - Veröffentlicht wird mit `sh app/werkzeuge/veroeffentlichen.sh` (macht der COORDINATOR). Nach 1–2 Minuten ist der Stand auf GitHub Pages.
 - Nach jeder Änderung an Dateien in `app/`: `sh app/werkzeuge/version.sh`. Das setzt die Versionsnummer an alle Einbindungen in `index.html` und erneuert die Dateiliste des Service Workers, sonst zeigt Safari einen alten Stand.
 
+## Planpakete (FR-12)
+
+Ein Planpaket ist ein Spielbrett mit allem, was zum Ort gehört. Regeln, Würfel, Wind und Spi stehen im Kern (`kern/regeln.js`, `kern/spiel.js`) und gelten für jeden Plan. Die Ostsee ist das erste Paket, inhaltlich unverändert („Die Ostsee fassen wir nicht an“, Dan).
+
+**So läuft es:**
+- `plaene/plaene.js` ist das Verzeichnis. Jede Paketdatei ruft `OS.plaene.registriere({...})` auf.
+- Beim Laden holt `kern/regeln.js` mit `OS.plaene.bereitstellen()` den Plan. Massgebend ist zuerst `?plan=…`, dann die gemerkte Wahl (`localStorage` „ostsee-segeln.plan“), dann der Plan der gespeicherten Partie, sonst die Ostsee. Nur Pakete mit `bereit: true` zählen.
+- Der Kern rechnet je Seite mit genau einem Plan. Jede Partie trägt `S.plan`, alte Spielstände bekommen beim Laden `'ostsee'`.
+- Kommt ein Stand für einen anderen Plan an, etwa auf einem gekoppelten Handy, oder startet eine neue Partie auf einem anderen Plan, merkt sich das Gerät die Wahl und lädt neu.
+
+**Felder eines Pakets** (Vorbild `plaene/ostsee.js`):
+
+| Feld | Inhalt |
+|---|---|
+| `id`, `name`, `bereit` | Kennung (in `S.plan`), Anzeigename, spielbar ja/nein |
+| `meta`, `untertitel` | Text auf der Planwahl und im Startbildschirm |
+| `bild` | `{ vektor, scan, alt, vorschau }`: Planbild (SVG als Standard, `?original` zeigt den Scan), Alt-Text, Bild für die Planwahl |
+| `karteBild(nr)` | Pfad zum Bild der Ereigniskarte `nr` |
+| `daten` | Objekt oder Funktion mit den Globalen des Plans: `BOARD`, `EREIGNISKARTEN`, `SONDERFELDER`, `RICHTUNGEN_GESPERRT`, `RICHTUNGEN_DAN`, `RICHTUNGEN_SPEZIAL`, `RICHTUNGEN_KEIN_DURCHQUEREN`, `STURMGEBIETE`, `ORTSGEBIETE` und die Abfragen `sturmgebietVon`, `sturmgebieteVon`, `ortsgebietVon`. Die Ostsee braucht das Feld nicht, weil ihre Dateien (`data.js`, `sonderfelder.js`, `richtungen.js`, `sturmgebiete.js`) die Globalen seit Stufe A selbst setzen. |
+| `vorbereiten(B)` | Läuft vor dem Kern: Lage des Rasters auf dem Bild (`B.bild`, `B.cell`, `B.kompass` für die Windrose, `B.original`) und Handkorrekturen am Raster |
+| `start` | `{ hafen, felder: [[r, c], …], wind, windText }`: Starthafen, bevorzugte Startfelder, Startwind (0 = N … 6 = W) |
+| `ziel` | Zielhafen (Sieg: alle Etappen und zurück dorthin) |
+| `windkarten` | Windkarten in fester Reihenfolge (die Spielstände speichern die Nummer): Winddrehungen `{ dreh }`, Sturmwarnungen `{ setze, sturm }` |
+| `sturmVonKarte` | Sturmkarte (Wert `sturm`) → Gebiet in `STURMGEBIETE`, `alle: 'alle'` für den Sturm überall |
+| `orte` | Ortsbezüge der Ereigniskarten: `nyhavn` (042, Hafen als Etappe), `shelter` (039), `belt` und `beltTitel` (035, Ortsgebiet) |
+| `kartenHinweise` | Hinweistexte der Kartenfach-Karten mit Ortsbezug (039, 035) |
+| `umbenannt` | Alte Hafennamen → neue, für alte Spielstände |
+| `demo` | Routen, Positionen und letzter Hafen für die Szenen (`?szene=…`) |
+
+Das Raster hat dieselben Zeichen wie die Ostsee: `.` Wasser, `#` Land, `~` Untiefe, `H` Hafen, `R` Wartefeld, `F` Durchfahrt, `T` Verkehrstrennung. Die Wirkung der Ereigniskarten (Kartennummer → Aktion, `WIRKUNG` in `kern/spiel.js`) gilt für jeden Plan. Ein neues Paket braucht deshalb Karten mit denselben Nummern und Wirkungen.
+
+**Neues Paket anlegen (z. B. Schottland):**
+1. Daten erstellen und so laden, dass sie die Ostsee-Globalen nicht überschreiben, zum Beispiel `plaene/schottland/daten.js` mit `OS.plaene.daten_schottland = { BOARD: …, … }`. Das Paket nennt sie dann als `daten`.
+2. `plaene/schottland.js` ausfüllen und `bereit: true` setzen.
+3. Die Skripte in `index.html` nach `plaene/plaene.js` und vor `kern/regeln.js` einbinden, dann `sh app/werkzeuge/version.sh`. Der Service Worker nimmt neue Dateien unter `app/` von selbst in seine Liste.
+4. Bild und Karten unter `assets/` (zum Beispiel `assets/schottland/`).
+5. Probe: `node app/kern/tests/kern.test.js`, Selbsttest mit `?plan=schottland`.
+
 ## Für Entwicklung und Design
 
 - `?tisch`: alter Prototyp mit iPad und zwei iPhones auf einer Seite (Demo).
@@ -122,4 +161,5 @@ Was nicht klappt, notiert ihr bitte für den COORDINATOR. Der ausführliche Test
 - `?hand&pendel` / `?pendel`: WebRTC-Kopplung zwischen zwei Fenstern ohne Kamera (in Safari zwei Fenster, nicht zwei Tabs: Safari hält Tabs im Hintergrund an). `?ohnekamera`: Codes von Hand einfügen. In der Konsole simuliert `OSTSEE.rtcHand.abbruch()` einen Verbindungsabbruch.
 - `?geraet=ipad&pruefen`: Prüfansicht für Raster, Häfen, Sturm- und Ortsgebiete.
 - Tests für den Spielkern: `node app/kern/tests/kern.test.js`.
+- `?seed=N`: Selbsttest und neue Partie mit festem Zufall (zum Vergleichen).
 - Selbsttest im Browser (z. B. Safari): Server „spieltisch-test“, dann `http://127.0.0.1:8771/?selbsttest&frisch` spielt eine ganze Partie ohne Bedienung. Mit `&pendel` und einem zweiten Fenster `?hand&pendel&selbsttest` auch Kopplung, Abbruch und Neuladen. Die Protokolle landen in `app/werkzeuge/protokolle/`.

@@ -13,9 +13,10 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220035241';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220114558';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
+  const PLAN = G.PLAN, ORTE = PLAN.orte || {}, START = PLAN.start, ZIEL = PLAN.ziel;   // FR-12: Planpaket
   const { C, RICHTUNG, DR, DC } = G;
   const KARTEN = window.EREIGNISKARTEN;
   // Dan, 2026-12-19 (Frage 9): „nächster Hafen“ heisst bei 003, 005, 036 und 043 der nächste Etappenhafen.
@@ -30,10 +31,11 @@
   /* Alte Spielstände nachführen (beim Laden). CR-10 (Dan): Maasholm ist aufgelöst, dafür gibt es Kappeln. Im Logbuch,
      im Hafenstapel und im Verlauf wird Maasholm zu Kappeln (ebenso Eckenförde zu Eckernförde); ein erreichter Hafen bleibt erreicht. Eine Yacht auf einem
      Feld, das kein Hafen mehr ist, bleibt ohne Sonderbehandlung dort stehen. */
-  const UMBENANNT = { Maasholm: 'Kappeln', Eckenförde: 'Eckernförde' };   // Eckenförde: Schreibweise korrigiert (Dan)
+  const UMBENANNT = PLAN.umbenannt || {};   // aus dem Planpaket (Ostsee: Maasholm → Kappeln, Eckenförde → Eckernförde)
   function aufwerten(S) {
     if (!S) return S;
     if (!S.ansicht) S.ansicht = 'a';   // FR-10: alte Stände zeigen Ansicht A
+    if (!S.plan) S.plan = 'ostsee';     // FR-12: Stände vor der Planwahl spielen auf der Ostsee
     // Alte Partien: „schon gewürfelt“ aus Kielwasser, erreichten Etappen, Logbuch (Verlauf) und laufendem Zug ableiten.
     // Ist der Verlauf schon gekürzt (40 Einträge), gilt die Planung vor dem Spiel als vorbei.
     (S.skipper || []).forEach((sk, i) => {
@@ -52,26 +54,7 @@
     { farbe: '#E4CD01', farbname: 'Gelb' }, { farbe: '#515151', farbname: 'Grau' }
   ];
 
-  const WINDKARTEN = [].concat(
-    Array(3).fill({ titel: 'Winddrehung', text: 'Der Wind dreht um 45° recht.', dreh: 1 }),
-    Array(3).fill({ titel: 'Winddrehung', text: 'Der Wind dreht um 45° rück.', dreh: -1 }),
-    Array(2).fill({ titel: 'Winddrehung', text: 'Der Wind dreht um 90° recht.', dreh: 2 }),
-    Array(2).fill({ titel: 'Winddrehung', text: 'Der Wind dreht um 90° rück.', dreh: -2 }),
-    [{ titel: 'Winddrehung', text: 'Der Wind dreht um 180°.', dreh: 4 },
-     { titel: 'Sturmwarnung', text: 'Für die Kieler Bucht (südlich Marstal und westlich Fehmarn) ist ein Sturmtief angesagt. Der Wind dreht auf West. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 6, sturm: 'Kieler Bucht' },
-     { titel: 'Sturmwarnung', text: 'Für Fehmarnbelt, Kadetrinne und Mecklenburger Bucht (östlich Bagenkop, westlich Klintholm) ist ein Sturmtief angesagt. Der Wind dreht auf Südwest. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 5, sturm: 'Fehmarnbelt' },
-     { titel: 'Sturmwarnung', text: 'Für das Kattegat (nördlich von Ballen, ohne den Øresund ab Helsingør) ist ein Sturmtief angesagt. Der Wind dreht auf Ost. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 2, sturm: 'Kattegat' },
-     { titel: 'Sturmwarnung', text: 'Für die mittlere Ostsee (Südküste Schweden, östlich Klintholm, mit der Fakse Bugt bis Præstø) ist ein Sturmtief angesagt. Der Wind dreht auf Nordwest. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 7, sturm: 'mittlere Ostsee' },
-     { titel: 'Sturmwarnung', text: 'Nordwest-Sturm bis 10 Beaufort. Der Wind dreht auf Nordwest. Alle Mitspieler laufen sofort den nächstgelegenen Hafen an!', setze: 7, sturm: 'alle' },
-     // Neue Karte von Dan (2026-12-19), hinten angehängt, damit die bisherigen Karten-ids gleich bleiben
-     { titel: 'Sturmwarnung', text: 'Für die Belte und das Smålandsfarvandet (südlich Ballen, nördlich Bagenkop, westlich Vordingborg) ist ein Sturmtief angesagt. Der Wind dreht auf Süd. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 4, sturm: 'Belte' },
-     { titel: 'Sturmwarnung', text: 'Für den Øresund (östlich Gilleleje, südlich Mölle, westlich Malmö, nördlich Rødvig) ist ein Sturmtief angesagt. Der Wind dreht auf Nord. Alle Mitspieler in diesem Gebiet laufen sofort den nächstgelegenen Hafen an!', setze: 0, sturm: 'Öresund' },
-     // Dan, 2026-12-19: 4 Winddrehungen mehr, damit der Sturmanteil mit 7 Sturmkarten wieder stimmt (22 Karten)
-     { titel: 'Winddrehung', text: 'Der Wind dreht um 45° recht.', dreh: 1 },
-     { titel: 'Winddrehung', text: 'Der Wind dreht um 45° rück.', dreh: -1 },
-     { titel: 'Winddrehung', text: 'Der Wind dreht um 90° recht.', dreh: 2 },
-     { titel: 'Winddrehung', text: 'Der Wind dreht um 90° rück.', dreh: -2 }]
-  ).map((k, i) => Object.assign({ id: i }, k));
+  const WINDKARTEN = PLAN.windkarten.map((k, i) => Object.assign({ id: i }, k));   // aus dem Planpaket (Sturmwarnungen sind ortsbezogen)
   const windkarte = id => WINDKARTEN[id];
   const ereigniskarte = nr => KARTEN.find(k => k.nr === nr);
 
@@ -136,27 +119,27 @@
     const anzahl = schnell ? 8 : 10;
     const S = { version: VERSION, rng: (opt.seed >>> 0) || ((Date.now() ^ (Math.random() * 4294967296)) >>> 0) };
     S.id = S.rng;   // Partie-Kennung: die Oberfläche erkennt daran eine neue Partie
-    const deck = mischen(S, G.HAFEN.filter(h => h.n !== 'Kiel').map(h => h.n));
+    const deck = mischen(S, G.HAFEN.filter(h => h.n !== START.hafen).map(h => h.n));
     const leute = (opt.skipper && opt.skipper.length >= 2) ? opt.skipper : [
       { name: 'Dan', farbe: '#0000FE', farbname: 'Blau' }, { name: 'Nicole', farbe: '#DA0B03', farbname: 'Rot' }];
-    // Startplätze in Kiel: zuerst r36 c15 und r37 c15 (wie bisher, mit Ausfahrt nach Norden), dann die übrigen Hafenfelder
-    const kielAlle = G.FELDER_VON_HAFEN.Kiel || [], kielZuerst = [36 * C + 15, 37 * C + 15].filter(j => kielAlle.includes(j));
+    // Startplätze im Starthafen (Ostsee: Kiel): zuerst die Felder aus dem Planpaket (Kiel: r36 c15 und r37 c15, mit
+    // Ausfahrt nach Norden), dann die übrigen Hafenfelder
+    const kielAlle = G.FELDER_VON_HAFEN[START.hafen] || [], kielZuerst = (START.felder || []).map(([r, c]) => r * C + c).filter(j => kielAlle.includes(j));
     const kielFelder = kielZuerst.concat(kielAlle.filter(j => !kielZuerst.includes(j)));
-    const kiel = G.hafenNach('Kiel');
+    const kiel = G.hafenNach(START.hafen);
     const kielFeld = i => { const j = kielFelder[i % Math.max(1, kielFelder.length)]; return j != null ? { r: (j / C) | 0, c: j % C } : { r: kiel.r, c: kiel.c }; };
-    const demoRouten = [['Heiligenhafen', 'Burg', 'Bagenkop', 'Rødby', 'Klintholm', 'København', 'Ystad', 'Sassnitz', 'Marstal', 'Svendborg'],
-      ['Søby', 'Fåborg', 'Assens', 'Nyborg', 'Korsør', 'Omø', 'Kalundborg', 'Ballen', 'Århus', 'Gedser']];
+    const DEMO = PLAN.demo || {}, demoRouten = DEMO.routen || [];
     let rest = deck.slice();
     const skipper = leute.map((p, i) => {
       let route;
       if (demo && i < 2) { route = demoRouten[i]; rest = rest.filter(n => !route.includes(n)); } else { route = rest.slice(0, anzahl); rest = rest.slice(anzahl); }
       return {
         name: p.name, farbe: p.farbe, farbname: p.farbname,
-        pos: demo ? [{ r: 33, c: 32 }, { r: 24, c: 30 }][i] : kielFeld(i), kurs: 2,
+        pos: demo ? { ...DEMO.pos[i] } : kielFeld(i), kurs: 2,
         route: route.map(n => ({ n, erreicht: false })),
         spi: demo ? (i === 0 ? ['verbraucht', 'sack', 'sack'] : ['sack', 'sack', 'leer']) : schnell ? ['sack', 'sack', 'sack'] : ['sack', 'sack', 'leer'],
         spiMast: false, gehalten: demo && i === 1 ? ['044'] : [], aussetzen: 0,
-        letzterHafen: demo ? ['Bagenkop', 'Nyborg'][i] : 'Kiel', besucht: ['Kiel'], spur: [], burg: false, sauna: false,
+        letzterHafen: demo ? DEMO.letzterHafen[i] : START.hafen, besucht: [START.hafen], spur: [], burg: false, sauna: false,
         bonusNaechster: null, angebot: null, karten: 0, spiGesetzt: 0,
         hatGewuerfelt: false   // Dan: Vor dem Spiel plant jeder seinen Törn, bis er selbst zum ersten Mal würfelt
       };
@@ -165,11 +148,12 @@
       variante: schnell ? 'schnell' : 'normal', anzahlHaefen: anzahl, streng: !!opt.streng, locker: !opt.streng && !!opt.locker,
       runde: demo ? 6 : 1, aktiv: Math.min(skipper.length - 1, Math.max(0, opt.beginnt | 0)), sitz: opt.sitz === 'gegen' ? 'gegen' : 'neben', zoom: false,
       ansicht: opt.ansicht === 'c' ? 'c' : 'a',   // FR-10: Darstellung A (Kurs halten) oder C (Fernglas), reine Anzeige
-      wind: 6, // Wind aus West
+      wind: START.wind, // Ostsee: 6, Wind aus West
       windStapel: mischen(S, WINDKARTEN.map(k => k.id)), windAblage: [],
       karteStapel: mischen(S, KARTEN.map(k => k.nr)), karteAblage: [],
       hafenStapel: rest,
-      skipper, zugNr: 0, zug: null, verlauf: [], karteOffen: null, meldung: null, sturm: null
+      skipper, zugNr: 0, zug: null, verlauf: [], karteOffen: null, meldung: null, sturm: null,
+      plan: PLAN.id   // FR-12: Planpaket dieser Partie
     });
     if (demo) {
       [0, 1, 2].forEach(i => { S.skipper[0].route[i].erreicht = true; });
@@ -216,12 +200,12 @@
       case 'streichen': { const z = naechstesZiel(sk); return z ? `${z.n} wird aus der Route gestrichen. Die 6 verfällt.` : 'Keine Etappe offen. Die 6 verfällt.'; }
       case 'merken': {
         const wann = { '003': 'Beim Auslaufen aus dem nächsten Etappenhafen zählt der Wurf doppelt.', '005': 'Im nächsten Etappenhafen setzt du 1× aus.',
-          '036': 'Im nächsten Etappenhafen setzt du 1× aus.', '039': 'Sobald du in Burg warst, ziehst du jeden Zug 1 Feld mehr.',
+          '036': 'Im nächsten Etappenhafen setzt du 1× aus.', '039': (PLAN.kartenHinweise || {})['039'] || '',
           '043': 'Im nächsten Etappenhafen ziehst du 2 neue Hafenkarten und kannst bis zu 2 Etappen tauschen.',
           '044': 'Beim nächsten Sturm, der dich trifft, musst du nicht in den Hafen.',
-          '035': 'Sobald du im Grossen Belt bist, kannst du zu Zugbeginn 3 Felder nach Nord oder Süd vorrücken.',
-          '042': sk.route.some(x => x.n === 'København') ? 'København ist schon Etappe: Die Karte verfällt.' : 'Wann du willst, nimmst du København als Etappe auf und streichst dafür einen offenen Hafen.' }[nr] || '';
-        if (nr === '042' && sk.route.some(x => x.n === 'København')) return `${wann} Die 6 verfällt.`;
+          '035': (PLAN.kartenHinweise || {})['035'] || '',
+          '042': sk.route.some(x => x.n === ORTE.nyhavn) ? `${ORTE.nyhavn} ist schon Etappe: Die Karte verfällt.` : `Wann du willst, nimmst du ${ORTE.nyhavn} als Etappe auf und streichst dafür einen offenen Hafen.` }[nr] || '';
+        if (nr === '042' && sk.route.some(x => x.n === ORTE.nyhavn)) return `${wann} Die 6 verfällt.`;
         return `Die Karte kommt in dein Kartenfach. ${wann} ${w.setzen ? `Jetzt ziehst du ${punkteText(S, 6)}.` : 'Die 6 verfällt.'}`.trim();
       }
     }
@@ -570,7 +554,7 @@
     }
     if (w.typ === 'spendieren') { log(S, `${esc(sk.name)} spendiert eine Runde.`); return ziehen(); }
     if (w.typ === 'merken') {
-      if (nr === '042' && sk.route.some(x => x.n === 'København')) return nichts('København ist schon Etappe. Die Karte verfällt, die 6 auch.');
+      if (nr === '042' && sk.route.some(x => x.n === ORTE.nyhavn)) return nichts(`${ORTE.nyhavn} ist schon Etappe. Die Karte verfällt, die 6 auch.`);
       halte(sk, nr);
       return w.setzen ? ziehen() : nichts('Karte im Kartenfach. Die 6 verfällt.');
     }
@@ -636,7 +620,7 @@
     const sk = S.skipper[i];
     sk.letzterHafen = name;
     if (!sk.besucht.includes(name)) sk.besucht.push(name);
-    if (name === 'Burg') sk.burg = true;
+    if (name === ORTE.shelter) sk.burg = true;   // 039 Shelter (Ostsee: Burg)
     // Etappe in diesem Zug schon beim Hineinfahren abgehakt (nächste Etappe, z.erreichtJetzt) oder jetzt beim Zugende
     const z = S.zug, jetzt = i === S.aktiv && z && z.erreichtJetzt != null ? sk.route[z.erreichtJetzt] : null;
     const offen = sk.route.find(x => x.n === name && !x.erreicht), naechste = naechstesZiel(sk);
@@ -663,7 +647,7 @@
     }
   }
 
-  function istSieg(sk) { return sk.route.every(x => x.erreicht) && G.imHafen(sk.pos, 'Kiel'); }
+  function istSieg(sk) { return sk.route.every(x => x.erreicht) && G.imHafen(sk.pos, ZIEL); }
 
   /* Sturmkarte: alle Yachten im Gebiet laufen den nächstgelegenen Hafen an.
      Gleich nahe Häfen und Kutterstag (044) brauchen einen Entscheid des Skippers (S.sturm.wahl). */
@@ -717,12 +701,12 @@
   /* Nyhavn (042): København statt einer offenen Etappe aufnehmen. */
   function nyhavn(S, i, zeile) {
     const sk = S.skipper[i];
-    if (!sk.gehalten.includes('042') || sk.route.some(x => x.n === 'København') || !sk.route[zeile] || sk.route[zeile].erreicht) return;
+    if (!sk.gehalten.includes('042') || sk.route.some(x => x.n === ORTE.nyhavn) || !sk.route[zeile] || sk.route[zeile].erreicht) return;
     const alt = sk.route[zeile].n;
-    sk.route[zeile] = { n: 'København', erreicht: false };
-    S.hafenStapel = S.hafenStapel.filter(x => x !== 'København').concat([alt]);
+    sk.route[zeile] = { n: ORTE.nyhavn, erreicht: false };
+    S.hafenStapel = S.hafenStapel.filter(x => x !== ORTE.nyhavn).concat([alt]);
     lasse(sk, '042');
-    log(S, `${esc(sk.name)} nimmt <b>København</b> auf und streicht ${esc(alt)}.`, i);
+    log(S, `${esc(sk.name)} nimmt <b>${esc(ORTE.nyhavn)}</b> auf und streicht ${esc(alt)}.`, i);
   }
 
   /* Werkbank (Abnahme): eine bestimmte Karte oben auf den Stapel legen. */
@@ -751,7 +735,7 @@
       if (h && bewegt) ankunft(S, S.aktiv, h.n);
       if (z.bonusAlt && (z.phase === 'ziehen' || z.phase === 'gesetzt')) { if (sk.bonusNaechster) lasse(sk, sk.bonusNaechster.nr); sk.bonusNaechster = null; }
       if (z.phase === 'aussetzen' && sk.aussetzen > 0) sk.aussetzen--;
-      if (istSieg(sk)) { z.phase = 'sieg'; S.karteOffen = null; S.zoom = false; log(S, `<b>${esc(sk.name)} ist zurück in Kiel und gewinnt!</b>`); return; }
+      if (istSieg(sk)) { z.phase = 'sieg'; S.karteOffen = null; S.zoom = false; log(S, `<b>${esc(sk.name)} ist zurück in ${esc(ZIEL)} und gewinnt!</b>`); return; }
       if (z.augen === 5 && !z.warten && (z.phase === 'ziehen' || z.phase === 'gesetzt')) {
         // FR-05: Der Zug ist fest; der Windstapel erscheint, gezogen wird mit karte_ziehen
         z.phase = 'windstapel'; S.zoom = false; S.karteOffen = null;
@@ -785,7 +769,7 @@
   }
 
   /* Grosser-Belt-Passage (035): zu Zugbeginn im Grossen Belt 3 Felder nach Nord oder Süd. */
-  function kannBelt(S) { const sk = aktiv(S); return S.zug.phase === 'start' && sk.gehalten.includes('035') && !!G.ortsgebiet(sk.pos.r, sk.pos.c, 'grosser-belt'); }
+  function kannBelt(S) { const sk = aktiv(S); return S.zug.phase === 'start' && sk.gehalten.includes('035') && !!ORTE.belt && !!G.ortsgebiet(sk.pos.r, sk.pos.c, ORTE.belt); }
   function belt(S, richtung) {
     if (!kannBelt(S)) return;
     const sk = aktiv(S), h = richtung === 'sued' ? 4 : 0;
@@ -892,7 +876,7 @@
 
   OS.spiel = {
     restPunkte, fahrtModell: modell, fahrtEndeOk,
-    VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon, aufwerten,
+    PLAN, VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon, aufwerten,
     neuePartie, anwenden, erlaubt, kannBelt, istSieg, sturmWahl,
     aktiv, offeneRoute, naechstesZiel, wirkungText, darfOrdnen, liegenVerboten
   };

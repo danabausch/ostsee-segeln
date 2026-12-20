@@ -2,7 +2,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const app = path.join(__dirname, '../../');
 const ctx = { console, queueMicrotask, JSON, Math, Date }; ctx.window = ctx; vm.createContext(ctx);
-for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'richtungen.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), ctx, { filename: f });
+for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'richtungen.js', 'plaene/plaene.js', 'plaene/ostsee.js', 'plaene/schottland.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), ctx, { filename: f });
 const { OS } = ctx, G = OS.regeln, P = OS.spiel;
 // FR-05: Karten liegen erst auf dem Stapel (Phasen kartenstapel/windstapel). Die älteren Tests ziehen sie
 // sofort; die FR-05-Tests unten benutzen anwendenRoh und prüfen die Stapel-Phasen selbst.
@@ -888,5 +888,12 @@ for (const seed of [1, 2, 3, 4, 5]) {
   const r = spieleBisSieg(seed);
   ok(r.V.zug.phase === 'sieg', `Partie Seed ${seed}: ${r.V.zug.phase === 'sieg' ? r.V.skipper[r.V.aktiv].name + ' gewinnt in Runde ' + r.V.runde : 'kein Sieg ' + JSON.stringify({ n: r.n, h: r.haengt, p: r.V.zug.phase })}`);
 }
+// FR-12: Planpakete. Die Ostsee ist das erste Paket, Schottland ist registriert, aber noch nicht spielbar.
+ok(OS.plaene.aktiv.id === 'ostsee' && G.PLAN === OS.plaene.aktiv && P.PLAN === G.PLAN, 'FR-12: Ostsee ist der aktive Plan');
+ok(OS.plaene.liste.map(p => p.id).join(',') === 'ostsee,schottland' && OS.plaene.spielbar('ostsee') && !OS.plaene.spielbar('schottland'), 'FR-12: Ostsee spielbar, Schottland in Vorbereitung');
+ok(P.neuePartie({ seed: 5 }).plan === 'ostsee', 'FR-12: neue Partie trägt plan = ostsee');
+{ const alt = P.neuePartie({ seed: 5 }); delete alt.plan; ok(P.aufwerten(alt).plan === 'ostsee', 'FR-12: alter Spielstand ohne Plan wird zur Ostsee'); }
+ok(P.WINDKARTEN.length === 22 && P.WINDKARTEN.filter(k => k.sturm).length === 7 && P.WINDKARTEN[21].id === 21, 'FR-12: 22 Windkarten aus dem Paket, 7 Sturmwarnungen');
+ok(G.STURM_VON_KARTE['Kieler Bucht'] === 'kieler-bucht' && G.STURM_VON_KARTE.alle === 'alle', 'FR-12: Sturmkarten → Gebiete aus dem Paket');
 process.exitCode = fehler ? 1 : 0;
 console.log(fehler ? `${fehler} Fehler` : 'alle Tests grün');

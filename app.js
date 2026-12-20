@@ -15,9 +15,10 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220035241';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220114558';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
+  const PLAN = G.PLAN, ZIEL = PLAN.ziel, ORTE = PLAN.orte || {};   // FR-12: Planpaket dieser Seite (plaene/)
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
   const posE = sk => ({ r: sk.pos.r, c: sk.pos.c, e: sk.eintritt == null ? null : sk.eintritt });   // mit Eintrittsrichtung (Durchquerungsverbot über den Zugwechsel)
   const { RICHTUNG, DR, DC } = G;
@@ -36,6 +37,7 @@
   /* ---------- Modus: was ist dieses Fenster? ---------- */
   const q = new URLSearchParams(location.search);
   const VEKTOR = !q.has('original');
+  const PLANBILD = (VEKTOR && PLAN.bild.vektor) || PLAN.bild.scan;   // Vektor-Plan als Standard, ?original zeigt den Scan
   // FR-10: Umschalter A/C. Freigegeben (Startbildschirm, Zahnrad, Handy); ?ansicht=a blendet ihn zur Not wieder aus
   const ANSICHT_WAHL = q.get('ansicht') !== 'a';
   const ansichtWahl = (wert, hinweis) => ANSICHT_WAHL ? `<div class="ansicht-wahl" role="radiogroup" aria-label="Ansicht"><button type="button" data-aktion="ansicht" data-wert="a" aria-pressed="${wert !== 'c'}">A · Kurs halten</button><button type="button" data-aktion="ansicht" data-wert="c" aria-pressed="${wert === 'c'}">C · Fernglas</button></div>${hinweis ? '<p class="ansicht-hinweis">C nutzt die Handys als Fernglas. Ohne gekoppeltes Handy bleibt das iPad in A.</p>' : ''}` : '';   // Vektor-Plan (assets/spielplan.svg) als Standard; ?original zeigt den Scan (spielplan.jpg)
@@ -105,7 +107,7 @@
     const anzahl = S ? S.skipper.length : 0;
     ipad.innerHTML = `
       <div class="plan" id="plan">
-        <img class="plan-bild" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt="Spielplan Ostsee von Kiel bis Bornholm" draggable="false">
+        <img class="plan-bild" src="${PLANBILD}" alt="${esc(PLAN.bild.alt)}" draggable="false">
         <div id="hafenwuerfel"></div>
         <svg class="plan-ebene" id="ebene" aria-hidden="true"></svg>
         <div id="hafenwahl"></div>
@@ -495,7 +497,7 @@
       status = titel('Gleich weit', 'Tippe auf dem Plan den Hafen an.');
     } else if (z.phase === 'start') {
       const spi = !sk.spiMast && sk.spi.includes('sack');
-      if (P.kannBelt(S)) status = titel('Grosse Belt-Passage', 'Vor dem Würfeln 3 Felder nach Nord oder Süd?');
+      if (P.kannBelt(S)) status = titel(ORTE.beltTitel, 'Vor dem Würfeln 3 Felder nach Nord oder Süd?');
       else if (dWarte) status = titel('Wartefeld', `Nur mit einer 1 weiter (Wurf ${(z.warten || 0) + 1} von 3).`);
       else if (sk.angebot || nyhavnOffen(S.aktiv)) status = titel('Im Logbuch', 'Hafenkarten wählen');
       knoepfe = (P.kannBelt(S) ? k('belt', 'Nord', false, false, ' data-wert="nord"') + k('belt', 'Süd', false, false, ' data-wert="sued"') : '')
@@ -798,7 +800,16 @@
     });
   }
 
+  /* FR-12: Ein Spielstand gehört zu seinem Planpaket. Kommt ein Stand für einen anderen (spielbaren) Plan an
+     (gekoppeltes Handy, anderer Tab), merkt sich das Gerät den Plan und lädt neu: Der Kern rechnet je Seite mit einem Plan. */
+  let planWechsel = false;
+  function planFremd(Z) {
+    if (!Z || !Z.plan || Z.plan === PLAN.id) return false;
+    if (!planWechsel && OS.plaene.spielbar(Z.plan)) { planWechsel = true; OS.plaene.merken(Z.plan); location.reload(); }
+    return true;
+  }
   function renderIpad(neu, frei) {
+    if (planFremd(neu)) return;
     if (segelLaeuft && !frei) { segelWartet = neu; return; }   // während des Absegelns: neuen Stand zurückhalten
     if (!frei && planEl && S && neu) { const w = segelWeg(S, neu); if (w) return segelnZeigen(w, neu); }
     S = neu || null;
@@ -867,7 +878,7 @@
     if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && z.ziele && (!z.linie || reichAn(sk))) {
       z.ziele.forEach(i => { const m = mitte((i / C) | 0, i % C); svg += `<circle class="reich-punkt" cx="${m.x}" cy="${m.y}" r="${CW * 0.17}"/>`; });
       const ziele = offeneRoute(sk).map(x => x.n);
-      if (!ziele.length) ziele.push('Kiel');
+      if (!ziele.length) ziele.push(ZIEL);
       ziele.forEach(n => {
         const felder = G.FELDER_VON_HAFEN[n] || [], h = G.hafenNach(n);
         if (h && felder.some(j => z.ziele.includes(j))) { const m = mitte(h.r, h.c); svg += `<circle class="ziel-ring puls" cx="${m.x}" cy="${m.y}" r="${CW * 0.85}" stroke="#fff"/>`; }
@@ -1210,7 +1221,7 @@
   const segelnKnopf = z => { const mit = z.plan && z.plan.weg.length; return `<button type="button" class="knopf knopf-gelb" data-aktion="segeln"${!mit && P.liegenVerboten(S) ? ' disabled' : ''}>${mit ? 'Fahren' : 'Liegen bleiben'}</button>`; };
 
   function ereignisKarte(k) {
-    return `<img class="ereigniskarte" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)} ${esc(k.anweisung)}">`;
+    return `<img class="ereigniskarte" src="${PLAN.karteBild(k.nr)}" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)} ${esc(k.anweisung)}">`;
   }
   // FR-05: neue Windkarte (Optik IMPECCABLE): Band, Rose mit gelbem Bogen für Richtung und Grösse der Drehung
   function windBogen(d) {
@@ -1394,7 +1405,7 @@
     const pt = (r, c) => ({ x: (B.cell.x0 + (c + 0.5) * B.cell.w) * W, y: (B.cell.y0 + (r + 0.5) * B.cell.h) * H });
     const offen = route.map((x, j) => ({ x, j })).filter(o => !o.x.erreicht && !o.x.gestrichen && G.hafenNach(o.x.n));
     const naechstes = offen[0];
-    const kiel = G.hafenNach('Kiel'), y0 = pt(sk.pos.r, sk.pos.c);
+    const kiel = G.hafenNach(ZIEL), y0 = pt(sk.pos.r, sk.pos.c);
     const linie = [y0].concat(offen.map(o => { const h = G.hafenNach(o.x.n); return pt(h.r, h.c); }), [pt(kiel.r, kiel.c)]).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
     const haefen = offen.map(o => { const h = G.hafenNach(o.x.n), p = pt(h.r, h.c); return `<span class="up-hafen${o === naechstes ? ' naechstes' : ''}" style="left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px" title="${esc(o.x.n)}">${ROEM[o.j]}</span>`; }).join('');
     const d = G.distanzen(posE(sk), !!S.streng);
@@ -1405,7 +1416,7 @@
     }).join('');
     const listeY = el.querySelector('#route-up') ? el.querySelector('#route-up').scrollTop : 0;
     el.innerHTML = `<div class="up-plan"><div class="up-welt" style="width:${W.toFixed(1)}px;height:${H.toFixed(1)}px">
-        <img class="up-karte" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt="">
+        <img class="up-karte" src="${PLANBILD}" alt="">
         <svg class="up-linien" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" aria-hidden="true"><polyline points="${linie}"/></svg>
         ${haefen}<span class="up-yacht" style="left:${y0.x.toFixed(1)}px;top:${y0.y.toFixed(1)}px;--farbe:${sk.farbe}"></span></div></div>
       <aside class="up-liste"><h2 id="up-titel">Route neu planen</h2><p class="up-hinweis">${esc(sk.name)}: Am Griff ziehen ändert die Reihenfolge. Die Karte zeigt sie.</p>
@@ -1437,12 +1448,12 @@
   function siegHtml() {
     const sk = aktiv(), oben = S.sitz === 'gegen' && S.aktiv === 1;
     const andere = S.skipper.filter((_, j) => j !== S.aktiv).map(o => {
-      const dk = G.hafenDistanz(G.distanzen(posE(o), !!S.streng), 'Kiel');
-      return `<p class="sieg-andere"><b>${esc(o.name)}</b> · ${o.route.filter(x => x.erreicht).length} von ${o.route.length} Etappen, ${dk} Felder bis Kiel</p>`;
+      const dk = G.hafenDistanz(G.distanzen(posE(o), !!S.streng), ZIEL);
+      return `<p class="sieg-andere"><b>${esc(o.name)}</b> · ${o.route.filter(x => x.erreicht).length} von ${o.route.length} Etappen, ${dk} Felder bis ${esc(ZIEL)}</p>`;
     }).join('');
     const route = `<ol class="route">${sk.route.map((x, j) => `<li class="erreicht"><span class="nr">${ROEM[j]}</span><span class="ort">${esc(x.n)}</span><span class="meta">${x.gestrichen ? 'gestrichen' : HAKEN + 'erreicht'}</span></li>`).join('')}</ol>`;
     return `<div class="sieg${oben ? ' oben' : ''}"><div class="sieg-blatt"><div class="mastbalken" style="background:${sk.farbe}"><span class="ring"></span></div>
-      <div><small>Runde ${S.runde} · Kiel erreicht</small><h1>${esc(sk.name)} gewinnt</h1>
+      <div><small>Runde ${S.runde} · ${esc(ZIEL)} erreicht</small><h1>${esc(sk.name)} gewinnt</h1>
       <ul class="zahlen"><li><b>${sk.route.filter(x => x.erreicht && !x.gestrichen).length}/${sk.route.length}</b>Etappen</li><li><b>${S.runde}</b>Runden</li><li><b>${sk.spiGesetzt}</b>Spi gesetzt</li><li><b>${sk.karten}</b>Ereigniskarten</li></ul>
       ${route}${andere}
       <div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="plan-ansehen">Plan ansehen</button><button type="button" class="knopf knopf-gelb" data-aktion="neues-spiel">Neue Partie</button></div></div></div></div>`;
@@ -1455,12 +1466,27 @@
       variante: S ? S.variante || 'normal' : 'normal', sitz: S ? S.sitz : 'neben',
       namen: alt ? alt.map(s => s.name) : ['Dan', 'Nicole'],
       farben: alt ? alt.map(s => s.farbe) : ['#0000FE', '#DA0B03'],
-      wuerfe: [null, null], gleich: false
+      wuerfe: [null, null], gleich: false,
+      schritt: 'plan', plan: S && OS.plaene.spielbar(S.plan) ? S.plan : PLAN.id   // FR-12: zuerst „Wo segelt ihr?“
     };
+  }
+  /* FR-12: erster Schritt von „Neues Spiel“: Planwahl. Nur spielbare Pakete sind wählbar, die anderen stehen
+     ausgegraut mit „in Vorbereitung“. Optik: styles.css „FR-12 · PLANWAHL“ (IMPECCABLE). */
+  function planWahlHtml(w) {
+    const karte = p => `<button type="button" class="plan-karte" data-aktion="planwahl" data-wert="${esc(p.id)}" aria-pressed="${w.plan === p.id}"${p.bereit ? '' : ' disabled'}>
+        <span class="plan-vorschau">${p.bild && p.bild.vorschau ? `<img src="${esc(p.bild.vorschau)}" alt="" draggable="false">` : ''}${p.bereit ? '' : '<span class="plan-band">in Vorbereitung</span>'}</span>
+        <span class="plan-text"><b class="plan-name">${esc(p.name)}</b><small class="plan-meta">${esc(p.meta || '')}</small></span></button>`;
+    const gewaehlt = OS.plaene.von(w.plan) || PLAN;
+    return `<section class="start start-planwahl" aria-label="Neues Spiel: Spielplan wählen">
+      <div class="start-kopf"><h1>Neues Spiel<span>Wo segelt ihr?</span></h1></div>
+      <div class="plan-wahl" role="group" aria-label="Spielplan">${OS.plaene.liste.map(karte).join('')}</div>
+      <div class="start-fuss"><p class="hinweis"><b>${esc(gewaehlt.name)}</b> · ${esc(gewaehlt.untertitel || '')}</p>${S ? '<button type="button" class="knopf knopf-hell" data-aktion="start-abbrechen">Zurück zur Partie</button>' : ''}<button type="button" class="knopf knopf-gelb" data-aktion="plan-weiter">Weiter: Skipper</button></div>
+    </section>`;
   }
   function startHtml() {
     if (!startWahl) startWahl = neueStartWahl();
-    const w = startWahl, n = w.variante === 'schnell' ? 8 : 10;
+    if (startWahl.schritt === 'plan') return planWahlHtml(startWahl);
+    const w = startWahl, n = w.variante === 'schnell' ? 8 : 10, gewaehlt = OS.plaene.von(w.plan) || PLAN;
     const beide = w.wuerfe[0] != null && w.wuerfe[1] != null && !w.gleich;
     const beginnt = beide ? (w.wuerfe[0] > w.wuerfe[1] ? 0 : 1) : -1;
     const seg = (name, wert, inhalt) => `<button type="button" data-aktion="${name}" data-wert="${wert}" aria-pressed="${(name === 'variante' ? w.variante : w.sitz) === wert}">${inhalt}</button>`;
@@ -1473,11 +1499,12 @@
         <div class="wahl"><span>Yacht</span><div class="farben">${P.FARBEN.map(f => `<button type="button" class="farbe-wahl" data-aktion="farbe" data-wer="${i}" data-farbe="${f.farbe}" style="background:${f.farbe}" aria-label="${f.farbname}" aria-pressed="${w.farben[i] === f.farbe}" ${w.farben[1 - i] === f.farbe ? 'disabled' : ''}></button>`).join('')}</div></div>
         <div class="startwurf"><button type="button" class="knopf knopf-weiss" data-aktion="startwurf" data-wer="${i}" ${gewuerfelt ? 'disabled' : ''}>${gewuerfelt ? 'Gewürfelt' : 'Würfeln'}</button>${ergebnis}</div></div>`;
     };
-    const hinweis = beide ? `<b>${esc(w.namen[beginnt] || 'Skipper ' + (beginnt + 1))} beginnt.</b> Jeder zieht ${n} Hafenkarten, Start in Kiel, Wind aus West.` : 'Beide würfeln. Der höhere Wurf beginnt.';
+    const hinweis = beide ? `<b>${esc(w.namen[beginnt] || 'Skipper ' + (beginnt + 1))} beginnt.</b> Jeder zieht ${n} Hafenkarten, Start in ${esc(gewaehlt.start.hafen)}, Wind aus ${gewaehlt.start.windText}.` : 'Beide würfeln. Der höhere Wurf beginnt.';
     // Strenge Regeln (Stufe B) sind Standard (Entscheid COORDINATOR 2026-12-19); ?locker spielt ohne Sonderfelder-Prüfung
     const streng = q.has('locker') ? ' Ohne Prüfung der Sonderfelder (?locker).' : ' Mit Sonderfeldern: Wartefelder, Durchfahrten, Brücken und Fähren, Sperrzonen und Verkehrstrennung werden geprüft.';
     return `<section class="start" data-sitz="${w.sitz}" aria-label="Neues Spiel">
-      <div class="start-kopf"><h1>Neues Spiel<span>Ostsee-Segeln · ab Kiel, alle Etappen, zurück nach Kiel</span></h1>
+      <div class="start-kopf"><h1>Neues Spiel<span>${esc(gewaehlt.name)}-Segeln · ${esc(gewaehlt.untertitel || '')}</span></h1>
+        <div class="wahl"><span>Plan</span><div class="segment"><button type="button" data-aktion="plan-zurueck" aria-pressed="true" aria-label="Plan ${esc(gewaehlt.name)} ändern">${esc(gewaehlt.name)}<small>ändern</small></button></div></div>
         <div class="wahl"><span>Variante</span><div class="segment">${seg('variante', 'normal', 'Normal<small>10 Häfen · 2 Spi</small>')}${seg('variante', 'schnell', 'Schnell<small>8 Häfen · 3 Spi</small>')}</div></div>
         <div class="wahl"><span>Sitzordnung</span><div class="segment">${seg('sitzwahl', 'neben', 'Nebeneinander')}${seg('sitzwahl', 'gegen', 'Gegenüber')}</div></div>
         ${ANSICHT_WAHL ? `<div class="wahl"><span>Ansicht</span>${ansichtWahl(w.ansicht, w.ansicht === 'c')}</div>` : ''}</div>
@@ -1485,6 +1512,7 @@
       <div class="start-fuss"><p class="hinweis">${hinweis}${streng}</p>${S ? '<button type="button" class="knopf knopf-hell" data-aktion="start-abbrechen">Zurück zur Partie</button>' : ''}<button type="button" class="knopf knopf-gelb" data-aktion="auslaufen" ${beide ? '' : 'disabled'}>Häfen ziehen und auslaufen</button></div>
     </section>`;
   }
+  const NEUSTART = 'ostsee-segeln.neustart';   // FR-12: Optionen einer neuen Partie über das Neuladen für einen anderen Plan
   function startwurf(i) {
     const w = startWahl;
     if (w.gleich) { w.wuerfe = [null, null]; w.gleich = false; }
@@ -1498,8 +1526,13 @@
       const f = P.FARBEN.find(x => x.farbe === w.farben[i]) || P.FARBEN[i];
       return { name: (w.namen[i] || '').trim() || `Skipper ${i + 1}`, farbe: f.farbe, farbname: f.farbname };
     });
+    const optionen = { skipper, variante: w.variante, sitz: w.sitz, beginnt, seed: q.has('seed') ? +q.get('seed') : undefined, streng: !q.has('locker'), locker: q.has('locker'), ansicht: w.ansicht === 'c' ? 'c' : 'a' };
+    if (w.plan !== PLAN.id && OS.plaene.spielbar(w.plan)) {   // FR-12: anderer Plan: merken, neu laden, dort auslaufen
+      sessionStorage.setItem(NEUSTART, JSON.stringify(optionen)); OS.plaene.merken(w.plan); location.reload(); return;
+    }
+    OS.plaene.merken(PLAN.id);
     startOffen = false; startWahl = null; siegVersteckt = false; wechsel = null; handManuell = null; fachKarte = null;
-    planAktion({ typ: 'neu', optionen: { skipper, variante: w.variante, sitz: w.sitz, beginnt, streng: !q.has('locker'), locker: q.has('locker'), ansicht: w.ansicht === 'c' ? 'c' : 'a' } });
+    planAktion({ typ: 'neu', optionen });
   }
 
   /* =========================================================
@@ -1708,7 +1741,7 @@
     if (!el.querySelector('.quer')) {
       el.innerHTML = `<div class="quer">
         <div class="quer-plan">
-          <div class="quer-welt"><img class="quer-karte" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt=""><div class="quer-marken" style="display:contents"></div></div>
+          <div class="quer-welt"><img class="quer-karte" src="${PLANBILD}" alt=""><div class="quer-marken" style="display:contents"></div></div>
           <div class="quer-hinweis"></div>
           <div class="quer-raender"></div>
           <div class="quer-knoepfe">
@@ -1877,7 +1910,7 @@
   const logbuchAuf = {};   // Skipper → Zugnummer, in der „Logbuch ⌃“ getippt wurde (gilt bis zum Zugwechsel)
   function zielKarteHtml(i, d) {
     const sk = S.skipper[i], ziel = naechstesZiel(sk);
-    const name = ziel ? ziel.n : 'Kiel', j = ziel ? sk.route.indexOf(ziel) : -1, weit = G.hafenDistanz(d, name);
+    const name = ziel ? ziel.n : ZIEL, j = ziel ? sk.route.indexOf(ziel) : -1, weit = G.hafenDistanz(d, name);
     return `<div class="lb-ziel"><span class="lb-ziel-titel">${ziel ? 'Nächstes Ziel' : 'Zurück nach'}</span>
       <div class="lb-ziel-zeile">${j >= 0 ? `<span class="nr">${ROEM[j]}</span>` : ''}<b>${esc(name)}</b><span class="lb-ziel-weit">${weit > 0 ? felderText(weit) : weit === 0 ? 'da' : ''}</span></div>${pipsHtml(sk)}</div>${erreichtHtml(sk)}`;
   }
@@ -1924,7 +1957,7 @@
     let fg = alt;
     if (!fg) {
       fg = document.createElement('div'); fg.className = 'fg';
-      fg.innerHTML = `<div class="quer-plan"><div class="quer-welt"><img class="quer-karte" src="assets/${VEKTOR ? 'spielplan.svg' : 'spielplan.jpg'}" alt=""><div class="quer-marken" style="display:contents"></div></div>
+      fg.innerHTML = `<div class="quer-plan"><div class="quer-welt"><img class="quer-karte" src="${PLANBILD}" alt=""><div class="quer-marken" style="display:contents"></div></div>
           <div class="quer-hinweis"></div>
           <div class="quer-knoepfe">
             <button type="button" class="rundknopf" data-aktion="fg-plus" aria-label="Vergrössern">+</button>
@@ -1962,7 +1995,7 @@
     const wahl = hafenWahlListe().filter(w => w.wer === i || (w.wer == null && i === S.aktiv)).map(w => { const h = G.hafenNach(w.hafen), p = querMitte(m, h.r, h.c);
       return `<button type="button" class="hafen-wahl" style="left:${p.x}px;top:${p.y}px" data-name="${esc(w.hafen)}" data-aktion="hafen-waehlen" data-hafen="${esc(w.hafen)}"${w.wer != null ? ` data-wer="${w.wer}"` : ''}>${esc(w.hafen)}</button>`; }).join('');
     fg.querySelector('.quer-marken').innerHTML = linie + felder + haefen + yachten + wahl;
-    const d = G.distanzen(posE(sk), !!S.streng), ziel = naechstesZiel(sk), zn = ziel ? ziel.n : 'Kiel', weit = G.hafenDistanz(d, zn), j = ziel ? sk.route.indexOf(ziel) : -1;
+    const d = G.distanzen(posE(sk), !!S.streng), ziel = naechstesZiel(sk), zn = ziel ? ziel.n : ZIEL, weit = G.hafenDistanz(d, zn), j = ziel ? sk.route.indexOf(ziel) : -1;
     fg.querySelector('.fg-ziel').innerHTML = `${j >= 0 ? `<span class="nr">${ROEM[j]}</span>` : ''}${esc(zn)}${weit > 0 ? ' · ' + felderText(weit) : ''}`;
     const pkt = (z.phase === 'ziehen' || z.phase === 'gesetzt') && z.ziele && i === S.aktiv ? P.restPunkte(S) : null;
     const h = fg.querySelector('.quer-hinweis'); if (!h.classList.contains('blinkt')) h.innerHTML = i === S.aktiv && z.phase !== 'sieg' ? `Du bist dran${pkt != null ? ` · <b>${pkt === 1 ? '1 Punkt' : pkt + ' Punkte'}</b>` : ''}` : `${esc(aktiv().name)} ist dran`;
@@ -2060,6 +2093,7 @@
   }
 
   function renderPhone(i, neu) {
+    if (planFremd(neu)) return;   // FR-12: Stand für einen anderen Plan: Plan merken und neu laden
     const el = $('#phone-' + i); if (!el) return;
     bindeLbWisch(i, el);
     if (MODUS === 'hand' && finger.size) { wartet = i; fingerPruefen(); return; }
@@ -2074,7 +2108,7 @@
     const sk = S.skipper[i];
     const d = G.distanzen(posE(sk), !!S.streng);
     const alleDa = sk.route.every(x => x.erreicht);
-    const dk = G.hafenDistanz(d, 'Kiel');
+    const dk = G.hafenDistanz(d, ZIEL);
     const blattY = scrollMerken(el, '.lb-blatt'), st = el.querySelector(':scope > .steuerstand');
     const stY = st ? st.scrollTop : 0, stTitel = st && st.querySelector('h2') ? st.querySelector('h2').textContent : null;
     // FR-08: am Zug ein kurzes Logbuch (Ziel-Karte, Segelsack-Zeile, kurze Route); sonst oder nach „Logbuch ⌃“ das ganze
@@ -2093,7 +2127,7 @@
         <svg class="lb-rose" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#fff" stroke-width="1.2"><circle cx="50" cy="50" r="44"/><circle cx="50" cy="50" r="14"/><path d="M50 2 L56 44 L98 50 L56 56 L50 98 L44 56 L2 50 L44 44 Z"/></svg>
         <div>
           ${mitOrdnen(routeHtml(i, d), i)}
-          ${alleDa ? `<div class="lb-hinweis">Alle Häfen erreicht: zurück nach Kiel (${felderText(dk)}).</div>` : ordnenKnopf(i)}
+          ${alleDa ? `<div class="lb-hinweis">Alle Häfen erreicht: zurück nach ${esc(ZIEL)} (${felderText(dk)}).</div>` : ordnenKnopf(i)}
         </div>
       </div>
       <div class="lb-faecher">${spiFach(i)}${kartenFach(sk, 'data-zeige')}</div>${ansichtWahl(S.ansicht) ? `<div class="lb-ansicht">${ansichtWahl(S.ansicht)}</div>` : ''}
@@ -2157,7 +2191,7 @@
     const sk = S.skipper[i], z = S.zug, dran = i === S.aktiv, a = aktiv();
     if (!dran) {
       const ziel = naechstesZiel(sk), zd = ziel ? G.hafenDistanz(G.distanzen(posE(sk), !!S.streng), ziel.n) : -1;
-      const eigen = ziel ? `<p class="eigenes-ziel">Dein nächstes Ziel: <b>${esc(ziel.n)}</b>${zd > 0 ? ` · ${felderText(zd)}` : ''}</p>` : '<p class="eigenes-ziel">Alle Etappen gesegelt: <b>zurück nach Kiel</b>.</p>';
+      const eigen = ziel ? `<p class="eigenes-ziel">Dein nächstes Ziel: <b>${esc(ziel.n)}</b>${zd > 0 ? ` · ${felderText(zd)}` : ''}</p>` : `<p class="eigenes-ziel">Alle Etappen gesegelt: <b>zurück nach ${esc(ZIEL)}</b>.</p>`;
       const zeilen = S.verlauf.slice(-4).map(v => `<li><span class="farbe" style="background:${(S.skipper[v.s] || a).farbe}"></span>${v.t}</li>`).join('');
       return `<section class="steuerstand" aria-live="polite"><h2>${esc(a.name)} ${z.phase === 'sieg' ? 'gewinnt' : 'ist am Zug'}</h2><ul class="verlauf">${zeilen}</ul>${sturmWahlHtml(i)}${angebotHtml(i)}${nyhavnHtml(i)}${eigen}</section>`;
     }
@@ -2168,9 +2202,9 @@
       case 'start': {
         const spiZeile = sk.spiMast ? 'Spi ist gesetzt. Er geht nur mit Wind von hinten oder 45° von hinten.'
           : sk.spi.includes('sack') ? (hot ? 'Spi setzen? Plättchen aus dem Segelsack an den Mast ziehen, dann würfeln.' : 'Spi setzen? Oben im Segelsack antippen, dann würfeln.') : 'Kein Spi mehr im Segelsack.';
-        const belt = P.kannBelt(S) ? `<p class="zeile">Grosse Belt-Passage: vor dem Würfeln 3 Felder nach Nord oder Süd?</p><div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="nord">3 nach Nord</button><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="sued">3 nach Süd</button></div>` : '';
+        const belt = P.kannBelt(S) ? `<p class="zeile">${esc(ORTE.beltTitel)}: vor dem Würfeln 3 Felder nach Nord oder Süd?</p><div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="nord">3 nach Nord</button><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="sued">3 nach Süd</button></div>` : '';
         const ziel = naechstesZiel(sk);
-        const kiel = !ziel ? '<p class="zeile">Alle Etappen gesegelt: zurück nach Kiel.</p>' : '';
+        const kiel = !ziel ? `<p class="zeile">Alle Etappen gesegelt: zurück nach ${esc(ZIEL)}.</p>` : '';
         if (!hot && becherMoeglich()) return becherHtml(spiZeile, kiel + angebotHtml(i) + nyhavnHtml(i) + belt, bergen);
         return `<section class="steuerstand"><h2>Du bist am Zug</h2><p class="zeile">${spiZeile}</p>${kiel}${angebotHtml(i)}${nyhavnHtml(i)}${belt}
           <div class="knoepfe">${bergen}
@@ -2229,7 +2263,7 @@
           <div class="knoepfe"><button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${offen ? 'disabled' : ''}>Weiter</button></div></section>`;
       }
       case 'sieg':
-        return `<section class="steuerstand"><h2>Gewonnen!</h2><p class="zeile">Zurück in Kiel, alle Etappen gesegelt.</p>${hot ? '' : '<div class="knoepfe"><button type="button" class="knopf knopf-gelb" data-aktion="neu">Neue Partie</button></div>'}</section>`;
+        return `<section class="steuerstand"><h2>Gewonnen!</h2><p class="zeile">Zurück in ${esc(ZIEL)}, alle Etappen gesegelt.</p>${hot ? '' : '<div class="knoepfe"><button type="button" class="knopf knopf-gelb" data-aktion="neu">Neue Partie</button></div>'}</section>`;
     }
     return '';
   }
@@ -2240,14 +2274,14 @@
     if (i === S.aktiv && z.phase === 'karte') {
       const k = P.ereigniskarte(z.karte), w = z.wirkung;
       return `<div class="kartenblatt" role="dialog" aria-label="Ereigniskarte ${esc(k.titel)}"><div class="blatt">
-        <img class="foto" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)}">
+        <img class="foto" src="${PLAN.karteBild(k.nr)}" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)}">
         <div class="inhalt"><p class="anweisung">${esc(k.anweisung)}</p><p class="wirkung">${esc(P.wirkungText(S, w))}</p></div>
         <div class="knoepfe">${kartenKnoepfe(w)}</div></div></div>`;
     }
     if (zeigeKarte[i] && S.skipper[i].gehalten.includes(zeigeKarte[i])) {
       const k = P.ereigniskarte(zeigeKarte[i]);
       return `<div class="kartenblatt" role="dialog" aria-label="Gehaltene Karte ${esc(k.titel)}"><div class="blatt">
-        <img class="foto" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)}">
+        <img class="foto" src="${PLAN.karteBild(k.nr)}" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)}">
         <div class="inhalt"><p class="anweisung">${esc(k.anweisung)}</p></div>
         <div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="ablegen" data-wer="${i}" data-nr="${k.nr}">Karte ablegen</button><button type="button" class="knopf knopf-gelb" data-aktion="schliessen" data-wer="${i}">Zurück ins Fach</button></div></div></div>`;
     }
@@ -2395,6 +2429,9 @@
       startOffen = true; startWahl = null; zeichneAlles();
     }
     else if (a === 'start-abbrechen') { startOffen = false; startWahl = null; zeichneAlles(); }
+    else if (a === 'planwahl') { if (OS.plaene.spielbar(b.dataset.wert)) startWahl.plan = b.dataset.wert; zeichneAlles(); }
+    else if (a === 'plan-weiter') { startWahl.schritt = 'skipper'; zeichneAlles(); }
+    else if (a === 'plan-zurueck') { startWahl.schritt = 'plan'; zeichneAlles(); }
     else if (a === 'variante') { startWahl.variante = b.dataset.wert; zeichneAlles(); }
     else if (a === 'sitzwahl') { startWahl.sitz = b.dataset.wert; zeichneAlles(); }
     else if (a === 'farbe') { startWahl.farben[+b.dataset.wer] = b.dataset.farbe; zeichneAlles(); }
@@ -2525,9 +2562,14 @@
     }
     if (szene === 'sieg') {
       const S0 = Z(); S0.skipper[0].route.forEach(x => { x.erreicht = true; });
-      const kiel = G.hafenNach('Kiel'); S0.skipper[0].pos = { r: kiel.r - 3, c: kiel.c + 1 };
+      const kiel = G.hafenNach(ZIEL); S0.skipper[0].pos = { r: kiel.r - 3, c: kiel.c + 1 };
       A({ typ: 'wuerfeln', vorgabe: 4 }); A({ typ: 'setzen', r: kiel.r, c: kiel.c }); A({ typ: 'fertig' });
     }
     if (szene === 'start') { startOffen = true; zeichneAlles(); }
+  }
+  /* FR-12: neue Partie auf einem anderen Plan, nach dem Neuladen (siehe auslaufen) */
+  if (HOT && planSitzung && !szene && sessionStorage.getItem(NEUSTART)) {
+    const optionen = JSON.parse(sessionStorage.getItem(NEUSTART)); sessionStorage.removeItem(NEUSTART);
+    startOffen = false; startWahl = null; planAktion({ typ: 'neu', optionen });
   }
 })();

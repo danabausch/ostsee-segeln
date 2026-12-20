@@ -12,7 +12,10 @@
   'use strict';
   const q = new URLSearchParams(location.search);
   const ROLLE = q.has('hand') ? 'hand' : 'plan';
-  const LOG = [];
+  const LOG = []; window.SELBSTTEST_LOG = LOG;
+  /* ?seed=N (FR-12-Vergleich): fester Zufall für Startwurf (Math.random) und Partie (app.js gibt den Samen an neuePartie) */
+  if (q.has('seed')) { let a = (+q.get('seed') >>> 0) || 1; Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const fnv = t => { let x = 2166136261; for (let i = 0; i < t.length; i++) x = Math.imul(x ^ t.charCodeAt(i), 16777619) >>> 0; return x.toString(16); };
   const T0 = performance.now();
   const log = t => { LOG.push((performance.now() - T0 | 0).toString().padStart(7) + ' ms  ' + t); };
   const schlaf = ms => new Promise(r => setTimeout(r, ms));
@@ -42,6 +45,7 @@
     window.confirm = () => true;   // FR-08: „Neues Spiel“ fragt nach; der Selbsttest bestätigt
     if (!$('.start')) klick('[data-aktion=neues-spiel]');
     await schlaf(200);
+    if (klick('[data-aktion=plan-weiter]')) { log('Planwahl: ' + ((window.OS.plaene.von(window.OS.plaene.aktiv.id) || {}).name)); await schlaf(100); }   // FR-12: erster Schritt
     klick('[data-aktion=variante][data-wert=schnell]');
     if (q.get('ansicht') === 'c') klick('.start [data-aktion=ansicht][data-wert=c]');   // FR-10: Partie in Ansicht C (ohne Handy: Rückfall auf A am iPad)
     for (let n = 0; n < 10; n++) { [0, 1].forEach(i => klick(`[data-aktion=startwurf][data-wer="${i}"]`)); if (!$('[data-aktion=auslaufen]').disabled) break; await schlaf(50); }
@@ -64,8 +68,10 @@
     // FR-09: Entscheide stehen im Kantendock; die Leiste (aufgeräumtes Logbuch) hat nur noch Angebote und Route
     const knopf = sel => klick('#kantendock ' + sel) || klick('#handkante ' + sel);
     let n = 0, tipps = 0, tippFehl = 0;
+    const folge = [];   // Zugfolge für den Vergleich: Runde/Skipper/Phase/Augen/Position bei jeder Änderung
     while (n++ < 4000) {
       const S = sitzung.zustand(), z = S.zug;
+      { const sk = S.skipper[S.aktiv], f = `${S.runde}/${S.aktiv}/${z.phase}/${z.augen}/${sk.pos.r},${sk.pos.c}`; if (folge[folge.length - 1] !== f) folge.push(f); }
       if ($('.sieg')) break;
       if (window.OSTSEE.segelt && window.OSTSEE.segelt()) { n--; await schlaf(100); continue; }   // FR-04: Absegeln abwarten (zählt nicht als Schritt)
       if ($('.wechsel')) { klick('.wechsel [data-aktion=los]'); await schlaf(20); continue; }
@@ -111,6 +117,7 @@
     }
     const S = sitzung.zustand();
     log('ENDE: Phase ' + S.zug.phase + ', Runde ' + S.runde + ', Sieger ' + ($('.sieg h1') || {}).textContent + ', Tipps ' + tipps + ', davon direkt gesetzt ' + tippFehl + ', Schritte ' + n);
+    { const T = JSON.parse(JSON.stringify(S)); delete T.plan; log('VERGLEICH: Zugfolge ' + folge.length + ' Einträge, ' + fnv(folge.join(';')) + ' · Endstand ' + fnv(JSON.stringify(T)) + ' · Plan ' + (S.plan || '–')); }
     log('Spielstand gespeichert: ' + !!localStorage.getItem('ostsee-segeln.partie'));
     senden();
   }
