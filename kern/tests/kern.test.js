@@ -202,8 +202,26 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   let X = P.neuePartie({ seed: 5 }), vor = { ...X.skipper[0].pos }; X.karteStapel = ['009'].concat(X.karteStapel.filter(x => x !== '009'));
   X = P.anwenden(X, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); X = P.anwenden(X, { typ: 'karte', von: 'plan' });
   G.reichweite = echt;
-  ok(X.zug.phase === 'nichts' && !X.zug.nachher, 'Strom ohne gültiges Ziel: aussetzen');
-  X = P.anwenden(X, { typ: 'fertig', von: 'plan' }); ok(X.aktiv === 1 && X.skipper[0].pos.r === vor.r && X.skipper[0].pos.c === vor.c, 'Strom ohne gültiges Ziel: Yacht bleibt liegen, Zug geht weiter'); }
+  // COORDINATOR: Start in Kiel (Hafen) – Liegenbleiben ist gültig, also kein Aussetzen; die Yacht bleibt ohne Versetzung im Hafen
+  ok(X.zug.phase === 'ziehen' && X.zug.ziele.length === 0 && X.zug.nachher, 'Strom ohne Fahrziel im Hafen: Liegenbleiben gültig, kein Aussetzen');
+  X = P.anwenden(X, { typ: 'segeln', von: 'plan' }); ok(X.aktiv === 1 && X.skipper[0].pos.r === vor.r && X.skipper[0].pos.c === vor.c && X.skipper[0].aussetzen === 0, 'Strom ohne Fahrziel im Hafen: Yacht bleibt liegen, Zug geht weiter');
+  // Auf dem Wasser, Versetzung vom Liegeplatz auf Wasser: liegen bleiben und versetzt werden
+  let wa = null; for (let r = 0; r < G.R - 2 && !wa; r++) for (let c = 0; c < G.C && !wa; c++) if (G.feld(r, c) === '.' && !G.hafenAuf(r, c) && G.feld(r + 2, c) === '.' && !G.hafenAuf(r + 2, c) && G.befahrbar(r + 1, c)) wa = { r, c };
+  G.reichweite = () => [land];
+  let Y = P.neuePartie({ seed: 5 }); Y.skipper[0].pos = { ...wa }; Y.karteStapel = ['009'].concat(Y.karteStapel.filter(x => x !== '009'));
+  Y = P.anwenden(Y, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); Y = P.anwenden(Y, { typ: 'karte', von: 'plan' });
+  G.reichweite = echt;
+  ok(Y.zug.phase === 'ziehen' && Y.zug.ziele.length === 0 && !P.liegenVerboten(Y), 'Strom ohne Fahrziel auf dem Wasser: Liegenbleiben gültig');
+  Y = P.anwenden(Y, { typ: 'segeln', von: 'plan' });
+  ok(Y.aktiv === 1 && Y.skipper[0].pos.r === wa.r + 2 && Y.skipper[0].pos.c === wa.c && Y.skipper[0].aussetzen === 0, 'Strom ohne Fahrziel auf dem Wasser: bleibt liegen und wird 2 nach Süd versetzt, kein Aussetzen');
+  // Weder Fahrziel noch Liegenbleiben gültig (Liegeplatz mit Versetzung auf Land): aussetzen
+  const la = { r: (land / G.C) | 0, c: land % G.C };
+  G.reichweite = () => [land];
+  let Z = P.neuePartie({ seed: 5 }); Z.skipper[0].pos = { ...la }; Z.karteStapel = ['009'].concat(Z.karteStapel.filter(x => x !== '009'));
+  Z = P.anwenden(Z, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); Z = P.anwenden(Z, { typ: 'karte', von: 'plan' });
+  G.reichweite = echt;
+  ok(Z.zug.phase === 'nichts' && !Z.zug.nachher, 'Strom: weder Fahrziel noch Liegenbleiben gültig: aussetzen');
+  Z = P.anwenden(Z, { typ: 'fertig', von: 'plan' }); ok(Z.aktiv === 1 && Z.skipper[0].pos.r === la.r && Z.skipper[0].pos.c === la.c, 'Strom ohne gültigen Zug: Yacht bleibt, Zug geht weiter'); }
 { // Fischerruten an der Küste
   const seiten = (r, c, k) => [-2, 2].filter(d => { const h = (k + d + 8) % 8; return G.befahrbar(r + G.DR[h] * 3, c + G.DC[h] * 3); }).length;
   const kurs = (s, r, c) => { const dr = Math.sign(r - s.r), dc = Math.sign(c - s.c); for (let h = 0; h < 8; h++) if (G.DR[h] === dr && G.DC[h] === dc) return h; };

@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220035036';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220035241';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -582,7 +582,13 @@
     if (w.typ === 'strom' || w.typ === 'ausweichen') {   // Fragen 5 und 6: erst 6 Felder ziehen, dann versetzen bzw. ausweichen
       z.nachher = w.typ === 'strom' ? { typ: 'strom', h: w.h } : { typ: 'ausweichen' };
       rechne(S);
-      if (!z.ziele.length) {   // kein Ziel, nach dem die Versetzung auf Wasser endet: aussetzen
+      if (!z.ziele.length && w.typ === 'strom' && (G.hafenAuf(sk.pos.r, sk.pos.c) || nachherSeiten(S, sk.pos.r, sk.pos.c).length)) {
+        // COORDINATOR (F5, „Nicht ziehen ist immer korrekt“): kein Fahrziel, aber Liegenbleiben ist gültig. Die Yacht bleibt
+        // liegen (im Hafen ohne, auf dem Wasser mit Versetzung); kein Aussetzen. Der Skipper bestätigt mit „Liegen bleiben“.
+        log(S, `${esc(sk.name)} findet kein Fahrziel, nach dem die Versetzung auf Wasser endet, und bleibt liegen.`);
+        return ziehen();
+      }
+      if (!z.ziele.length) {   // weder Fahrziel noch Liegenbleiben gültig: aussetzen
         z.nachher = null; log(S, `${esc(sk.name)} findet kein Ziel, nach dem ${w.typ === 'strom' ? 'die Versetzung' : 'das Ausweichen'} auf Wasser endet, und setzt aus.`);
         return nichts(`Kein Ziel, nach dem ${w.typ === 'strom' ? 'die Versetzung' : 'das Ausweichen'} auf Wasser endet. Du setzt aus.`);
       }
