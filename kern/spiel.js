@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220032250';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220035036';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const { C, RICHTUNG, DR, DC } = G;
@@ -210,7 +210,7 @@
       case 'spendieren': return 'Runde spendiert: Du ziehst 6 Felder. Sonst setzt du aus.';
       case 'strom': return `Du ziehst ${punkteText(S, 6)}. Danach treibt die Yacht 2 Felder nach ${RICHTUNG[w.h]}. Ziehe so, dass die Versetzung auf Wasser endet.`;
       case 'sprungZiel': { const z = naechstesZiel(sk); return z ? `Die Yacht springt nach ${z.n}. Die Etappe gilt als erreicht.` : 'Kein geplanter Hafen offen.'; }
-      case 'sprungNaechster': { const n = G.naechsteHaefen(von(sk), !!S.streng); return !n ? '' : n.haefen.length > 1 ? `Gleich nah (${n.v} Felder): ${n.haefen.join(', ')}. Wähle den Hafen.` : `Nächstgelegener Hafen: ${n.haefen[0]} (${n.v} Felder). Die Yacht springt dorthin.`; }
+      case 'sprungNaechster': { const n = G.naechsteHaefen(von(sk), !!S.streng); return !n ? '' : n.haefen.length > 1 ? `Gleich nah (${n.v === 1 ? '1 Feld' : n.v + ' Felder'}): ${n.haefen.join(', ')}. Wähle den Hafen.` : `Nächstgelegener Hafen: ${n.haefen[0]} (${n.v} Felder). Die Yacht springt dorthin.`; }
       case 'sprungLetzter': return `Die Yacht springt zurück nach ${sk.letzterHafen}.`;
       case 'ausweichen': return `Du ziehst ${punkteText(S, 6)}. Danach weichst du 3 Felder um 90° nach Backbord oder Steuerbord aus (ohne Wind). Ziehe so, dass das Ausweichen auf Wasser endet.`;
       case 'streichen': { const z = naechstesZiel(sk); return z ? `${z.n} wird aus der Route gestrichen. Die 6 verfällt.` : 'Keine Etappe offen. Die 6 verfällt.'; }
@@ -526,6 +526,11 @@
      Strom versetzt vom Liegeplatz aus, ausser die Yacht liegt in einem Hafen oder die Versetzung endet auf Land
      oder Untiefe: dann bleibt sie liegen (ohne Aussetzen). Fischerruten (017) ohne Ziehen: kein Ausweichen. */
   const ohneZiehenBleibt = (S, n, pos) => n.typ !== 'strom' || !!G.hafenAuf(pos.r, pos.c) || nachherSeiten(S, pos.r, pos.c).length === 0;
+  /* Nachtprüfung (COORDINATOR, Lesart von Frage 5): Unter Strom ist auch Liegenbleiben nur erlaubt, wenn die Versetzung
+     vom Liegeplatz auf Wasser endet (oder die Yacht im Hafen liegt). Sonst muss gezogen werden; ohne gültiges Ziel setzt man aus. */
+  const liegenVerboten = S => { const z = S.zug, sk = S.skipper[S.aktiv];
+    return !!(z && sk && (z.phase === 'ziehen' || z.phase === 'gesetzt') && z.nachher && z.nachher.typ === 'strom' && !z.gezogen && !z.sprung
+      && !G.hafenAuf(sk.pos.r, sk.pos.c) && nachherSeiten(S, sk.pos.r, sk.pos.c).length === 0); };
   function nachDemZiehen(S, seite) {
     const sk = aktiv(S), z = S.zug, n = z.nachher;
     if (!n) return true;
@@ -662,7 +667,7 @@
     sk.pos = { r: h.r, c: h.c };
     spiVerbrauchen(sk);
     ankunft(S, i, name);
-    S.sturm.folgen.push({ i, hafen: name, felder, text: `${sk.name} läuft ${name} an (${felder} Felder).` });
+    S.sturm.folgen.push({ i, hafen: name, felder, text: `${sk.name} läuft ${name} an (${felder === 1 ? '1 Feld' : felder + ' Felder'}).` });
     log(S, `${esc(sk.name)} läuft wegen Sturm <b>${esc(name)}</b> an.`, i);
   }
   function stuerme(S, k) {
@@ -729,6 +734,7 @@
     if (z.phase === 'windkarte' && S.sturm && S.sturm.wahl && S.sturm.wahl.length) return;   // erst alle Sturm-Entscheide
     // Dan: „Ich kann mich auch entscheiden, gar nicht zu ziehen. Das ist immer ein korrekter Spielzug.“
     // Eine 5 dreht trotzdem den Wind, eine Ereigniskarte gilt wie gezogen.
+    if (liegenVerboten(S)) { melde(S, 'Liegen bleiben geht nicht: Der Strom würde die Yacht auf Land versetzen. Zieh so, dass die Versetzung auf Wasser endet.'); return; }
     if ((z.phase === 'ziehen' || z.phase === 'gesetzt') && !z.gezogen && !z.sprung && !z.nichtGezogen) { z.nichtGezogen = true; log(S, `${esc(sk.name)} zieht nicht.`); }
     if (z.phase !== 'windkarte') {
       // Dans Entscheid 16: Die Versetzung folgt auch, wenn der Zug einen Etappenhafen erreicht hat (die Etappe bleibt erreicht).
@@ -882,6 +888,6 @@
     restPunkte, fahrtModell: modell, fahrtEndeOk,
     VERSION, FARBEN, WINDKARTEN, KARTEN, WIRKUNG, windkarte, ereigniskarte, wirkungVon, aufwerten,
     neuePartie, anwenden, erlaubt, kannBelt, istSieg, sturmWahl,
-    aktiv, offeneRoute, naechstesZiel, wirkungText, darfOrdnen
+    aktiv, offeneRoute, naechstesZiel, wirkungText, darfOrdnen, liegenVerboten
   };
 })(window.OS = window.OS || {});

@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220032250';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220035036';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const B = G.B, C = G.C, BILD_A = B.bild.w / B.bild.h;
@@ -38,7 +38,7 @@
   const VEKTOR = !q.has('original');
   // FR-10: Umschalter A/C. Freigegeben (Startbildschirm, Zahnrad, Handy); ?ansicht=a blendet ihn zur Not wieder aus
   const ANSICHT_WAHL = q.get('ansicht') !== 'a';
-  const ansichtWahl = wert => ANSICHT_WAHL ? `<div class="ansicht-wahl" role="radiogroup" aria-label="Ansicht"><button type="button" data-aktion="ansicht" data-wert="a" aria-pressed="${wert !== 'c'}">A · Kurs halten</button><button type="button" data-aktion="ansicht" data-wert="c" aria-pressed="${wert === 'c'}">C · Fernglas</button></div>` : '';   // Vektor-Plan (assets/spielplan.svg) als Standard; ?original zeigt den Scan (spielplan.jpg)
+  const ansichtWahl = (wert, hinweis) => ANSICHT_WAHL ? `<div class="ansicht-wahl" role="radiogroup" aria-label="Ansicht"><button type="button" data-aktion="ansicht" data-wert="a" aria-pressed="${wert !== 'c'}">A · Kurs halten</button><button type="button" data-aktion="ansicht" data-wert="c" aria-pressed="${wert === 'c'}">C · Fernglas</button></div>${hinweis ? '<p class="ansicht-hinweis">C nutzt die Handys als Fernglas. Ohne gekoppeltes Handy bleibt das iPad in A.</p>' : ''}` : '';   // Vektor-Plan (assets/spielplan.svg) als Standard; ?original zeigt den Scan (spielplan.jpg)
   const szene = q.get('szene');
   const geraet = q.get('geraet'), rolle = q.get('rolle');
   let handNr = +(q.get('skipper') || 0);
@@ -533,7 +533,7 @@
       knoepfe = k('fertig', 'Weiter', true);
     } else if (zugPhase && !z.linie) {   // Sonderstart mit gelben Wahlpunkten
       status = z.gezogen ? 'Yacht gesetzt' : 'Gelben Punkt wählen';
-      knoepfe = k('zurueck', 'Zurück', false, !z.gezogen) + k('fertig', z.gezogen ? 'Fahren' : (z.warten ? 'Weiter' : 'Liegen bleiben'), true);
+      knoepfe = k('zurueck', 'Zurück', false, !z.gezogen) + k('fertig', z.gezogen ? 'Fahren' : (z.warten ? 'Weiter' : 'Liegen bleiben'), true, !z.gezogen && P.liegenVerboten(S));
     } else if (zugPhase) {
       if (linie) {
         const e = kurs.pfad[kurs.pfad.length - 1], rest = Math.max(0, z.punkte - e.l.d);
@@ -542,7 +542,7 @@
         status = etappe ? 'Etappenhafen ' + esc(hf.n) : ausser ? titel('Ausser der Reihe: 2× aussetzen', esc(hf.n)) : (rest === 1 ? '1 Punkt' : rest + ' Punkte') + ' bleiben';
       } else status = !z.ziele || !z.ziele.length ? 'Kein Feld erreichbar' : `${z.punkte === 1 ? '1 Punkt' : z.punkte + ' Punkte'} · Kurs ziehen`;
       knoepfe = (sk.spiMast ? k('bergen', 'Spi bergen', false, faehrt, ` data-wer="${S.aktiv}"`) : '')
-        + k('kurs-zurueck', 'Zurück', false, !linie || faehrt) + k('kurs-fahren', linie ? 'Fahren' : 'Liegen bleiben', true, faehrt);
+        + k('kurs-zurueck', 'Zurück', false, !linie || faehrt) + k('kurs-fahren', linie ? 'Fahren' : 'Liegen bleiben', true, faehrt || (!linie && P.liegenVerboten(S)));
     }
     const stapel = el.querySelector('.kartenstapel');   // den laufenden Stapel nicht neu aufbauen (seine Animation)
     // FR-10: Rückweg nach A, solange das iPad C zeigt (sichtbar nur bei #ipad[data-ansicht="c"], Optik IMPECCABLE)
@@ -687,8 +687,11 @@
        ein eigener Pinch über Pointer Events. Er steht vor allen anderen Handlern: Sobald ein zweiter Finger dazukommt,
        brechen Kurslinie, Halten und Verschieben ab; der Punkt zwischen den Fingern bleibt unter den Fingern.
        Zoom-Grenzen: ganzer Plan (passend) bis 5-fach. Safari: gesturestart/-change unterdrückt, sonst zoomt die Seite. */
+    /* Ziele, auf denen der Plan keine Geste beginnt (und den Zeiger nicht einfängt): Bedienelemente und Overlays.
+       Nachtprüfung: Ohne #umplanen und Knöpfe holte sich der Plan den Zeiger, „Fertig“/„Verwerfen“ bekamen kein click. */
+    const PLAN_FREI = '.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff, .hafen-wahl, button, a, input, select, label, [role=dialog], #umplanen, .hk-einst, .hk-zahnrad, #hafenwahl > *';
     const finger = new Map(); let pinch = null;
-    const ausserhalb = e => e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff, .hafen-wahl');
+    const ausserhalb = e => e.target.closest(PLAN_FREI);
     const pinchLage = () => { const p = [...finger.values()], r = ipad.getBoundingClientRect(), sc = r.width / VW || 1;
       return { x: ((p[0].x + p[1].x) / 2 - r.left) / sc, y: ((p[0].y + p[1].y) / 2 - r.top) / sc, abst: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) / sc }; };
     ipad.addEventListener('pointerdown', e => {
@@ -728,7 +731,7 @@
     // nur ein früheres Loslassen oder echtes Ziehen.
     const TOL = 14;
     ipad.addEventListener('pointerdown', e => {
-      if (geste || !linieAktiv() || e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff, .hafen-wahl')) return;
+      if (geste || !linieAktiv() || e.target.closest(PLAN_FREI)) return;
       kursPruefen();
       const z = S.zug, f = zelleBei(e), fac = planEl.getBoundingClientRect().width / BW;
       const R0 = Math.max(30, CW * fac * 0.9);   // Trefferradius in Bildschirm-px
@@ -763,7 +766,7 @@
     // Langer Druck: kein Kontextmenü (Bild sichern, Auswahl) über dem Plan, solange die Linie gilt
     ipad.addEventListener('contextmenu', e => { if (linieAktiv() && !e.target.closest('.hud > *, .handkante')) e.preventDefault(); });
     ipad.addEventListener('pointerdown', e => {
-      if (e.target.closest('.hud > *, .karten-buehne.offen, .pruef-leiste, .handkante, #ueber > *, .windrose-overlay, .kantendock, .kartenstapel, .leisten-griff, .hafen-wahl')) return;
+      if (e.target.closest(PLAN_FREI)) return;
       start = { x: e.clientX, y: e.clientY, k: { ...kamera }, bewegt: false, sc: ipad.getBoundingClientRect().width / VW };
       try { ipad.setPointerCapture(e.pointerId); } catch (_) { /* Safari: synthetische Zeiger */ }
     });
@@ -918,7 +921,11 @@
     // (neue Partie oder erstes Zeichnen: kein Würfel; nur ein neuer Wurf derselben Partie)
     ipad.dataset.wurf = wurfZeigen ? 'zeigen' : 'aus';
     if (wuerfelParkt) { wuerfelParken(); clearTimeout(wuerfelNachUhr); wuerfelNachUhr = setTimeout(() => { if (wuerfelParkt) wuerfelParken(); }, 420); }   // FR-06; nach der Dock-Transition nochmals: kleiner Würfel an der Rose (auch nach Neuaufbau des iPads)
-    if (!ipadWurf || ipadWurf.id !== S.id) { if (ipadWurf) { wuerfelParkt = false; const zn = $('#wurfzone', ipad); if (zn) zn.classList.remove('wirft', 'liegt', 'weg', 'geparkt'); } ipadWurf = { id: S.id, nr: z.wurfNr }; }
+    if (!ipadWurf || ipadWurf.id !== S.id) { if (ipadWurf) { wuerfelParkt = false; const zn = $('#wurfzone', ipad); if (zn) zn.classList.remove('wirft', 'liegt', 'weg', 'geparkt'); } ipadWurf = { id: S.id, nr: z.wurfNr };
+      // Nachtprüfung: nach Neuladen mitten im Zug (z. B. Windstapel) den gewürfelten Würfel ohne Flug gleich ins Dock legen
+      const zn = $('#wurfzone', ipad); if (zn && z.augen >= 1 && z.augen <= 6 && z.phase !== 'start') { const zr = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] }[z.augen];   // wie WURF_ZIEL
+        zn.dataset.augen = z.augen; zn.style.setProperty('--rx', zr[0] + 'deg'); zn.style.setProperty('--ry', zr[1] + 'deg'); zn.style.setProperty('--rz', '0deg'); wuerfelParkt = true; wuerfelParken(true);
+        clearTimeout(wuerfelNachUhr); wuerfelNachUhr = setTimeout(() => { if (wuerfelParkt) wuerfelParken(); }, 420); } }   // nach der Dock-Transition nochmals
     else if (ipadWurf.nr !== z.wurfNr) { ipadWurf.nr = z.wurfNr; if (z.augen) wuerfelFaellt(z.augen); }
     if (OS.pruefen) OS.pruefen.zeichne(BW, BH, CW, CH);
     ansichtIpad();
@@ -1100,10 +1107,19 @@
     if (!el._steht) {   // erstes Setzen nach dem Aufbau: ohne Gleiten gleich in die richtige Ecke
       el._steht = true; el.style.transition = 'none';
       el.classList.remove('ecke-ol', 'ecke-or', 'ecke-ul', 'ecke-ur'); el.classList.add('ecke-' + ecke);
-      void el.offsetWidth; el.style.transition = ''; return;
+      void el.offsetWidth; el.style.transition = '';
+      if (alt !== ecke && stapelEl && stapelEl.dataset.art === 'wind' && stapelEl.dataset.zustand !== 'weg') stapelZeichnen();   // Nachtprüfung: Stapel neben die Rose (ohne Gleiten)
+      return;
     }
     el.classList.remove('ecke-ol', 'ecke-or', 'ecke-ul', 'ecke-ur'); el.classList.add('ecke-' + ecke);
     if (alt !== ecke) { el.classList.add('rastet'); clearTimeout(el._rastet); el._rastet = setTimeout(() => el.classList.remove('rastet'), 300); }
+    // Nachtprüfung: Der Windstapel liegt neben der Rose. Wechselt sie die Ecke, folgt er, sobald sie angekommen ist
+    // (stapelOrt misst die Rose; während des Gleitens stünde sie noch unterwegs).
+    if (alt !== ecke && stapelEl && stapelEl.dataset.art === 'wind') {
+      const nach = () => { if (stapelEl && stapelEl.dataset.art === 'wind' && stapelEl.dataset.zustand !== 'weg') stapelZeichnen(); };
+      clearTimeout(el._stapelNach); el._stapelNach = setTimeout(nach, 520);
+      el.addEventListener('transitionend', function f(e) { if (e.target !== el) return; el.removeEventListener('transitionend', f); nach(); });
+    }
   }
   function roseEinpassen() {
     const el = $('#windrose', ipad); if (!el || !S) return;
@@ -1191,7 +1207,7 @@
         <button type="button" class="knopf knopf-gelb" data-aktion="fertig" ${kannFertig(z) ? '' : 'disabled'}>${fertigText(z)}</button>`;
   }
   // „Fahren“ (mit Kurs) bzw. „Liegen bleiben“ (ohne): fährt den Plan und beendet den Zug
-  const segelnKnopf = z => `<button type="button" class="knopf knopf-gelb" data-aktion="segeln">${z.plan && z.plan.weg.length ? 'Fahren' : 'Liegen bleiben'}</button>`;
+  const segelnKnopf = z => { const mit = z.plan && z.plan.weg.length; return `<button type="button" class="knopf knopf-gelb" data-aktion="segeln"${!mit && P.liegenVerboten(S) ? ' disabled' : ''}>${mit ? 'Fahren' : 'Liegen bleiben'}</button>`; };
 
   function ereignisKarte(k) {
     return `<img class="ereigniskarte" src="assets/karten/${k.nr}.jpg" alt="Ereigniskarte ${esc(k.titel)}: ${esc(k.text)} ${esc(k.anweisung)}">`;
@@ -1403,7 +1419,7 @@
     const sk = S.skipper[i];
     const kopf = `<div class="hk-kopf"><span class="hk-marke" style="color:${sk.farbe}">Logbuch</span><span class="wer"><b>${esc(sk.name)}</b> · Yacht ${esc(sk.farbname)} · Runde ${S.runde}</span>
       ${HOT ? `<button type="button" class="hk-zahnrad" data-aktion="einstellungen" aria-expanded="${einstOffen}" aria-label="Einstellungen">${ZAHNRAD}</button>` : ''}<button type="button" class="hk-umschalter" data-aktion="hand">${CHEVRON}${zustand === 'offen' ? 'Plan frei' : 'Logbuch'}</button></div>`;
-    const einst = HOT ? `<div class="hk-einst"${einstOffen && zustand === 'offen' ? ' data-offen' : ''}>${umplanenKnopf(i, false)}${ansichtWahl(S.ansicht)}${mitWort(menueHtml)}</div>` : '';
+    const einst = HOT ? `<div class="hk-einst"${einstOffen && zustand === 'offen' ? ' data-offen' : ''}>${umplanenKnopf(i, false)}${ansichtWahl(S.ansicht, S.ansicht === 'c' && !handGekoppelt(S.aktiv))}${mitWort(menueHtml)}</div>` : '';
     const d = G.distanzen(posE(sk), !!S.streng), n = sk.route.filter(x => x.erreicht).length;
     // Hafenkarten-Angebote (Hilfe unter Seglern, Nyhavn) bleiben in der Leiste (COORDINATOR); alle anderen Entscheide im Dock
     const angebot = angebotHtml(i) + nyhavnHtml(i);
@@ -1464,7 +1480,7 @@
       <div class="start-kopf"><h1>Neues Spiel<span>Ostsee-Segeln · ab Kiel, alle Etappen, zurück nach Kiel</span></h1>
         <div class="wahl"><span>Variante</span><div class="segment">${seg('variante', 'normal', 'Normal<small>10 Häfen · 2 Spi</small>')}${seg('variante', 'schnell', 'Schnell<small>8 Häfen · 3 Spi</small>')}</div></div>
         <div class="wahl"><span>Sitzordnung</span><div class="segment">${seg('sitzwahl', 'neben', 'Nebeneinander')}${seg('sitzwahl', 'gegen', 'Gegenüber')}</div></div>
-        ${ANSICHT_WAHL ? `<div class="wahl"><span>Ansicht</span>${ansichtWahl(w.ansicht)}</div>` : ''}</div>
+        ${ANSICHT_WAHL ? `<div class="wahl"><span>Ansicht</span>${ansichtWahl(w.ansicht, w.ansicht === 'c')}</div>` : ''}</div>
       <div class="start-skipper-reihe">${karte(0)}${karte(1)}</div>
       <div class="start-fuss"><p class="hinweis">${hinweis}${streng}</p>${S ? '<button type="button" class="knopf knopf-hell" data-aktion="start-abbrechen">Zurück zur Partie</button>' : ''}<button type="button" class="knopf knopf-gelb" data-aktion="auslaufen" ${beide ? '' : 'disabled'}>Häfen ziehen und auslaufen</button></div>
     </section>`;
@@ -2077,7 +2093,7 @@
         <svg class="lb-rose" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#fff" stroke-width="1.2"><circle cx="50" cy="50" r="44"/><circle cx="50" cy="50" r="14"/><path d="M50 2 L56 44 L98 50 L56 56 L50 98 L44 56 L2 50 L44 44 Z"/></svg>
         <div>
           ${mitOrdnen(routeHtml(i, d), i)}
-          ${alleDa ? `<div class="lb-hinweis">Alle Häfen erreicht: zurück nach Kiel (${dk} Felder).</div>` : ordnenKnopf(i)}
+          ${alleDa ? `<div class="lb-hinweis">Alle Häfen erreicht: zurück nach Kiel (${felderText(dk)}).</div>` : ordnenKnopf(i)}
         </div>
       </div>
       <div class="lb-faecher">${spiFach(i)}${kartenFach(sk, 'data-zeige')}</div>${ansichtWahl(S.ansicht) ? `<div class="lb-ansicht">${ansichtWahl(S.ansicht)}</div>` : ''}
@@ -2123,8 +2139,8 @@
       const sk = S.skipper[w.i];
       const knoepfe = w.haefen.map(h => `<button type="button" class="knopf knopf-hell" data-aktion="sturm-hafen" data-wer="${w.i}" data-hafen="${esc(h)}">${esc(h)}</button>`).join('');
       const text = w.art === 'kutterstag'
-        ? `<b>${esc(sk.name)}</b>: Kutterstag. Auf dem Plan einen gelben Punkt antippen (3 Felder) oder doch in den Hafen (${w.felder} Felder):`
-        : `<b>${esc(sk.name)}</b>: Gleich nah (${w.felder} Felder). Welcher Hafen?`;
+        ? `<b>${esc(sk.name)}</b>: Kutterstag. Auf dem Plan einen gelben Punkt antippen (3 Felder) oder doch in den Hafen (${felderText(w.felder)}):`
+        : `<b>${esc(sk.name)}</b>: Gleich nah (${felderText(w.felder)}). Welcher Hafen?`;
       return `<div class="angebot"><p class="zeile">${text}</p><div class="knoepfe">${knoepfe}</div></div>`;
     }).join('');
   }
@@ -2187,6 +2203,7 @@
         const formel = z.nur ? 'Nur 1 Feld' : `${z.augen}${z.sauna ? ' × 2 Sauna' : ''}${z.bonus ? (z.bonus > 0 ? ' + ' + z.bonus : ' − ' + (-z.bonus)) : ''}${z.bonusAlt ? (z.bonusAlt > 0 ? ' + ' : ' − ') + Math.abs(z.bonusAlt) : ''}${z.basis !== z.augen * (z.sauna ? 2 : 1) + (z.bonus || 0) + (z.bonusAlt || 0) ? ' + 1 Shelter' : ''}${z.spi ? ', × 2 Spi' : ''}`;
         const leer = z.ziele && z.ziele.length === 0;
         const hinweis = z.warten && !z.gezogen ? 'Die 1 ist da: Setz die Yacht in die Durchfahrt.'
+          : !z.gezogen && !z.plan && P.liegenVerboten(S) ? 'Strom: Liegen bleiben geht nicht, die Versetzung würde auf Land enden. Zieh so, dass sie auf Wasser endet.'
           : z.sprung ? 'Die Yacht ist versetzt. Zug fertig?'
           : !hot && S.ansicht === 'c' && !z.gezogen && !leer && !z.plan ? (z.linie ? 'Tippe im Fernglas auf ein gelbes Feld: Dorthin geht der Kurs. Weitere Tipps verlängern ihn, ein Tipp auf die Yacht löscht ihn.' : 'Tippe im Fernglas auf ein gelbes Feld.')
           : z.linie && z.plan ? `Der Kurs steht. „Fahren“ segelt ihn ab und beendet den Zug.${!hot && S.ansicht === 'c' ? ' Ein Tipp verlängert ihn, ein Tipp auf die Yacht löscht ihn.' : ''}`

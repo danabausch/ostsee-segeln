@@ -128,14 +128,22 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   ok(!mitVier.some(k => blau.includes(k)), 'streng: ohne 1 nicht in die Durchfahrt');
   const raus = G.reichweite(zustand(...d.felder[0]), 0, 3, false, opt(3));
   ok(raus.length > 0 && !raus.some(k => blau.includes(k)), 'streng: aus der Durchfahrt über ein rotes Feld weiter');
+  const DRt = [-1, -1, 0, 1, 1, 1, 0, -1], DCt = [0, 1, 1, 1, 0, -1, -1, -1];
   // Verkehrstrennung (BUG-02, Dan): Zugende darin nur, wenn der letzte Schritt längs im Gebiet war
   const S1 = zustand(30, 40), z0 = G.reichweite(S1, 0, 8, false), z1 = G.reichweite(S1, 0, 8, false, opt(4));
   {
     const M1 = G.zugModell(S1, 0, 8, false, opt(4)), l0 = { r: 30, c: 40, h: null, L: 0, d: 0 };
     const imVtg = z1.filter(k => I.vtg(...art(k)));
     const alleLaengs = imVtg.every(k => { const w = M1.weg(l0, k), e = w[w.length - 1], v = w.length > 1 ? w[w.length - 2] : l0;
-      return I.vtg(v.r, v.c) && I.vtg(e.r, e.c).laengs.includes(e.h); });
+      return I.vtg(e.r, e.c).laengs.includes(e.h); });
     ok(z0.some(k => I.vtg(...art(k))) && imVtg.length > 0 && alleLaengs, `BUG-02: Zugende im VTG nur nach längs (${imVtg.length} Felder, alle mit letztem Schritt längs)`);
+  }
+  { // COORDINATOR (Nachtprüfung): Längsschritt von aussen ins Gebiet zählt als längs. h31 v4 (r37 c33) NO → h32 v5 (r36 c34)
+    const S2 = zustand(37, 33), M2 = G.zugModell(S2, 0, 3, false, opt(3)), l = M2.weiter({ r: 37, c: 33, h: null, L: 0, d: 0 }, 1);
+    ok(!I.vtg(37, 33) && I.vtg(36, 34) && I.vtg(36, 34).laengs.includes(1) && l && M2.endeOk(l, { r: 37, c: 33 }), 'VTG: Längsschritt NO von aussen nach h32 v5 ist ein gültiges Zugende');
+    const q = I.vtg(36, 34).quer.find(h => { const x = M2.weiter({ r: 36 - DRt[h], c: 34 - DCt[h], h: null, L: 0, d: 0 }, h); return x && !I.vtg(36 - DRt[h], 34 - DCt[h]); });
+    if (q != null) { const S3 = zustand(36 - DRt[q], 34 - DCt[q]), M3 = G.zugModell(S3, 0, 3, false, opt(3)), x = M3.weiter({ r: 36 - DRt[q], c: 34 - DCt[q], h: null, L: 0, d: 0 }, q);
+      ok(!x || !M3.endeOk(x, { r: 36 - DRt[q], c: 34 - DCt[q] }), 'VTG: Querschritt von aussen hinein bleibt kein Zugende'); }
   }
   // Sperrlinie: gerader Wurf kreuzt nicht, ungerader schon
   // eine Brückenkante mit zwei normalen Wasserfeldern suchen; Wind so, dass der Schritt erlaubt ist
@@ -575,9 +583,20 @@ ok(W.skipper.every(sk => G.hafenAuf(sk.pos.r, sk.pos.c)), 'nach Sturm liegen all
   X = P.anwenden(mit('009', 6, wasser), { typ: 'karte', von: 'plan' }); X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
   ok(X.skipper[0].pos.r === wasser.r + 2 && X.skipper[0].pos.c === wasser.c, 'Strom ohne Ziehen: vom Liegeplatz 2 nach Süd versetzt');
   X = mit('009', 6, land); X = P.anwenden(X, { typ: 'karte', von: 'plan' });
-  if (X.zug.phase === 'ziehen') { X = P.anwenden(X, { typ: 'fertig', von: 'plan' });
-    ok(X.skipper[0].pos.r === land.r && X.skipper[0].pos.c === land.c && X.skipper[0].aussetzen === 0, 'Strom ohne Ziehen auf Land: Yacht bleibt liegen, kein Aussetzen'); }
+  if (X.zug.phase === 'ziehen') { ok(P.liegenVerboten(X), 'Strom, Versetzung vom Liegeplatz auf Land: Liegenbleiben verboten');
+    const Z = P.anwenden(X, { typ: 'fertig', von: 'plan' });
+    ok(Z.aktiv === 0 && Z.zug.phase === 'ziehen' && Z.skipper[0].pos.r === land.r && Z.skipper[0].pos.c === land.c, 'Strom ohne Ziehen auf Land: „Liegen bleiben“ wird abgelehnt, der Zug bleibt offen');
+    const Z2 = P.anwenden(X, { typ: 'segeln', von: 'plan' }); ok(Z2.aktiv === 0 && Z2.zug.phase === 'ziehen', 'Strom ohne Ziehen auf Land: „Liegen bleiben“ über segeln ebenso abgelehnt'); }
   else ok(X.zug.phase === 'nichts', 'Strom ohne Ziehen auf Land: kein gültiges Ziel, aussetzen wie bisher');
+  { // Nachtprüfung: h48 v11 (r30 c50), Strom Süd: 1 Feld südlich Wasser, 2 Felder Land
+    const p0 = { r: 30, c: 50 };
+    if (G.befahrbar(30, 50) && G.befahrbar(31, 50) && !G.befahrbar(32, 50)) {
+      let W = P.anwenden(mit('009', 6, p0), { typ: 'karte', von: 'plan' });
+      if (W.zug.phase === 'ziehen') {
+        ok(P.liegenVerboten(W) && W.zug.ziele.length > 0, 'h48 v11 Strom S: Liegenbleiben verboten, es gibt gültige Ziele');
+        W = P.anwenden(W, { typ: 'fertig', von: 'plan' }); ok(W.aktiv === 0 && W.skipper[0].pos.r === 30 && W.skipper[0].aussetzen === 0, 'h48 v11 Strom S: Liegen bleiben abgelehnt');
+      } else ok(W.zug.phase === 'nichts', 'h48 v11 Strom S: ohne gültiges Ziel aussetzen');
+    } else ok(false, 'h48 v11: Feldlage wie in der Nachtprüfung erwartet (Wasser, Wasser, Land)'); }
   // Strom ohne Ziehen im Hafen: liegen bleiben
   const kiel = G.hafenNach('Kiel');
   X = P.anwenden(mit('009', 6, { r: kiel.r, c: kiel.c }), { typ: 'karte', von: 'plan' });

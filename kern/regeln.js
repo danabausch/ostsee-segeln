@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220032250';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220035036';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const B = window.BOARD;
   const R = B.rows, C = B.cols;
@@ -316,7 +316,10 @@
     function endeImVtgOk(l) {
       if (!streng || !(feld(l.r, l.c) === 'T' || vtg(l.r, l.c))) return true;
       if (l.h == null) return false;
-      return laengsIm(l.r - DR[l.h], l.c - DC[l.h], l.h, l.r, l.c);
+      // COORDINATOR (Nachtprüfung): Ein Längsschritt von aussen ins Gebiet zählt fürs Zugende als längs. Es reicht,
+      // dass das Endfeld im Gebiet liegt und der letzte Schritt der Achse folgt. Die +2 (Entscheid 19) bleiben bei laengsIm.
+      const v = vtg(l.r, l.c);
+      return !!v && v.laengs.includes(l.h);
     }
     const endeOk = (l, start) => innerhalb(l) && endeImVtgOk(l) && feldOk(l.r, l.c, start || l);
     // Bucket-Dijkstra über (Feld, Kurs, L); vor merkt den Vorgänger für weg()
