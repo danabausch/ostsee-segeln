@@ -45,7 +45,9 @@
     window.confirm = () => true;   // FR-08: „Neues Spiel“ fragt nach; der Selbsttest bestätigt
     if (!$('.start')) klick('[data-aktion=neues-spiel]');
     await schlaf(200);
-    if (klick('[data-aktion=plan-weiter]')) { log('Planwahl: ' + ((window.OS.plaene.von(window.OS.plaene.aktiv.id) || {}).name)); await schlaf(100); }   // FR-12: erster Schritt
+    // FR-12: erster Schritt. Gewählt wird ?plan=… oder der Plan dieser Seite (gemerkte Wahl), wie bisher.
+    if ($('[data-aktion=plan-weiter]')) { const id = q.get('plan') || window.OS.plaene.aktiv.id; klick(`[data-aktion=planwahl][data-wert="${id}"]`); await schlaf(50);
+      klick('[data-aktion=plan-weiter]'); log('Planwahl: ' + ((window.OS.plaene.von(id) || {}).name)); await schlaf(100); }
     klick('[data-aktion=variante][data-wert=schnell]');
     if (q.get('ansicht') === 'c') klick('.start [data-aktion=ansicht][data-wert=c]');   // FR-10: Partie in Ansicht C (ohne Handy: Rückfall auf A am iPad)
     for (let n = 0; n < 10; n++) { [0, 1].forEach(i => klick(`[data-aktion=startwurf][data-wer="${i}"]`)); if (!$('[data-aktion=auslaufen]').disabled) break; await schlaf(50); }
@@ -89,7 +91,7 @@
       if (z.phase === 'ziehen' && !z.gezogen && z.ziele && z.ziele.length) {
         await schlaf(30);
         // gelben Punkt antippen, der dem nächsten Ziel am nächsten liegt und sichtbar ist
-        const sk = S.skipper[S.aktiv], zn = (P.naechstesZiel(sk) || { n: 'Kiel' }).n;
+        const sk = S.skipper[S.aktiv], zn = (P.naechstesZiel(sk) || { n: G.PLAN.ziel }).n;
         const punkte = [...document.querySelectorAll('#ebene .reich-punkt')];
         const hk = $('#handkante').getBoundingClientRect();
         let best = null, bd = 1e9;

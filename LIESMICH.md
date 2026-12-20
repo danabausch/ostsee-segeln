@@ -20,7 +20,7 @@ Der Mac ist nicht mehr nötig.
 
 ## Neues Spiel
 
-0. **Wo segelt ihr?** Zuerst wählt ihr den Plan, dann tippt ihr auf **Weiter: Skipper**. Spielbar ist vorerst nur die **Ostsee**. **Schottland** steht ausgegraut mit „in Vorbereitung“ da. Der Plan gehört zur Partie: Sie bleibt auch nach dem Neuladen auf ihrem Plan, und gekoppelte Handys bekommen ihn mit.
+0. **Wo segelt ihr?** Zuerst wählt ihr den Plan, dann tippt ihr auf **Weiter: Skipper**. Spielbar sind die **Ostsee** und **Schottland** (Start und Ziel Oban). Der Plan gehört zur Partie: Sie bleibt auch nach dem Neuladen auf ihrem Plan, und gekoppelte Handys bekommen ihn mit.
 1. Namen eintragen, Yachtfarbe wählen.
 2. Variante: **Normal** (10 Häfen, 2 Spi) oder **Schnell** (8 Häfen, 3 Spi). Für einen ersten Test ist Schnell gut.
 3. Sitzordnung: **Nebeneinander** (das Logbuch steht immer unten) oder **Gegenüber** (das Logbuch dreht sich zum Skipper, der dran ist; Skipper 2 sitzt oben).
@@ -99,7 +99,7 @@ Eine laufende Partie behält ihre Einstellung. Die Zugrichtungen (weisse Linien)
 Das Spiel auf dem iPad allein funktioniert immer. Die iPhones sind eine Zugabe. Auf echten Geräten ist das noch nicht ganz durchgetestet, besonders das Schütteln zum Würfeln und Ansicht C.
 
 1. **Auf jedem iPhone einmal mit Netz** **https://danabausch.github.io/ostsee-segeln/?hand** in Safari öffnen. Dann „Teilen → Zum Home-Bildschirm“ und die App von dort öffnen.
-2. **Unterwegs ohne WLAN:** Am iPad den persönlichen Hotspot einschalten und die iPhones in dieses WLAN holen.
+2. **Unterwegs ohne WLAN:** Ein drittes Gerät macht den Hotspot, iPad und iPhones sind dort alle Gäste. Mit dem iPad oder einem iPhone als Hotspot klappt die Kopplung in Safari nicht: Der Hotspot-Geber meldet nur seine Mobilfunk-Adresse (Messung 20.12.). Ohne Kopplung spielt ihr immer mit dem iPad allein (Hot-Seat).
 3. **iPad:** Zahnrad → **Handys koppeln**. Beim Skipper **Koppeln** tippen und die Kamera erlauben. Ein QR-Code erscheint.
 4. **iPhone:** **Code scannen** tippen, die Kamera erlauben und den QR auf dem iPad scannen. Das iPhone zeigt dann seinen eigenen Code. Diesen vor die Kamera des iPads halten.
 5. Auf dem iPad steht beim Skipper **verbunden**, und das iPhone zeigt sein Logbuch. Danach das Gleiche für den zweiten Skipper.
@@ -142,15 +142,19 @@ Ein Planpaket ist ein Spielbrett mit allem, was zum Ort gehört. Regeln, Würfel
 | `kartenHinweise` | Hinweistexte der Kartenfach-Karten mit Ortsbezug (039, 035) |
 | `umbenannt` | Alte Hafennamen → neue, für alte Spielstände |
 | `demo` | Routen, Positionen und letzter Hafen für die Szenen (`?szene=…`) |
+| `ohneOrt` | Kartennummern mit Ortsbezug, deren Ort das Paket noch nicht kennt: Sie kommen ins Kartenfach und wirken nicht |
+| `hv` | `{ h0 }` für die Feldnamen in der Prüfansicht (`?pruefen`): h = c − h0 + 1. Ostsee h0 = 3 (Standard), Schottland 0 |
 
 Das Raster hat dieselben Zeichen wie die Ostsee: `.` Wasser, `#` Land, `~` Untiefe, `H` Hafen, `R` Wartefeld, `F` Durchfahrt, `T` Verkehrstrennung. Die Wirkung der Ereigniskarten (Kartennummer → Aktion, `WIRKUNG` in `kern/spiel.js`) gilt für jeden Plan. Ein neues Paket braucht deshalb Karten mit denselben Nummern und Wirkungen.
 
-**Neues Paket anlegen (z. B. Schottland):**
-1. Daten erstellen und so laden, dass sie die Ostsee-Globalen nicht überschreiben, zum Beispiel `plaene/schottland/daten.js` mit `OS.plaene.daten_schottland = { BOARD: …, … }`. Das Paket nennt sie dann als `daten`.
-2. `plaene/schottland.js` ausfüllen und `bereit: true` setzen.
-3. Die Skripte in `index.html` nach `plaene/plaene.js` und vor `kern/regeln.js` einbinden, dann `sh app/werkzeuge/version.sh`. Der Service Worker nimmt neue Dateien unter `app/` von selbst in seine Liste.
-4. Bild und Karten unter `assets/` (zum Beispiel `assets/schottland/`).
-5. Probe: `node app/kern/tests/kern.test.js`, Selbsttest mit `?plan=schottland`.
+**Paket Schottland (FR-12 Stufe 3):** datengetrieben. `python3 app/werkzeuge/schottland-paket.py` erzeugt aus `plan/schottland/raster.json`, dem Planbild, den von Dan freigegebenen Kartentexten (`plan/schottland/karten/ereigniskarten-zusammenstellung.md`) und den Bildern `CHAT-GPT/Graphics/S-NNN.png` die Datei `plaene/schottland-daten.js` und die Bilder unter `assets/schottland/`. Es gilt die gestreckte Fassung, die Dan gewählt hat (Vorschau aus `schottland-vorschau-gestreckt.png`). Danach `sh app/werkzeuge/version.sh`. Die Durchfahrten (Kanal) leitet es aus dem Raster ab: zusammenhängende `F`-Felder mit den angrenzenden `R`-Feldern als Wartefeldern. Fehlt ein Kartenbild, zeigt die App `assets/schottland/karten/platzhalter.jpg`. Vorerst aus, bis Dan entscheidet: Gefahren und Sturmgebiete (Sturmwarnungen für ein Gebiet treffen niemanden, „alle“ gilt), Orte der Karten 035, 039 und 042.
+
+**Neues Paket anlegen:**
+1. Daten als eigene Datei laden, ohne die Ostsee-Globalen zu überschreiben (Vorbild `plaene/schottland-daten.js` mit `window.OS_PLANDATEN.<id>`). Das Paket gibt sie als `daten` weiter.
+2. `plaene/<id>.js` ausfüllen und `bereit: true` setzen.
+3. Die Skripte in `index.html` nach `plaene/ostsee.js` und vor `kern/regeln.js` einbinden, dann `sh app/werkzeuge/version.sh`. Der Service Worker nimmt neue Dateien unter `app/` von selbst in seine Liste.
+4. Bild und Karten unter `assets/<id>/`.
+5. Probe: `node app/kern/tests/kern.test.js`, Selbsttest mit `?plan=<id>`.
 
 ## Für Entwicklung und Design
 

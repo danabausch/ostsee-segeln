@@ -13,12 +13,13 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220150628';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220161552';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const PLAN = G.PLAN, ORTE = PLAN.orte || {}, START = PLAN.start, ZIEL = PLAN.ziel;   // FR-12: Planpaket
   const { C, RICHTUNG, DR, DC } = G;
   const KARTEN = window.EREIGNISKARTEN;
+  const OHNE_ORT = new Set(PLAN.ohneOrt || []);   // FR-12: ortsbezogene Karten, deren Ort das Paket noch nicht kennt (wirken nicht)
   // Dan, 2026-12-19 (Frage 9): „nächster Hafen“ heisst bei 003, 005, 036 und 043 der nächste Etappenhafen.
   const ETAPPE_TEXT = {
     '003': 'Beim Auslaufen aus dem nächsten Etappenhafen gewürfelte Augenzahl verdoppeln.',
@@ -199,6 +200,7 @@
       case 'ausweichen': return `Du ziehst ${punkteText(S, 6)}. Danach weichst du 3 Felder um 90° nach Backbord oder Steuerbord aus (ohne Wind). Ziehe so, dass das Ausweichen auf Wasser endet.`;
       case 'streichen': { const z = naechstesZiel(sk); return z ? `${z.n} wird aus der Route gestrichen. Die 6 verfällt.` : 'Keine Etappe offen. Die 6 verfällt.'; }
       case 'merken': {
+        if (OHNE_ORT.has(nr)) return 'Die Karte kommt in dein Kartenfach. Ihr Ort ist auf diesem Plan noch offen, sie wirkt noch nicht. Die 6 verfällt.';
         const wann = { '003': 'Beim Auslaufen aus dem nächsten Etappenhafen zählt der Wurf doppelt.', '005': 'Im nächsten Etappenhafen setzt du 1× aus.',
           '036': 'Im nächsten Etappenhafen setzt du 1× aus.', '039': (PLAN.kartenHinweise || {})['039'] || '',
           '043': 'Im nächsten Etappenhafen ziehst du 2 neue Hafenkarten und kannst bis zu 2 Etappen tauschen.',
@@ -704,7 +706,7 @@
   /* Nyhavn (042): København statt einer offenen Etappe aufnehmen. */
   function nyhavn(S, i, zeile) {
     const sk = S.skipper[i];
-    if (!sk.gehalten.includes('042') || sk.route.some(x => x.n === ORTE.nyhavn) || !sk.route[zeile] || sk.route[zeile].erreicht) return;
+    if (!ORTE.nyhavn || !sk.gehalten.includes('042') || sk.route.some(x => x.n === ORTE.nyhavn) || !sk.route[zeile] || sk.route[zeile].erreicht) return;
     const alt = sk.route[zeile].n;
     sk.route[zeile] = { n: ORTE.nyhavn, erreicht: false };
     S.hafenStapel = S.hafenStapel.filter(x => x !== ORTE.nyhavn).concat([alt]);

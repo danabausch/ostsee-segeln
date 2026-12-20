@@ -3,7 +3,7 @@
    Strategie: zuerst das Netz (kurze Frist), sonst der Speicher. Zu Hause im WLAN kommt so immer der
    aktuelle Stand, im Zug ohne Verbindung zur Quelle alles aus dem Speicher. Jede erfolgreiche Antwort
    aktualisiert den Speicher. Die Dateiliste erzeugt werkzeuge/version.sh. */
-const VERSION = '20261220150628';
+const VERSION = '20261220161552';
 const SPEICHER = 'ostsee-segeln-' + VERSION;
 const DATEIEN = [
   './',
@@ -71,6 +71,25 @@ const DATEIEN = [
   'assets/karten/042.jpg',
   'assets/karten/043.jpg',
   'assets/karten/044.jpg',
+  'assets/schottland/karten/001.jpg',
+  'assets/schottland/karten/002.jpg',
+  'assets/schottland/karten/003.jpg',
+  'assets/schottland/karten/004.jpg',
+  'assets/schottland/karten/005.jpg',
+  'assets/schottland/karten/006.jpg',
+  'assets/schottland/karten/007.jpg',
+  'assets/schottland/karten/008.jpg',
+  'assets/schottland/karten/009.jpg',
+  'assets/schottland/karten/010.jpg',
+  'assets/schottland/karten/011.jpg',
+  'assets/schottland/karten/012.jpg',
+  'assets/schottland/karten/016.jpg',
+  'assets/schottland/karten/018.jpg',
+  'assets/schottland/karten/033.jpg',
+  'assets/schottland/karten/platzhalter.jpg',
+  'assets/schottland/spielplan.jpg',
+  'assets/schottland/spielplan.svg',
+  'assets/schottland/vorschau.jpg',
   'assets/spielplan.jpg',
   'assets/spielplan.svg',
   'assets/windrose-dunkel.svg',
@@ -79,6 +98,7 @@ const DATEIEN = [
   'data.js',
   'fonts.css',
   'index.html',
+  'kern/nativ.js',
   'kern/regeln.js',
   'kern/sdp.js',
   'kern/sitzung.js',
@@ -93,6 +113,7 @@ const DATEIEN = [
   'offline.js',
   'plaene/ostsee.js',
   'plaene/plaene.js',
+  'plaene/schottland-daten.js',
   'plaene/schottland.js',
   'pruef-erledigt.js',
   'pruef-konflikte.js',

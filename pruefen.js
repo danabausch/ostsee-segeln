@@ -70,7 +70,8 @@
   const schicht = { typen: true, haefen: true, sturm: false, orte: false, sonder: q.has('sonder'), raster: true, richtungen: false, kommentare: true, konflikte: false };
   // Orientierung für die Zusammenarbeit mit Dan: h1… von links nach rechts, v1… von unten nach oben.
   // Spalten 0–2 liegen links ausserhalb des Planbilds, darum beginnt h1 bei Spalte 3.
-  const H0 = 3, hNr = c => c - H0 + 1, vNr = r => R - r;
+  // FR-12: Planpakete können das anders festlegen (hv.h0, Schottland: h = c + 1).
+  const HV = (G.PLAN && G.PLAN.hv) || {}, H0 = HV.h0 != null ? HV.h0 : 3, hNr = c => c - H0 + 1, vNr = r => R - r;
   let ebene = null, leiste = null, api = null, gewaehlt = null, masse = null;
 
   function baue(planEl) {

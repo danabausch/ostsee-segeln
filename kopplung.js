@@ -87,7 +87,8 @@
       const zeilen = n.map((name, i) => {
         const z = t.zustand(i);
         return `<li class="kopplung-zeile" data-zustand="${z}"><b>${esc(name)}</b><span>${STATUS[z] || z}</span>
-          ${z === 'frei' || z === 'getrennt' ? `<button type="button" class="knopf knopf-gelb" data-koppeln="${i}">${z === 'frei' ? 'Koppeln' : 'Neu koppeln'}</button>` : ''}
+          ${(z === 'frei' || z === 'getrennt') && !t.nativ ? `<button type="button" class="knopf knopf-gelb" data-koppeln="${i}">${z === 'frei' ? 'Koppeln' : 'Neu koppeln'}</button>` : ''}
+          ${(z === 'frei' || z === 'getrennt') && t.nativ && t.qr ? `<button type="button" class="knopf knopf-hell" data-koppeln="${i}">Mit QR-Code</button>` : ''}
           ${z !== 'frei' ? `<button type="button" class="knopf knopf-hell" data-trennen="${i}">Trennen</button>` : ''}</li>`;
       }).join('');
       const bereich = el.querySelector('.kopplung-ablauf');
@@ -98,7 +99,7 @@
     }
     el.innerHTML = `<div class="kopplung-blatt">
         <div class="kopplung-kopf"><h2>Handys koppeln</h2><button type="button" class="knopf knopf-hell" data-zu>Fertig</button></div>
-        <p class="kopplung-hinweis">Auf jedem iPhone die Spieladresse mit <b>?hand</b> am Ende öffnen (am besten vom Home-Bildschirm). Dann hier beim Namen <b>Koppeln</b> tippen und auf dem iPhone <b>Code scannen</b>. Das iPad muss danach wach und diese Seite offen bleiben.</p>
+        ${t.nativ ? `<p class="kopplung-hinweis">Die iPhones verbinden sich direkt mit diesem iPad, ohne WLAN-Netz und ohne Hotspot. Auf jedem iPhone die App <b>Ostsee-Segeln</b> öffnen, <b>Verbinden</b> tippen und den eigenen Namen wählen. Bluetooth und WLAN müssen eingeschaltet sein, Flugmodus ist erlaubt. Gesperrte iPhones verbinden sich von selbst wieder.</p>${t.qr ? '<p class="kopplung-hinweis">Ein iPhone ohne App koppelt ihr wie bisher mit <b>Mit QR-Code</b> (nur im gleichen WLAN).</p>' : ''}` : `<p class="kopplung-hinweis">Auf jedem iPhone die Spieladresse mit <b>?hand</b> am Ende öffnen (am besten vom Home-Bildschirm). Dann hier beim Namen <b>Koppeln</b> tippen und auf dem iPhone <b>Code scannen</b>. Das iPad muss danach wach und diese Seite offen bleiben.</p>`}
         <ul class="kopplung-liste"></ul>
         <div class="kopplung-ablauf"></div>
         <p class="kopplung-fehler" role="alert"></p>
@@ -165,24 +166,27 @@
           <video class="kopplung-video" playsinline muted hidden></video>
           <details class="kopplung-hand"><summary>Ohne Kamera: Code einfügen</summary><textarea rows="3" placeholder="S1~o~…"></textarea><button type="button" class="knopf knopf-hell" data-einfuegen>Übernehmen</button></details>
           <p class="kopplung-fehler" role="alert">${esc(fehler)}</p>
-          <div class="knoepfe">${antwortCode ? '<button type="button" class="knopf knopf-hell" data-neu>Nochmal scannen</button>' : '<button type="button" class="knopf knopf-gelb" data-scannen>Code scannen</button>'}${OS.bewegungNoetig && OS.bewegungNoetig() ? '<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>' : ''}</div>
+          <div class="knoepfe">${antwortCode ? '<button type="button" class="knopf knopf-hell" data-neu>Nochmal scannen</button>' : '<button type="button" class="knopf knopf-gelb" data-scannen>Code scannen</button>'}${t.nativ ? '<button type="button" class="knopf knopf-hell" data-nativ>Zurück zur Direktverbindung</button>' : ''}${OS.bewegungNoetig && OS.bewegungNoetig() ? '<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>' : ''}</div>
         </section></div>`;
     }
     let letzterZ = null;
     /* immer = true: ein neuer Spielstand ist da. Sonst nur bei geändertem Verbindungszustand zeichnen. */
+    /* Spiel zeigen; bei Unterbruch ein Hinweis oben */
+    function spielZeigen(hinweis) {
+      if (laeuft) { laeuft.stopp(); laeuft = null; }
+      antwortCode = null;
+      zeichneSpiel();
+      let band = el.querySelector('.kopplung-band');
+      if (hinweis) { if (!band) { band = document.createElement('div'); band.className = 'kopplung-band'; band.setAttribute('role', 'status'); el.prepend(band); } band.textContent = hinweis; }
+      else if (band) band.remove();
+    }
     function zeichnen(immer) {
+      if (t.nativ && t.modus() === 'nativ') return zeichnenNativ(immer);
       const z = t.zustand();
       if (!immer && z === letzterZ) return;
       letzterZ = z;
       if (z === 'verbunden' || (t.gekoppelt() && z !== 'neu koppeln' && z !== 'frei' && !antwortCode && z !== 'koppelt')) {
-        // Spiel zeigen; bei Unterbruch ein Hinweis oben
-        if (laeuft) { laeuft.stopp(); laeuft = null; }
-        antwortCode = null;
-        zeichneSpiel();
-        const hinweis = STATUS[z];
-        let band = el.querySelector('.kopplung-band');
-        if (hinweis) { if (!band) { band = document.createElement('div'); band.className = 'kopplung-band'; band.setAttribute('role', 'status'); el.prepend(band); } band.textContent = hinweis; }
-        else if (band) band.remove();
+        spielZeigen(STATUS[z]);
         return;
       }
       if (el.querySelector('.kopplung-hand-ansicht') && (laeuft || antwortCode)) {
@@ -191,6 +195,49 @@
       }
       el.innerHTML = ansicht();
       if (antwortCode) zeigeAntwort();
+    }
+    /* In der iOS-App: Direktverbindung ohne QR (kern/nativ.js). iPad suchen → verbinden → Namen wählen. */
+    const STATUS_NATIV = { verbunden: '', verbindet: 'Verbindung unterbrochen, verbinde neu …', getrennt: 'Verbindung unterbrochen, suche das iPad …' };
+    let letzteNativ = '';
+    function ansichtNativ(z) {
+      const knoepfe = [];
+      let text = '', titel = 'Mit dem iPad verbinden';
+      if (z === 'waehlen') {
+        titel = 'Wer bist du?';
+        const namen = t.namen(), belegt = t.belegt();
+        text = namen.length ? 'Tippe auf deinen Namen. Das iPad merkt sich, welches iPhone zu wem gehört. Wählst du einen belegten Namen, gibt das andere iPhone ihn ab.' : 'Verbunden. Sobald auf dem iPad die Partie läuft, wählst du hier deinen Namen.';
+        namen.forEach((n, i) => knoepfe.push(`<button type="button" class="knopf ${belegt.includes(i) ? 'knopf-hell' : 'knopf-gelb'}" data-waehle="${i}">${esc(n)}${belegt.includes(i) ? ' · belegt' : ''}</button>`));
+      } else if (z === 'koppelt' || z === 'verbindet') {
+        text = 'Verbinde mit dem iPad …';
+      } else {
+        const ipads = t.ipads();
+        text = ipads.length ? 'iPad gefunden. Tippe auf Verbinden.'
+          : 'Suche das iPad … Auf dem iPad die App Ostsee-Segeln öffnen. Bluetooth und WLAN eingeschaltet lassen, ein Netz braucht es nicht.';
+        ipads.forEach(p => knoepfe.push(`<button type="button" class="knopf knopf-gelb" data-verbinden="${esc(p.peer)}">Verbinden mit ${esc(p.name)}</button>`));
+      }
+      if (z !== 'waehlen' && t.qr) knoepfe.push('<button type="button" class="knopf knopf-hell" data-qr>iPad ohne App: mit QR-Code koppeln</button>');
+      if (OS.bewegungNoetig && OS.bewegungNoetig()) knoepfe.push('<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>');
+      return `<div class="kopplung-hand-ansicht" data-nativ-zustand="${z}">
+        <div class="lb-kopf"><span class="wer"><b>Ostsee-Segeln</b> · Handy</span></div>
+        <section class="steuerstand"><h2>${titel}</h2>
+          <p class="zeile">${text}</p>
+          <p class="kopplung-fehler" role="alert">${esc(fehler)}</p>
+          <div class="knoepfe">${knoepfe.join('')}</div>
+        </section></div>`;
+    }
+    function zeichnenNativ(immer) {
+      const z = t.zustand();
+      if (t.skipper() != null && STATUS_NATIV[z] != null) {
+        letzteNativ = '';
+        if (!immer && z === letzterZ && !el.querySelector('.kopplung-hand-ansicht')) return;
+        letzterZ = z;
+        spielZeigen(STATUS_NATIV[z]);
+        return;
+      }
+      const schluessel = [z, JSON.stringify(t.ipads()), t.namen().join('|'), t.belegt().join(), fehler].join('~');
+      if (schluessel === letzteNativ && el.querySelector('.kopplung-hand-ansicht')) return;
+      letzteNativ = schluessel; letzterZ = z;
+      el.innerHTML = ansichtNativ(z);
     }
     function zeigeAntwort() {
       const platz = el.querySelector('.kopplung-qr-platz');
@@ -218,6 +265,10 @@
       if (b.hasAttribute('data-scannen')) scannen();
       else if (b.hasAttribute('data-neu')) { antwortCode = null; scannen(); }
       else if (b.hasAttribute('data-einfuegen')) angebot(el.querySelector('textarea').value);
+      else if (b.dataset.verbinden != null) t.verbindenMit(b.dataset.verbinden);
+      else if (b.dataset.waehle != null) t.waehle(+b.dataset.waehle);
+      else if (b.hasAttribute('data-qr')) { t.modus('rtc'); letzterZ = null; zeichnen(true); }
+      else if (b.hasAttribute('data-nativ')) { if (laeuft) { laeuft.stopp(); laeuft = null; } antwortCode = null; t.modus('nativ'); letzteNativ = ''; zeichnen(true); }
     });
     if (PENDEL) PENDEL.addEventListener('message', e => { if (!antwortCode && t.zustand() !== 'verbunden' && String(e.data).split('~')[1] === 'o') angebot(e.data); });
     t.beiStatus(() => zeichnen());

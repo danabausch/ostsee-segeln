@@ -2,7 +2,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const app = path.join(__dirname, '../../');
 const ctx = { console, queueMicrotask, JSON, Math, Date }; ctx.window = ctx; vm.createContext(ctx);
-for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'richtungen.js', 'plaene/plaene.js', 'plaene/ostsee.js', 'plaene/schottland.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), ctx, { filename: f });
+for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'richtungen.js', 'plaene/plaene.js', 'plaene/ostsee.js', 'plaene/schottland-daten.js', 'plaene/schottland.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), ctx, { filename: f });
 const { OS } = ctx, G = OS.regeln, P = OS.spiel;
 // FR-05: Karten liegen erst auf dem Stapel (Phasen kartenstapel/windstapel). Die älteren Tests ziehen sie
 // sofort; die FR-05-Tests unten benutzen anwendenRoh und prüfen die Stapel-Phasen selbst.
@@ -898,10 +898,48 @@ for (const seed of [1, 2, 3, 4, 5]) {
 }
 // FR-12: Planpakete. Die Ostsee ist das erste Paket, Schottland ist registriert, aber noch nicht spielbar.
 ok(OS.plaene.aktiv.id === 'ostsee' && G.PLAN === OS.plaene.aktiv && P.PLAN === G.PLAN, 'FR-12: Ostsee ist der aktive Plan');
-ok(OS.plaene.liste.map(p => p.id).join(',') === 'ostsee,schottland' && OS.plaene.spielbar('ostsee') && !OS.plaene.spielbar('schottland'), 'FR-12: Ostsee spielbar, Schottland in Vorbereitung');
+ok(OS.plaene.liste.map(p => p.id).join(',') === 'ostsee,schottland' && OS.plaene.spielbar('ostsee') && OS.plaene.spielbar('schottland') && OS.plaene.aktiv.id === 'ostsee', 'FR-12: Ostsee und Schottland spielbar, ohne Wahl gilt die Ostsee');
 ok(P.neuePartie({ seed: 5 }).plan === 'ostsee', 'FR-12: neue Partie trägt plan = ostsee');
 { const alt = P.neuePartie({ seed: 5 }); delete alt.plan; ok(P.aufwerten(alt).plan === 'ostsee', 'FR-12: alter Spielstand ohne Plan wird zur Ostsee'); }
 ok(P.WINDKARTEN.length === 22 && P.WINDKARTEN.filter(k => k.sturm).length === 7 && P.WINDKARTEN[21].id === 21, 'FR-12: 22 Windkarten aus dem Paket, 7 Sturmwarnungen');
 ok(G.STURM_VON_KARTE['Kieler Bucht'] === 'kieler-bucht' && G.STURM_VON_KARTE.alle === 'alle', 'FR-12: Sturmkarten → Gebiete aus dem Paket');
+// FR-12 Stufe 3: Planpaket Schottland in einem eigenen Kontext (je Seite ein Plan), Wahl über den Merker
+{ const store = { 'ostsee-segeln.plan': 'schottland' }, sx = { console, queueMicrotask, JSON, Math, Date, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } } };
+  sx.window = sx; vm.createContext(sx);
+  for (const f of ['data.js', 'sonderfelder.js', 'sturmgebiete.js', 'richtungen.js', 'plaene/plaene.js', 'plaene/ostsee.js', 'plaene/schottland-daten.js', 'plaene/schottland.js', 'kern/regeln.js', 'kern/spiel.js']) vm.runInContext(fs.readFileSync(app + f, 'utf8'), sx, { filename: f });
+  const G2 = sx.OS.regeln, P2 = sx.OS.spiel;
+  ok(G2.PLAN.id === 'schottland' && G2.C === 57 && G2.R === 41 && G2.HAFEN.length === 27 && sx.STURMGEBIETE.length === 0, 'Schottland: Raster 57 × 41, 27 Häfen, keine Sturmgebiete');
+  const X = P2.neuePartie({ seed: 4, streng: true });
+  ok(X.plan === 'schottland' && X.skipper.every(sk => G2.imHafen(sk.pos, 'Oban') && sk.route.length === 10 && !sk.route.some(x => x.n === 'Oban')), 'Schottland: Start in Oban, 10 Etappen ohne Oban');
+  ok(P2.WINDKARTEN.length === 22 && P2.ereigniskarte('012').titel === 'Schleuse in Fort Augustus' && sx.EREIGNISKARTEN.length === 44, 'Schottland: Ostsee-Windkarten, 44 Schottland-Ereigniskarten');
+  { const DF = G2.SF().D.durchfahrten;   // aus dem Raster abgeleitet (Koordinaten wechseln mit der Fassung)
+    ok(DF.map(d => d.name).join(',') === 'Schleuse Inverness,Schleuse Fort William' && DF.every(d => d.wartefelder.length === 2 && d.wartefelder.every(([r, c]) => G2.wartefeld(r, c) === d) && d.felder.every(([r, c]) => G2.imDurchgang(r, c) === d)), 'Schottland: Kanal mit je 2 Wartefeldern (Inverness, Fort William)'); }
+  // Ortsbezogene Karte ohne Ort: ins Fach, keine Nyhavn-Aktion, keine Belt-Passage
+  let K = P2.neuePartie({ seed: 4, streng: true }); K.karteStapel = ['042'].concat(K.karteStapel.filter(n => n !== '042'));
+  K = P2.anwenden(K, { typ: 'wuerfeln', von: 'plan', vorgabe: 6 }); K = P2.anwenden(K, { typ: 'karte_ziehen', von: 'plan' });
+  const wt = P2.wirkungText(K, K.zug.wirkung); K = P2.anwenden(K, { typ: 'karte', von: 'plan' });
+  const sk = K.skipper[K.aktiv], vor = JSON.stringify(sk.route);
+  const N = P2.anwenden(K, { typ: 'nyhavn', von: 'plan', skipper: K.aktiv, zeile: 0 });
+  ok(sk.gehalten.includes('042') && /wirkt noch nicht/.test(wt) && !/undefined/.test(wt) && JSON.stringify(N.skipper[N.aktiv].route) === vor, 'Schottland: 042 ohne Ort kommt ins Fach und wirkt nicht');
+  // Eine ganze Partie bis zum Sieg (gelbe Punkte zum nächsten Ziel)
+  let Y = P2.neuePartie({ seed: 9, streng: true, variante: 'schnell' }), n = 0;
+  const fz = k => ({ r: (k / G2.C) | 0, c: k % G2.C });
+  while (n++ < 6000 && Y.zug.phase !== 'sieg') {
+    const z = Y.zug, s = Y.skipper[Y.aktiv], tu = a => { const T = P2.anwenden(Y, Object.assign({ von: 'plan' }, a)); if (T !== Y && JSON.stringify(T) !== JSON.stringify(Y)) { Y = T; return true; } return false; };
+    if (Y.sturm && Y.sturm.wahl && Y.sturm.wahl.length && tu({ typ: 'sturm_hafen', skipper: Y.sturm.wahl[0].i, hafen: Y.sturm.wahl[0].haefen[0] })) continue;
+    if (z.phase === 'start' && tu({ typ: 'wuerfeln' })) continue;
+    if ((z.phase === 'kartenstapel' || z.phase === 'windstapel') && tu({ typ: 'karte_ziehen' })) continue;
+    if (z.phase === 'karte') { const nh = G2.naechsteHaefen({ r: s.pos.r, c: s.pos.c }, true); if ([undefined, 'backbord', 'steuerbord'].concat(nh ? nh.haefen : []).some(w => tu({ typ: 'karte', wahl: w }))) continue; }
+    if (z.phase === 'ausweichen' && (tu({ typ: 'ausweichen', seite: 'backbord' }) || tu({ typ: 'ausweichen', seite: 'steuerbord' }))) continue;
+    if ((z.phase === 'warten' || z.phase === 'wartewahl') && tu({ typ: 'warten', nach: z.warten })) continue;
+    if (z.phase === 'ziehen' && !z.gezogen && z.ziele && z.ziele.length) {
+      const zn = (P2.naechstesZiel(s) || { n: 'Oban' }).n; const dz = G2.distanzen(G2.hafenNach(zn), true), weit = k => { const d = dz[k]; return d == null || d < 0 ? 1e9 : d; };   // Distanz vom Ziel aus (symmetrisch genug für den Bot)
+      const best = z.ziele.slice().sort((a, b) => weit(a) - weit(b));
+      if (best.some(k => tu({ typ: 'setzen', r: fz(k).r, c: fz(k).c }))) continue;
+    }
+    if (tu({ typ: 'fertig' }) || tu({ typ: 'segeln' }) || tu({ typ: 'los' })) continue;
+    break;
+  }
+  ok(Y.zug.phase === 'sieg' && G2.imHafen(Y.skipper[Y.aktiv].pos, 'Oban'), `Schottland: Partie bis zum Sieg in Oban (Runde ${Y.runde}, Phase ${Y.zug.phase})`); }
 process.exitCode = fehler ? 1 : 0;
 console.log(fehler ? `${fehler} Fehler` : 'alle Tests grün');

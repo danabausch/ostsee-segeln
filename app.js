@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220150628';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220161552';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const PLAN = G.PLAN, ZIEL = PLAN.ziel, ORTE = PLAN.orte || {};   // FR-12: Planpaket dieser Seite (plaene/)
@@ -62,7 +62,10 @@
       rtcPlan = RTC ? OS.transport.webrtcPlan() : null;
       const t = rtcPlan ? OS.transport.mehrere([OS.transport.broadcast(), rtcPlan]) : OS.transport.broadcast();
       // Ältere Partien ohne strenge Regeln: beim Laden streng, ausser bewusst locker gestartet oder die Seite läuft mit ?locker
-      const gespeichert = OS.sitzung.laden();
+      let gespeichert = OS.sitzung.laden();
+      // FR-12: ?plan=… erzwingt den Plan dieser Seite. Eine gespeicherte Partie eines anderen Plans gilt dann nicht
+      // (sonst lädt die Seite für diesen Plan neu, und ?plan holt wieder den anderen: Schleife).
+      if (gespeichert && q.get('plan') && gespeichert.plan && gespeichert.plan !== PLAN.id) gespeichert = null;
       if (gespeichert && !gespeichert.streng && !gespeichert.locker && !q.has('locker')) gespeichert.streng = true;
       planSitzung = OS.sitzung.plan(t, gespeichert);
     }
@@ -822,7 +825,12 @@
   let planWechsel = false;
   function planFremd(Z) {
     if (!Z || !Z.plan || Z.plan === PLAN.id) return false;
-    if (!planWechsel && OS.plaene.spielbar(Z.plan)) { planWechsel = true; OS.plaene.merken(Z.plan); location.reload(); }
+    // Nicht neu laden, wenn ?plan den Plan erzwingt oder diese Seite gerade erst für diesen Plan neu geladen wurde (keine Schleife)
+    const marke = 'ostsee-segeln.planwechsel', vor = JSON.parse(sessionStorage.getItem(marke) || 'null');
+    const eben = vor && vor.plan === Z.plan && Date.now() - vor.zeit < 10000;
+    if (!planWechsel && !q.get('plan') && !eben && OS.plaene.spielbar(Z.plan)) {
+      planWechsel = true; OS.plaene.merken(Z.plan); sessionStorage.setItem(marke, JSON.stringify({ plan: Z.plan, zeit: Date.now() })); location.reload();
+    }
     return true;
   }
   function renderIpad(neu, frei) {
@@ -1545,7 +1553,9 @@
     });
     const optionen = { skipper, variante: w.variante, sitz: w.sitz, beginnt, seed: q.has('seed') ? +q.get('seed') : undefined, streng: !q.has('locker'), locker: q.has('locker'), ansicht: w.ansicht === 'c' ? 'c' : 'a' };
     if (w.plan !== PLAN.id && OS.plaene.spielbar(w.plan)) {   // FR-12: anderer Plan: merken, neu laden, dort auslaufen
-      sessionStorage.setItem(NEUSTART, JSON.stringify(optionen)); OS.plaene.merken(w.plan); location.reload(); return;
+      sessionStorage.setItem(NEUSTART, JSON.stringify(optionen)); OS.plaene.merken(w.plan);
+      if (q.get('plan')) { const u = new URL(location.href); u.searchParams.set('plan', w.plan); location.replace(u.href); } else location.reload();   // ?plan erzwingt sonst den alten Plan
+      return;
     }
     OS.plaene.merken(PLAN.id);
     startOffen = false; startWahl = null; siegVersteckt = false; wechsel = null; handManuell = null; fachKarte = null;
@@ -2113,22 +2123,26 @@
       if (!aufYacht && j < 0) return false;
       const amEnde = j >= 0 && j === k.pfad.length - 1, vor = f.kurs;
       if (aufYacht) { f.kurs = { basis: JSON.stringify(z.lauf) + S.zugNr, pfad: [], halt: '', wegpunkte: [], stand: planStand(z), vorher: planStand(z) }; fgKursZeichnen(i, fg); }
-      f.geste = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, bewegt: false, zeichnen: aufYacht || amEnde, aufYacht, vor };
+      f.geste = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, bewegt: false, zeichnen: aufYacht || amEnde, aufYacht, vor, t0: performance.now() };
       const eb = fg.querySelector('.fg-kurs-ebene'); if (j >= 0 && eb) { const m = fgMasse(fg), q = k.pfad[j]; f.halten = haltenRing(eb, querMitte(m, q.r, q.c), B.cell.w * m.PW, () => { f.halten = null; fgWegpunkt(i, fg, j); }); }
       return true;
     };
     const kursNachFinger = () => { const g = f.geste; if (!g || !g.bewegt || !g.zeichnen || !f.kurs) return; const p = zelle(g.cx, g.cy); kursNachZelle(f.kurs, p.fr, p.fc); fgKursZeichnen(i, fg); };
-    // Am Rand des Fernglases läuft die Karte mit, solange der Finger dort liegt (das Fernglas zeigt nur wenige Felder)
-    const randLauf = () => {
-      rand = null; const g = f.geste; if (!g || !g.bewegt || !g.zeichnen) return;
-      const { r } = skala(), RAND = 36, v = 7;
+    // Am Rand des Fernglases läuft die Karte mit, solange der Finger dort liegt (das Fernglas zeigt nur wenige Felder).
+    // FERNGLAS N1: nur, solange die Linie noch wachsen kann, und mit fester Geschwindigkeit pro Sekunde (nicht pro Frame).
+    const kannWachsen = () => { const k = f.kurs, z = S.zug; if (!k || k.halt) return false; const e = k.pfad[k.pfad.length - 1]; return !e || e.l.d - e.l.L < z.punkte; };
+    let randZeit = 0;
+    const randLauf = t => {
+      rand = null; const g = f.geste; if (!g || !g.bewegt || !g.zeichnen || !kannWachsen()) { randZeit = 0; return; }
+      const dt = randZeit && t ? Math.min(0.05, (t - randZeit) / 1000) : 1 / 60; randZeit = t || 0;
+      const { r } = skala(), RAND = 36, v = 420 * dt;   // 420 px/s
       const dx = g.cx < r.left + RAND ? v : g.cx > r.right - RAND ? -v : 0, dy = g.cy < r.top + RAND ? v : g.cy > r.bottom - RAND ? -v : 0;
       if (!dx && !dy) return;
       const k = fg._kam; fgKamera(fg, i, { s: k.s, tx: k.tx + dx, ty: k.ty + dy }); kursNachFinger();
-      rand = requestAnimationFrame(randLauf);
+      if (kannWachsen()) rand = requestAnimationFrame(randLauf); else randZeit = 0;
     };
     const kursAbbruch = () => {   // zweiter Finger: Linie bleibt, wie sie bis hier war
-      const g = f.geste; if (!g) return; f.geste = null; haltenStopp(); cancelAnimationFrame(rand); rand = null;
+      const g = f.geste; if (!g) return; f.geste = null; haltenStopp(); cancelAnimationFrame(rand); rand = null; randZeit = 0;
       if (g.bewegt) fgSenden(i); else if (g.aufYacht) f.kurs = g.vor;
       fgKursZeichnen(i, fg);
     };
@@ -2159,7 +2173,7 @@
       if (!zeiger.has(e.pointerId)) return;
       const g = f.geste;
       if (g && e.pointerId === g.id) {   // wie kursLos am iPad
-        zeiger.delete(e.pointerId); f.geste = null; cancelAnimationFrame(rand); rand = null;
+        zeiger.delete(e.pointerId); f.geste = null; cancelAnimationFrame(rand); rand = null; randZeit = 0;
         if (e.type === 'pointerup' && !g.bewegt) haltenStopp();   // zu früh losgelassen: kein Wegpunkt
         if (!g.bewegt && g.aufYacht) f.kurs = g.vor;   // nur getippt: der Kurs bleibt
         if (g.bewegt && f.kurs && !f.kurs.pfad.length) { if (f.kurs.halt) fgHinweis(el, f.kurs.halt); f.kurs = null; }   // kein Schritt möglich: Grund als Hinweis
@@ -2175,7 +2189,8 @@
     };
     plan.addEventListener('pointerup', los); plan.addEventListener('pointercancel', e => {
       // iOS schickt bei langem Druck ein pointercancel: das Halten läuft weiter (wie am iPad), Ziehen endet
-      const g = f.geste; if (g && e.pointerId === g.id && !g.bewegt) { zeiger.delete(e.pointerId); f.geste = null; if (g.aufYacht && !f.halten) f.kurs = g.vor; neu(); return; }
+      // FERNGLAS N2: Kommt das Cancel früh (unter 300 ms), war es kein langes Drücken: kein Wegpunkt
+      const g = f.geste; if (g && e.pointerId === g.id && !g.bewegt) { zeiger.delete(e.pointerId); f.geste = null; if (performance.now() - g.t0 < 300) haltenStopp(); if (g.aufYacht && !f.halten) f.kurs = g.vor; if (!f.halten) fgKursZeichnen(i, fg); neu(); return; }
       los(e);
     });
     plan.addEventListener('contextmenu', e => { if (fgLinie(i)) e.preventDefault(); });
@@ -2297,10 +2312,10 @@
   }
   function nyhavnHtml(i) {
     const sk = S.skipper[i];
-    if (!sk.gehalten.includes('042') || sk.route.some(x => x.n === 'København')) return '';
+    if (!ORTE.nyhavn || !sk.gehalten.includes('042') || sk.route.some(x => x.n === ORTE.nyhavn)) return '';   // FR-12: Ort aus dem Planpaket
     const offen = sk.route.map((x, j) => ({ x, j })).filter(o => !o.x.erreicht);
     if (!offen.length) return '';
-    return `<div class="angebot"><label class="angebot-zeile">Nyhavn: <b>København</b> statt
+    return `<div class="angebot"><label class="angebot-zeile">Nyhavn: <b>${esc(ORTE.nyhavn)}</b> statt
       <select data-nyhavn="${i}"><option value="">– noch nicht –</option>${offen.map(o => `<option value="${o.j}">${esc(o.x.n)}</option>`).join('')}</select></label></div>`;
   }
 
