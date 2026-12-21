@@ -85,16 +85,20 @@ html.becher-offen, html.becher-offen body { overflow: hidden; }
   background: #FFD42A; color: #0E2A47; font: 700 15px var(--ui, system-ui);
 }
 
-/* Spi am Becher: unten, weit weg vom Becher (Doppeltipp) und von den Schaltern oben rechts */
-.bo-spi { margin-top: 16px; display: flex; align-items: center; gap: 12px; }
+/* Spi am Becher: unten, weit weg vom Becher (Doppeltipp) und von den Schaltern oben rechts.
+   Dezent wie die Schalter oben rechts, Gelb nur als Akzent (Segel, Anzahl). */
+.bo-spi { margin-top: 16px; display: flex; align-items: center; }
 .bo-spi[hidden] { display: none; }
 .bo-spi-knopf {
-  height: 44px; padding: 0 20px; border: 0; border-radius: 12px;
-  background: #FFD42A; color: #0E2A47; font: 700 16px var(--ui, system-ui);
+  height: 40px; padding: 0 14px 0 10px; border: 0; border-radius: 10px;
+  display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(255, 255, 255, .1); color: rgba(211, 218, 255, .85);
+  font: 600 15px var(--ui, system-ui);
 }
-.bo-spi-knopf.hell { background: rgba(255, 255, 255, .14); color: #fff; }
-.bo-spi-zahl, .bo-spi-mast { font: 600 15px var(--ui, system-ui); color: rgba(211, 218, 255, .75); }
-.bo-spi-mast { color: #FFD42A; }
+.bo-spi-knopf small { font: 500 14px var(--ui, system-ui); color: rgba(211, 218, 255, .6); }
+.bo-spi-knopf small b { font-weight: 700; color: #FFD42A; }
+.bo-spi-segel { width: 20px; height: 20px; fill: none; stroke: #FFD42A; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bo-spi-knopf.am-mast .bo-spi-segel { fill: rgba(255, 212, 42, .35); }
 
 @media (prefers-reduced-motion: reduce) {
   .bo-becher.schlag { animation: none; }

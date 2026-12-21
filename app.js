@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261221014811';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261221021130';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const PLAN = G.PLAN, ZIEL = PLAN.ziel, ORTE = PLAN.orte || {};   // FR-12: Planpaket dieser Seite (plaene/)
@@ -1532,7 +1532,7 @@
     // Strenge Regeln (Stufe B) sind Standard (Entscheid COORDINATOR 2026-12-19); ?locker spielt ohne Sonderfelder-Prüfung
     const streng = q.has('locker') ? ' Ohne Prüfung der Sonderfelder (?locker).' : ` Mit Sonderfeldern: ${esc(gewaehlt.sonderfelder || 'Wartefelder und Durchfahrten')} werden geprüft.`;
     return `<section class="start" data-sitz="${w.sitz}" aria-label="Neues Spiel">
-      <div class="start-kopf"><h1>Neues Spiel<span>${esc(gewaehlt.name)}-Segeln · ${esc(gewaehlt.untertitel || '')}</span></h1>
+      <div class="start-kopf"><h1>Neues Spiel<span>Segeltörn · ${esc(gewaehlt.name)}${gewaehlt.untertitel ? ', ' + esc(gewaehlt.untertitel) : ''}</span></h1>
         ${planWahlListe().length < 2 ? '' : `<div class="wahl"><span>Plan</span><div class="segment"><button type="button" data-aktion="plan-zurueck" aria-pressed="true" aria-label="Plan ${esc(gewaehlt.name)} ändern">${esc(gewaehlt.name)}<small>ändern</small></button></div></div>`}
         <div class="wahl"><span>Variante</span><div class="segment">${seg('variante', 'normal', 'Normal<small>10 Häfen · 2 Spi</small>')}${seg('variante', 'schnell', 'Schnell<small>8 Häfen · 3 Spi</small>')}</div></div>
         <div class="wahl"><span>Sitzordnung</span><div class="segment">${seg('sitzwahl', 'neben', 'Nebeneinander')}${seg('sitzwahl', 'gegen', 'Gegenüber')}</div></div>
@@ -1778,8 +1778,8 @@
       if (!start || (!imSack && !sk.spiMast)) { box.hidden = true; box.innerHTML = ''; return; }
       box.hidden = false;
       const html = sk.spiMast
-        ? `<span class="bo-spi-mast">Spi am Mast ×2</span><button type="button" class="bo-spi-knopf hell" data-bo="spi-bergen">Spi bergen</button>`
-        : `<button type="button" class="bo-spi-knopf" data-bo="spi-setzen">Spi setzen</button><span class="bo-spi-zahl">${imSack} im Sack</span>`;
+        ? `<button type="button" class="bo-spi-knopf am-mast" data-bo="spi-bergen" aria-label="Spi am Mast, doppelt. Spi bergen"><svg class="bo-spi-segel" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18M7 4c6 1 10 6 10 12H7"/></svg>Spi bergen<small>am Mast ×2</small></button>`
+        : `<button type="button" class="bo-spi-knopf" data-bo="spi-setzen" aria-label="Spi setzen, ${imSack} im Sack"><svg class="bo-spi-segel" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18M7 4c6 1 10 6 10 12H7"/></svg>Spi setzen<small><b>${imSack}</b> im Sack</small></button>`;
       if (box.innerHTML !== html) box.innerHTML = html;
     }
     function oeffnen(k) {

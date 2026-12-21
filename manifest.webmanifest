@@ -1,6 +1,6 @@
 {
-  "name": "Ostsee-Segeln",
-  "short_name": "Ostsee-Segeln",
+  "name": "Segeltörn",
+  "short_name": "Segeltörn",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

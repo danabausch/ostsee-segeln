@@ -99,7 +99,7 @@
     }
     el.innerHTML = `<div class="kopplung-blatt">
         <div class="kopplung-kopf"><h2>Handys koppeln</h2><button type="button" class="knopf knopf-hell" data-zu>Fertig</button></div>
-        ${t.nativ ? `<p class="kopplung-hinweis">Die iPhones verbinden sich direkt mit diesem iPad, ohne WLAN-Netz und ohne Hotspot. Auf jedem iPhone die App <b>Ostsee-Segeln</b> öffnen, <b>Verbinden</b> tippen und den eigenen Namen wählen. Bluetooth und WLAN müssen eingeschaltet sein, Flugmodus ist erlaubt. Gesperrte iPhones verbinden sich von selbst wieder.</p>${t.qr ? '<p class="kopplung-hinweis">Ein iPhone ohne App koppelt ihr wie bisher mit <b>Mit QR-Code</b> (nur im gleichen WLAN).</p>' : ''}` : `<p class="kopplung-hinweis">Auf jedem iPhone die Spieladresse mit <b>?hand</b> am Ende öffnen (am besten vom Home-Bildschirm). Dann hier beim Namen <b>Koppeln</b> tippen und auf dem iPhone <b>Code scannen</b>. Das iPad muss danach wach und diese Seite offen bleiben.</p>`}
+        ${t.nativ ? `<p class="kopplung-hinweis">Die iPhones verbinden sich direkt mit diesem iPad, ohne WLAN-Netz und ohne Hotspot. Auf jedem iPhone die App <b>Segeltörn</b> öffnen, <b>Verbinden</b> tippen und den eigenen Namen wählen. Bluetooth und WLAN müssen eingeschaltet sein, Flugmodus ist erlaubt. Gesperrte iPhones verbinden sich von selbst wieder.</p>${t.qr ? '<p class="kopplung-hinweis">Ein iPhone ohne App koppelt ihr wie bisher mit <b>Mit QR-Code</b> (nur im gleichen WLAN).</p>' : ''}` : `<p class="kopplung-hinweis">Auf jedem iPhone die Spieladresse mit <b>?hand</b> am Ende öffnen (am besten vom Home-Bildschirm). Dann hier beim Namen <b>Koppeln</b> tippen und auf dem iPhone <b>Code scannen</b>. Das iPad muss danach wach und diese Seite offen bleiben.</p>`}
         <ul class="kopplung-liste"></ul>
         <div class="kopplung-ablauf"></div>
         <p class="kopplung-fehler" role="alert"></p>
@@ -161,7 +161,7 @@
 
     function ansicht() {
       return `<div class="kopplung-hand-ansicht">
-        <div class="lb-kopf"><span class="wer"><b>Ostsee-Segeln</b> · Handy</span></div>
+        <div class="lb-kopf"><span class="wer"><b>Segeltörn</b> · Handy</span></div>
         <section class="steuerstand"><h2>Mit dem iPad koppeln</h2>
           <p class="zeile">${antwortCode ? '3. Zeig diesen Code jetzt der Kamera des iPads.' : '1. Auf dem iPad „Handys koppeln“ öffnen und bei deinem Namen „Koppeln“ tippen. 2. Hier „Code scannen“ tippen und das iPhone auf den Code des iPads richten.'}</p>
           <div class="kopplung-qr-platz"></div>
@@ -220,7 +220,7 @@
       } else {
         const ipads = t.ipads();
         text = ipads.length ? 'iPad gefunden. Tippe auf Verbinden.'
-          : 'Suche das iPad … Auf dem iPad die App Ostsee-Segeln öffnen. Bluetooth und WLAN eingeschaltet lassen, ein Netz braucht es nicht.';
+          : 'Suche das iPad … Auf dem iPad die App Segeltörn öffnen. Bluetooth und WLAN eingeschaltet lassen, ein Netz braucht es nicht.';
         ipads.forEach(p => knoepfe.push(`<button type="button" class="knopf knopf-gelb" data-verbinden="${esc(p.peer)}">Verbinden mit ${esc(p.name)}</button>`));
       }
       // Gemerkt ist ein iPad, das nicht antwortet? Hier kommt man raus, ohne die App zu löschen.
@@ -228,7 +228,7 @@
       if (z !== 'waehlen' && t.qr) knoepfe.push('<button type="button" class="knopf knopf-hell" data-qr>iPad ohne App: mit QR-Code koppeln</button>');
       if (bewegungKnopf()) knoepfe.push('<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>');
       return `<div class="kopplung-hand-ansicht" data-nativ-zustand="${z}">
-        <div class="lb-kopf"><span class="wer"><b>Ostsee-Segeln</b> · Handy</span></div>
+        <div class="lb-kopf"><span class="wer"><b>Segeltörn</b> · Handy</span></div>
         <section class="steuerstand"><h2>${titel}</h2>
           <p class="zeile">${text}</p>
           <p class="kopplung-fehler" role="alert">${esc(fehler)}</p>

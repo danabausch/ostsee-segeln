@@ -272,9 +272,9 @@
     if (mem.modus === 'rtc') rtcBauen();
     const imRtc = () => mem.modus === 'rtc' && rtc;
 
-    // Eine Einladung läuft höchstens 12 s (Brücke: 10 s). Taucht das iPad neu auf, darf nach 1,5 s nochmal.
+    // Eine Einladung läuft höchstens 8 s (Brücke: 6 s). Taucht das iPad neu auf, darf nach 1,5 s nochmal.
     function einladen(peer, nochmal) {
-      if (h.offen || (h.verbindetSeit && jetzt() - h.verbindetSeit < (nochmal ? 1500 : 12000))) return;
+      if (h.offen || (h.verbindetSeit && jetzt() - h.verbindetSeit < (nochmal ? 1500 : 8000))) return;
       h.peer = peer; h.verbindetSeit = jetzt();
       log('Lade ' + (h.ipads.get(peer) || {}).name + ' ein');
       B.an({ typ: 'einladen', peer, kontext: JSON.stringify(Object.assign({ h: mem.h }, KONTEXT)) });
@@ -312,6 +312,11 @@
         h.ipads.set(m.peer, { name: m.name });
         log('gefunden: ' + m.name + (m.name === mem.ipad ? ' (bekannt)' : ''));
         melde(); selbstVerbinden(true);
+      } else if (m.typ === 'frisch') {
+        // Die App hat nach einem gescheiterten Aufbau die Kennung erneuert und sucht frisch: alte Funde gelten nicht
+        log('frische Kennung, suche neu');
+        h.ipads.clear(); h.verbindetSeit = 0; h.sucheSeit = jetzt(); h.fehlversuche = 0;
+        melde();
       } else if (m.typ === 'hintergrund') {
         h.vorne = false; log('Hintergrund');
       } else if (m.typ === 'vordergrund') {
@@ -322,7 +327,13 @@
         if (h.offen) weg('Hintergrund');
         h.ipads.clear(); h.verbindetSeit = 0; h.sucheSeit = jetzt();
         melde();
-      } else if (m.typ === 'verloren') { if (m.peer !== h.peer || !h.offen) h.ipads.delete(m.peer); melde(); }
+      } else if (m.typ === 'verloren') {
+        if (m.peer !== h.peer || !h.offen) h.ipads.delete(m.peer);
+        // Verschwindet das iPad mitten in einer Einladung, ist sie tot: Der nächste Fund darf sofort einladen
+        // (Geräteprotokoll: sonst 13 s Wartezeit bis zur nächsten Suche)
+        if (m.peer === h.peer && !h.offen && h.verbindetSeit) { h.verbindetSeit = 0; log('iPad während der Einladung verloren'); }
+        melde();
+      }
       else if (m.typ === 'zustand') {
         if (m.peer !== h.peer) return;
         if (m.zustand === 'verbunden') {
@@ -359,7 +370,7 @@
     // Lebenszeichen: 6 s nichts vom iPad → Verbindung gilt als weg, neu einladen
     setInterval(() => {
       if (h.offen && document.visibilityState === 'visible' && jetzt() - h.letzte > 6000) { B.an({ typ: 'trennen', peer: h.peer }); weg('stumm'); }
-      if (h.verbindetSeit && jetzt() - h.verbindetSeit > 12000) { h.verbindetSeit = 0; fehlversuch(); melde(); selbstVerbinden(); }
+      if (h.verbindetSeit && jetzt() - h.verbindetSeit > 8000) { h.verbindetSeit = 0; fehlversuch(); melde(); selbstVerbinden(); }
       // Bekanntes iPad nicht in Sicht: alle 8 s die Suche neu starten (eine hängende Suche meldet sonst nichts mehr)
       if (!h.offen && !h.verbindetSeit && mem.ipad && mem.modus !== 'rtc' && vorne()
           && jetzt() - h.sucheSeit > 8000) { h.sucheSeit = jetzt(); B.an({ typ: 'suchen' }); }

@@ -1,4 +1,4 @@
-# So spielt ihr Ostsee-Segeln
+# So spielt ihr Segeltörn
 
 Stand 2026-12-20. Ein iPad ist der Spielplan. Beide Skipper spielen abwechselnd darauf (Hot-Seat). Wer will, nimmt sein iPhone als Logbuch dazu.
 
