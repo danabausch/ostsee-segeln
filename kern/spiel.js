@@ -13,7 +13,7 @@
    Entscheide, die dort offen sind, sind hier mit „Entscheid DEV“ markiert. */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261220214531';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/spiel.js'] = '20261221014811';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const G = OS.regeln;
   const PLAN = G.PLAN, ORTE = PLAN.orte || {}, START = PLAN.start, ZIEL = PLAN.ziel;   // FR-12: Planpaket

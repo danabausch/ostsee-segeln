@@ -155,6 +155,8 @@
      ========================================================= */
   function hand(el, t, zeichneSpiel) {
     let laeuft = null, antwortCode = null, fehler = '';
+    // In der App erlaubt iOS den Bewegungssensor ohne Rückfrage beim ersten Tippen (SpielController), der Knopf entfällt
+    const bewegungKnopf = () => !t.nativ && !!(OS.bewegungNoetig && OS.bewegungNoetig());
     const STATUS = { verbunden: '', verbindet: 'Verbindung unterbrochen, verbinde neu …', getrennt: 'Verbindung unterbrochen, warte auf das iPad …', 'neu koppeln': 'Verbindung verloren. Bitte neu koppeln.', koppelt: 'Kopplung läuft …', frei: '' };
 
     function ansicht() {
@@ -166,7 +168,7 @@
           <video class="kopplung-video" playsinline muted hidden></video>
           <details class="kopplung-hand"><summary>Ohne Kamera: Code einfügen</summary><textarea rows="3" placeholder="S1~o~…"></textarea><button type="button" class="knopf knopf-hell" data-einfuegen>Übernehmen</button></details>
           <p class="kopplung-fehler" role="alert">${esc(fehler)}</p>
-          <div class="knoepfe">${antwortCode ? '<button type="button" class="knopf knopf-hell" data-neu>Nochmal scannen</button>' : '<button type="button" class="knopf knopf-gelb" data-scannen>Code scannen</button>'}${t.nativ ? '<button type="button" class="knopf knopf-hell" data-nativ>Zurück zur Direktverbindung</button>' : ''}${OS.bewegungNoetig && OS.bewegungNoetig() ? '<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>' : ''}</div>
+          <div class="knoepfe">${antwortCode ? '<button type="button" class="knopf knopf-hell" data-neu>Nochmal scannen</button>' : '<button type="button" class="knopf knopf-gelb" data-scannen>Code scannen</button>'}${t.nativ ? '<button type="button" class="knopf knopf-hell" data-nativ>Zurück zur Direktverbindung</button>' : ''}${bewegungKnopf() ? '<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>' : ''}</div>
         </section></div>`;
     }
     let letzterZ = null;
@@ -207,16 +209,24 @@
         const namen = t.namen(), belegt = t.belegt();
         text = namen.length ? 'Tippe auf deinen Namen. Das iPad merkt sich, welches iPhone zu wem gehört. Wählst du einen belegten Namen, gibt das andere iPhone ihn ab.' : 'Verbunden. Sobald auf dem iPad die Partie läuft, wählst du hier deinen Namen.';
         namen.forEach((n, i) => knoepfe.push(`<button type="button" class="knopf ${belegt.includes(i) ? 'knopf-hell' : 'knopf-gelb'}" data-waehle="${i}">${esc(n)}${belegt.includes(i) ? ' · belegt' : ''}</button>`));
+      } else if (z === 'verbunden') {
+        // Gemerkter Skipper, aber auf dem iPad läuft (noch) keine Partie
+        const ipad = (t.ipads().find(p => p.bekannt) || {}).name;
+        titel = 'Verbunden' + (ipad ? ' mit ' + esc(ipad) : '');
+        text = 'Warte auf das iPad. Sobald dort die Partie läuft, erscheint hier dein Logbuch.';
       } else if (z === 'koppelt' || z === 'verbindet') {
-        text = 'Verbinde mit dem iPad …';
+        const ipad = (t.ipads().find(p => p.bekannt) || {}).name;
+        text = 'Verbinde mit ' + (ipad ? esc(ipad) : 'dem iPad') + ' … Auf dem iPad muss die App offen sein.';
       } else {
         const ipads = t.ipads();
         text = ipads.length ? 'iPad gefunden. Tippe auf Verbinden.'
           : 'Suche das iPad … Auf dem iPad die App Ostsee-Segeln öffnen. Bluetooth und WLAN eingeschaltet lassen, ein Netz braucht es nicht.';
         ipads.forEach(p => knoepfe.push(`<button type="button" class="knopf knopf-gelb" data-verbinden="${esc(p.peer)}">Verbinden mit ${esc(p.name)}</button>`));
       }
+      // Gemerkt ist ein iPad, das nicht antwortet? Hier kommt man raus, ohne die App zu löschen.
+      if (z !== 'waehlen' && t.skipper() != null) knoepfe.push('<button type="button" class="knopf knopf-hell" data-vergessen>Anderes iPad wählen</button>');
       if (z !== 'waehlen' && t.qr) knoepfe.push('<button type="button" class="knopf knopf-hell" data-qr>iPad ohne App: mit QR-Code koppeln</button>');
-      if (OS.bewegungNoetig && OS.bewegungNoetig()) knoepfe.push('<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>');
+      if (bewegungKnopf()) knoepfe.push('<button type="button" class="knopf knopf-gelb" data-aktion="bewegung">Bewegung erlauben</button>');
       return `<div class="kopplung-hand-ansicht" data-nativ-zustand="${z}">
         <div class="lb-kopf"><span class="wer"><b>Ostsee-Segeln</b> · Handy</span></div>
         <section class="steuerstand"><h2>${titel}</h2>
@@ -227,14 +237,15 @@
     }
     function zeichnenNativ(immer) {
       const z = t.zustand();
-      if (t.skipper() != null && STATUS_NATIV[z] != null) {
+      // Band über dem Logbuch nur, wenn es eins gibt. Nach dem Start ohne Spielstand: Verbinden-Ansicht statt leerem Bild.
+      if (t.skipper() != null && STATUS_NATIV[z] != null && t.hatStand()) {
         letzteNativ = '';
         if (!immer && z === letzterZ && !el.querySelector('.kopplung-hand-ansicht')) return;
         letzterZ = z;
         spielZeigen(STATUS_NATIV[z]);
         return;
       }
-      const schluessel = [z, JSON.stringify(t.ipads()), t.namen().join('|'), t.belegt().join(), fehler].join('~');
+      const schluessel = [z, JSON.stringify(t.ipads()), t.namen().join('|'), t.belegt().join(), t.skipper(), fehler].join('~');
       if (schluessel === letzteNativ && el.querySelector('.kopplung-hand-ansicht')) return;
       letzteNativ = schluessel; letzterZ = z;
       el.innerHTML = ansichtNativ(z);
@@ -266,6 +277,7 @@
       else if (b.hasAttribute('data-neu')) { antwortCode = null; scannen(); }
       else if (b.hasAttribute('data-einfuegen')) angebot(el.querySelector('textarea').value);
       else if (b.dataset.verbinden != null) t.verbindenMit(b.dataset.verbinden);
+      else if (b.dataset.vergessen != null) t.vergessen();
       else if (b.dataset.waehle != null) t.waehle(+b.dataset.waehle);
       else if (b.hasAttribute('data-qr')) { t.modus('rtc'); letzterZ = null; zeichnen(true); }
       else if (b.hasAttribute('data-nativ')) { if (laeuft) { laeuft.stopp(); laeuft = null; } antwortCode = null; t.modus('nativ'); letzteNativ = ''; zeichnen(true); }

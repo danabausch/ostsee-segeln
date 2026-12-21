@@ -15,7 +15,7 @@
    Alte Aliasse: ?rolle=plan (= Hot-Seat), ?rolle=hand&skipper=N (= Handy). */
 (function () {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261220214531';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['app.js'] = '20261221014811';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const OS = window.OS, G = OS.regeln, P = OS.spiel;
   const PLAN = G.PLAN, ZIEL = PLAN.ziel, ORTE = PLAN.orte || {};   // FR-12: Planpaket dieser Seite (plaene/)
@@ -1492,9 +1492,12 @@
       namen: alt ? alt.map(s => s.name) : ['Dan', 'Nicole'],
       farben: alt ? alt.map(s => s.farbe) : ['#0000FE', '#DA0B03'],
       wuerfe: [null, null], gleich: false,
-      schritt: 'plan', plan: S && OS.plaene.spielbar(S.plan) ? S.plan : PLAN.id   // FR-12: zuerst „Wo segelt ihr?“
+      schritt: 'plan', plan: S && planErlaubt(S.plan) ? S.plan : planErlaubt(PLAN.id) ? PLAN.id : OS.plaene.STANDARD   // FR-12: zuerst „Wo segelt ihr?“
     };
   }
+  // Versteckte Pläne (plaene.js) stehen nicht in der Planwahl. Wählbar sind sie nur, wenn ?plan=… genau sie verlangt.
+  const planErlaubt = id => OS.plaene.spielbar(id) && (!OS.plaene.versteckt(id) || q.get('plan') === id);
+  const planWahlListe = () => OS.plaene.liste.filter(p => !p.versteckt || q.get('plan') === p.id);
   /* FR-12: erster Schritt von „Neues Spiel“: Planwahl. Nur spielbare Pakete sind wählbar, die anderen stehen
      ausgegraut mit „in Vorbereitung“. Optik: styles.css „FR-12 · PLANWAHL“ (IMPECCABLE). */
   function planWahlHtml(w) {
@@ -1504,12 +1507,13 @@
     const gewaehlt = OS.plaene.von(w.plan) || PLAN;
     return `<section class="start start-planwahl" aria-label="Neues Spiel: Spielplan wählen">
       <div class="start-kopf"><h1>Neues Spiel<span>Wo segelt ihr?</span></h1></div>
-      <div class="plan-wahl" role="group" aria-label="Spielplan">${OS.plaene.liste.map(karte).join('')}</div>
+      <div class="plan-wahl" role="group" aria-label="Spielplan">${planWahlListe().map(karte).join('')}</div>
       <div class="start-fuss"><p class="hinweis"><b>${esc(gewaehlt.name)}</b> · ${esc(gewaehlt.untertitel || '')}</p>${S ? '<button type="button" class="knopf knopf-hell" data-aktion="start-abbrechen">Zurück zur Partie</button>' : ''}<button type="button" class="knopf knopf-gelb" data-aktion="plan-weiter">Weiter: Skipper</button></div>
     </section>`;
   }
   function startHtml() {
     if (!startWahl) startWahl = neueStartWahl();
+    if (startWahl.schritt === 'plan' && planWahlListe().length < 2) startWahl.schritt = 'skipper';   // nur ein Plan wählbar: Schritt entfällt
     if (startWahl.schritt === 'plan') return planWahlHtml(startWahl);
     const w = startWahl, n = w.variante === 'schnell' ? 8 : 10, gewaehlt = OS.plaene.von(w.plan) || PLAN;
     const beide = w.wuerfe[0] != null && w.wuerfe[1] != null && !w.gleich;
@@ -1529,7 +1533,7 @@
     const streng = q.has('locker') ? ' Ohne Prüfung der Sonderfelder (?locker).' : ` Mit Sonderfeldern: ${esc(gewaehlt.sonderfelder || 'Wartefelder und Durchfahrten')} werden geprüft.`;
     return `<section class="start" data-sitz="${w.sitz}" aria-label="Neues Spiel">
       <div class="start-kopf"><h1>Neues Spiel<span>${esc(gewaehlt.name)}-Segeln · ${esc(gewaehlt.untertitel || '')}</span></h1>
-        <div class="wahl"><span>Plan</span><div class="segment"><button type="button" data-aktion="plan-zurueck" aria-pressed="true" aria-label="Plan ${esc(gewaehlt.name)} ändern">${esc(gewaehlt.name)}<small>ändern</small></button></div></div>
+        ${planWahlListe().length < 2 ? '' : `<div class="wahl"><span>Plan</span><div class="segment"><button type="button" data-aktion="plan-zurueck" aria-pressed="true" aria-label="Plan ${esc(gewaehlt.name)} ändern">${esc(gewaehlt.name)}<small>ändern</small></button></div></div>`}
         <div class="wahl"><span>Variante</span><div class="segment">${seg('variante', 'normal', 'Normal<small>10 Häfen · 2 Spi</small>')}${seg('variante', 'schnell', 'Schnell<small>8 Häfen · 3 Spi</small>')}</div></div>
         <div class="wahl"><span>Sitzordnung</span><div class="segment">${seg('sitzwahl', 'neben', 'Nebeneinander')}${seg('sitzwahl', 'gegen', 'Gegenüber')}</div></div>
         ${ANSICHT_WAHL ? `<div class="wahl"><span>Ansicht</span>${ansichtWahl(w.ansicht, w.ansicht === 'c' ? true : 'platz')}</div>` : ''}</div>
@@ -1641,6 +1645,7 @@
   function becherDom() { return document.querySelector('#phone-' + handNr + ' .becher-ansicht'); }
   function becherSetzen(z) { becher.zustand = z; zeichneHand(handNr); }
   function bewegung(e) {
+    if (BECHER_OBEN) return becherOben.bewegung(e);   // FR-14: in der App gilt der Becher von oben
     if (!becherDran() || becher.aus) return;   // nicht dran: Schütteln zählt nicht
     const l = e.acceleration, a = e.accelerationIncludingGravity;
     const stoss = l && l.x != null ? Math.hypot(l.x, l.y, l.z) : a && a.x != null ? Math.abs(Math.hypot(a.x, a.y, a.z) - 9.81) : 0;
@@ -1653,6 +1658,7 @@
     letzterStoss = t;
     if (t - letzterKlapper > 110) {
       letzterKlapper = t; ton.klapper();
+      if (OS.nativ && OS.nativ.haptik) OS.nativ.haptik('rassel', Math.min(1, stoss / 25));   // FR-13: nur in der App, im Takt des Klappertons
       const b = becherDom() && becherDom().querySelector('.becher-wuerfel');
       if (b) {
         becher.augen = 1 + (Math.random() * 6 | 0); b.innerHTML = augenHtml(becher.augen);   // nur Optik, gewürfelt wird im Kern
@@ -1671,10 +1677,253 @@
     }
     if (t - letzterStoss >= RUHE) {   // aufgehört
       clearInterval(becherUhr);
-      if (becher.zustand === 'genug') handAktion(handNr, { typ: 'wuerfeln', vorgabe: vorgabe() });
+      if (becher.zustand === 'genug') { if (OS.nativ && OS.nativ.haptik) OS.nativ.haptik('wurf'); handAktion(handNr, { typ: 'wuerfeln', vorgabe: vorgabe() }); }
       else { becherSetzen('zukurz'); clearTimeout(zukurzUhr); zukurzUhr = setTimeout(() => { if (becher.zustand === 'zukurz') becherSetzen('bereit'); }, 1500); }
     }
   }
+  /* ---------- FR-14: Würfelbecher von oben (nur in der iOS-App, OS.nativ; Safari behält FR-03) ----------
+     Ist der Skipper am Zug und muss würfeln, deckt eine eigene Ebene den ganzen Bildschirm: der Becher von oben,
+     darin ein 3D-Würfel in Originalgrösse (1,6 cm). Kippen rollt ihn an die tiefe Seite, Schütteln wirft ihn an die
+     Wand (Klappern und Vibration bei jedem Anschlag, beides abschaltbar). Umdrehen (Display oder Kopf nach unten,
+     250 ms gehalten) wirft immer, auch ohne Schütteln, mit der Haptik 'wurf'. Doppeltipp auf den Becher wirft auch
+     (ohne Sensor). Die Augenzahl kommt aus dem Kern, nicht aus der Lage des Würfels.
+     Wartefeld: erst „Wegsegeln“ / „Nochmal würfeln“ im Steuerstand, „Nochmal würfeln“ zeigt den Becher.
+     „Steuerstand“ oben links blendet den Becher aus (Spi setzen, Belt, Angebote); „Zum Becher“ holt ihn zurück.
+     Die Ebene liegt ausserhalb von #phone-N, damit das Neuzeichnen der Hand die Physik nicht unterbricht.
+     Optik: becher.css (aus dem Mock-up feature-requests/FR-14-becher-ios.html). */
+  const BECHER_OBEN = MODUS === 'hand' && !!OS.nativ;
+  const becherOben = (() => {
+    if (!BECHER_OBEN) return null;
+    const PX_CM = 62.5;                                   // CSS-Pixel pro cm auf dem iPhone (≈ 160 pt/Zoll)
+    /* NACHSTELLEN (Dans Gefühl): Physik des Würfels im Becher. Schütteln wirkt wie in echt: Der Becher bewegt sich
+       unter dem Würfel weg, der Würfel bleibt träge und fliegt an die Wand (RUCK = 1 heisst 1:1 in Zentimetern). */
+    const PHYSIK = {
+      RUCK: 1.6,            // Übertragung Ruck → Würfelimpuls (1 = physikalisch, grösser = lebhafter)
+      RUCK_SCHWELLE: 0.5,   // m/s²: darunter zählt die Bewegung nicht (Sensorrauschen, ruhige Hand)
+      DRALL_AB: 3,          // m/s²: ab diesem Ruck dreht sich der Würfel zusätzlich wild
+      KIPPEN: 260,          // px/s² je m/s² Neigung: wie schnell er zur tiefen Seite rollt
+      REIBUNG: 0.45,        // Verlust pro Sekunde auf dem Becherboden (0 = Eis)
+      ABPRALL: 0.8,         // Anteil der Geschwindigkeit, der an der Wand zurückkommt
+      VMAX: 4000,           // px/s, Obergrenze
+      ANSCHLAG_AB: 70,      // px/s Aufprall: ab da klappert und vibriert es
+      ANSCHLAG_VOLL: 1500,  // px/s Aufprall für volle Stärke von Klappern und Vibration
+      ANSCHLAG_ABSTAND: 55  // ms Mindestabstand zweier Anschläge
+    };
+    const UMDREHEN = {
+      HALTEN: 130,          // ms Display/Kopf nach unten, bis es wirft (Hinlegen mit Display nach oben wirft nie)
+      AUFRECHT_VORHER: 300, // ms aufrecht, bevor Umdrehen zählt (liegt es beim Zugbeginn schon verkehrt, wirft es nicht)
+      SCHWELLE: 6.5         // m/s² Schwerkraft auf der Display- bzw. Kopfseite
+    };
+    const QUER_HALTEN = 1500;   // ms stabil im Querformat, bis die Queransicht (FR-02) den Becher ablöst
+    const WUERFEL = Math.round(1.6 * PX_CM);              // 100 px
+    const st = {
+      an: false, key: null, weg: null, geworfen: null, warte: null,
+      px: 0, py: 0, vx: 0, vy: 0, rx: -20, ry: 25, rz: 0, wx: 0, wy: 0,
+      gx: 0, gy: 0, maus: false, sperre: 0, quer: false, querSeit: 0, sensorZeit: -1e9, stehtQuer: false, letzterSchlag: 0, kopfueber: 0, scharf: 0, uhr: null, zeit: 0, tipp: null
+    };
+    let klapperAn = localStorage.getItem('ostsee-klapper') !== 'aus';
+    let vibrationAn = localStorage.getItem('ostsee-vibration') !== 'aus';
+    const el = document.createElement('section');
+    el.className = 'becher-oben'; el.hidden = true;
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Würfelbecher');
+    el.style.setProperty('--wuerfel', WUERFEL + 'px');
+    const flaechen = [1, 2, 3, 4, 5, 6].map(n => `<div class="bo-fl bo-f${n}">${augenHtml(n)}</div>`).join('');
+    el.innerHTML = `
+      <div class="bo-leiste">
+        <button type="button" class="bo-zurueck" data-bo="steuerstand">‹ Steuerstand</button>
+        <span class="bo-schalter">
+          <button type="button" class="bo-schalt" data-bo="klapper" aria-pressed="${klapperAn}" aria-label="Klappern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="bo-wellen" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="bo-strich" d="M3 3l18 18"/></svg></button>
+          <button type="button" class="bo-schalt" data-bo="vibration" aria-pressed="${vibrationAn}" aria-label="Vibration"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="2"/><path class="bo-wellen" d="M4 9v6M20 9v6M1.5 11v2M22.5 11v2"/><path class="bo-strich" d="M3 3l18 18"/></svg></button>
+        </span>
+      </div>
+      <div class="bo-titel"></div>
+      <div class="bo-becher" role="button" tabindex="0" aria-label="Becher. Umdrehen oder doppelt tippen wirft.">
+        <div class="bo-innen"><div class="bo-schatten"></div><div class="bo-wuerfel">${flaechen}</div></div>
+      </div>
+      <p class="bo-hinweis"><b>Umdrehen wirft</b><br>oder Doppeltipp auf den Becher</p>
+      <div class="bo-spi" hidden></div>
+      <button type="button" class="bo-erlauben" data-bo="erlauben" hidden>Schütteln einschalten</button>`;
+    document.body.appendChild(el);
+    const $b = s => el.querySelector(s);
+    const becherEl = $b('.bo-becher'), wEl = $b('.bo-wuerfel'), schEl = $b('.bo-schatten');
+
+    const schluessel = () => S.id + ':' + S.zugNr + ':' + S.zug.wurfNr + ':' + (S.zug.warten || 0) + ':' + S.zug.phase;
+    const warteDran = () => !!(S && S.zug && S.aktiv === handNr && (S.zug.phase === 'wartewahl' || S.zug.phase === 'warten'));
+    // Was der Becher wirft: in der Phase start „würfeln“, auf dem Wartefeld nach „Nochmal würfeln“ den Wartewurf
+    function auftrag() {
+      if (!S || !S.zug || !S.skipper[handNr]) return null;
+      const k = schluessel();
+      if (becherDran()) return { k, a: { typ: 'wuerfeln', vorgabe: vorgabe() } };
+      if (warteDran() && st.warte === k) return { k, a: [{ typ: 'warten', nach: S.zug.warten || 0 }, { typ: 'wuerfeln', vorgabe: vorgabe() }] };   // wie „warten-wuerfeln“
+      return null;
+    }
+    function pruefen() {
+      const t = auftrag();
+      if (st.quer && !querJetzt()) { st.quer = false; st.querSeit = 0; }   // zurück im Hochformat: Becher wieder, solange am Zug
+      const zeigen = !!t && !st.quer && st.weg !== t.k && st.geworfen !== t.k && performance.now() > st.sperre;   // kurz nach dem Wurf nicht wieder aufgehen
+      if (zeigen && !st.an) oeffnen(t.k);
+      else if (!zeigen && st.an) schliessen();
+      if (st.an) {
+        const sk = S.skipper[handNr];
+        $b('.bo-titel').textContent = S.zug.phase === 'start' ? `${sk.name} würfelt` : `Wartefeld · Wurf ${(S.zug.warten || 0) + 1} von 3`;
+        $b('.bo-hinweis').hidden = localStorage.getItem('ostsee-becher-hinweis') === String(S.id);
+        $b('.bo-erlauben').hidden = !bewegungNoetig();
+        spiZeichnen(sk);
+      }
+    }
+    // Spi direkt am Becher (gleiche Regel wie sackZeileHtml): setzen nur am Zug in der Phase start, Spi im Sack, keiner am Mast
+    function spiZeichnen(sk) {
+      const box = $b('.bo-spi'), imSack = sk.spi.filter(x => x === 'sack').length;
+      const start = S.zug.phase === 'start' && S.aktiv === handNr;
+      if (!start || (!imSack && !sk.spiMast)) { box.hidden = true; box.innerHTML = ''; return; }
+      box.hidden = false;
+      const html = sk.spiMast
+        ? `<span class="bo-spi-mast">Spi am Mast ×2</span><button type="button" class="bo-spi-knopf hell" data-bo="spi-bergen">Spi bergen</button>`
+        : `<button type="button" class="bo-spi-knopf" data-bo="spi-setzen">Spi setzen</button><span class="bo-spi-zahl">${imSack} im Sack</span>`;
+      if (box.innerHTML !== html) box.innerHTML = html;
+    }
+    function oeffnen(k) {
+      st.an = true; st.key = k; el.hidden = false; document.documentElement.classList.add('becher-offen');
+      Object.assign(st, { px: 0, py: 0, vx: 0, vy: 0, wx: 0, wy: 0, rx: -20 + Math.random() * 40, ry: Math.random() * 360, rz: Math.random() * 360, kopfueber: 0, scharf: 0 });
+      wEl.classList.remove('faellt'); becherEl.classList.remove('weg');
+      st.zeit = performance.now(); cancelAnimationFrame(st.uhr); st.uhr = requestAnimationFrame(takt);
+      ton.frei();
+    }
+    function schliessen() {
+      st.an = false; el.hidden = true; document.documentElement.classList.remove('becher-offen');
+      cancelAnimationFrame(st.uhr);
+    }
+    // Physik in Pixeln und Sekunden. Schwerkraft in der Bildschirmebene: gx nach rechts, gy nach unten (m/s²).
+    function takt(t) {
+      if (!st.an) return;
+      querPruefen(); if (!st.an) return;
+      const dt = Math.min(0.05, (t - st.zeit) / 1000); st.zeit = t;
+      const innen = becherEl.clientWidth * 0.84, R = Math.max(10, innen / 2 - WUERFEL * 0.62);
+      st.vx += st.gx * PHYSIK.KIPPEN * dt; st.vy += st.gy * PHYSIK.KIPPEN * dt;
+      const reib = Math.exp(-PHYSIK.REIBUNG * dt); st.vx *= reib; st.vy *= reib;
+      st.px += st.vx * dt; st.py += st.vy * dt;
+      const r = Math.hypot(st.px, st.py);
+      if (r > R) {
+        const nx = st.px / r, ny = st.py / r, vn = st.vx * nx + st.vy * ny;
+        st.px = nx * R; st.py = ny * R;
+        if (vn > 0) {
+          st.vx -= (1 + PHYSIK.ABPRALL) * vn * nx; st.vy -= (1 + PHYSIK.ABPRALL) * vn * ny;
+          st.wx += (Math.random() - 0.5) * vn * 0.6; st.wy += (Math.random() - 0.5) * vn * 0.6;
+          if (vn > PHYSIK.ANSCHLAG_AB) anschlag(Math.min(1, vn / PHYSIK.ANSCHLAG_VOLL));
+        }
+      }
+      const v = Math.hypot(st.vx, st.vy), roll = 57.3 / (WUERFEL / 2);
+      st.rx += (st.wx - st.vy * roll) * dt; st.ry += (st.wy + st.vx * roll) * dt; st.rz += st.vx * 0.05 * dt;
+      st.wx *= Math.exp(-3 * dt); st.wy *= Math.exp(-3 * dt);
+      if (v < 25 && Math.abs(st.wx) + Math.abs(st.wy) < 40) {   // in Ruhe auf eine Fläche kippen
+        const z = 1 - Math.exp(-8 * dt);
+        st.rx += (Math.round(st.rx / 90) * 90 - st.rx) * z; st.ry += (Math.round(st.ry / 90) * 90 - st.ry) * z;
+      }
+      const hoch = Math.min(WUERFEL * 0.3, v * 0.03);
+      wEl.style.transform = `translate(${st.px.toFixed(1)}px,${st.py.toFixed(1)}px) translateZ(${hoch.toFixed(1)}px) rotateX(${st.rx.toFixed(1)}deg) rotateY(${st.ry.toFixed(1)}deg) rotateZ(${st.rz.toFixed(1)}deg)`;
+      schEl.style.transform = `translate(${(st.px + 5 + hoch * 0.3).toFixed(1)}px,${(st.py + 8 + hoch * 0.5).toFixed(1)}px) scale(${(1 + hoch / WUERFEL).toFixed(3)})`;
+      schEl.style.opacity = (1 - hoch / WUERFEL).toFixed(2);
+      st.uhr = requestAnimationFrame(takt);
+    }
+    function anschlag(s) {
+      const t = performance.now(); if (t - st.letzterSchlag < PHYSIK.ANSCHLAG_ABSTAND) return; st.letzterSchlag = t;
+      if (klapperAn) ton.klapper();
+      if (vibrationAn && OS.nativ.haptik) OS.nativ.haptik('rassel', s);
+      becherEl.classList.remove('schlag'); void becherEl.offsetWidth; becherEl.classList.add('schlag');
+    }
+    // Geräteachsen (x rechts, y oben, hochkant) auf Bildschirmachsen (x rechts, y unten), auch wenn die Ansicht gedreht ist.
+    // window.orientation: 90 = gegen den Uhrzeiger gedreht, −90 = mit dem Uhrzeiger, 180 = Kopf nach unten.
+    const winkel = () => ((typeof window.orientation === 'number' ? window.orientation : screen.orientation ? screen.orientation.angle : 0) + 360) % 360;
+    function schirm(x, y) {
+      switch (winkel()) { case 90: return [-y, -x]; case 270: return [y, x]; case 180: return [-x, y]; default: return [x, -y]; }
+    }
+    // Queransicht (FR-02) erst nach QUER_HALTEN ms echtem Querformat: Ansicht quer und, wenn der Sensor läuft, das iPhone
+    // steht auf der langen Kante (Schwerkraft entlang x). Kippen zum Rollen (flach gehalten) zählt so nicht.
+    const querJetzt = () => !!(QUER && QUER.matches) && (performance.now() - st.sensorZeit > 600 || st.stehtQuer);
+    function querPruefen() {
+      if (!st.an) return;
+      if (!querJetzt()) { st.querSeit = 0; return; }
+      const t = performance.now();
+      if (!st.querSeit) st.querSeit = t;
+      else if (t - st.querSeit >= QUER_HALTEN) { st.quer = true; schliessen(); zeichneHand(handNr); }
+    }
+    // Sensor: dieselbe devicemotion-Erlaubnis wie FR-03 (bewegung() reicht die Ereignisse hierher)
+    function bewegung(e) {
+      if (!st.an) return;
+      const a = e.accelerationIncludingGravity, l = e.acceleration;
+      if (a && a.x != null) {
+        if (!st.maus) [st.gx, st.gy] = schirm(a.x, a.y);   // iOS: Werte zeigen in Richtung der Schwerkraft, y nach oben
+        st.sensorZeit = performance.now(); st.stehtQuer = Math.abs(a.x) > 6.5 && Math.abs(a.z) < 6.5;
+        // Umdrehen: Display nach unten (z > 0) oder Kopf nach unten (y > 0), erst „scharf“ nach 300 ms aufrecht
+        const t = performance.now(), ueber = a.z > UMDREHEN.SCHWELLE || a.y > UMDREHEN.SCHWELLE;
+        if (!ueber) { st.kopfueber = 0; if (!st.scharf) st.scharf = t; }
+        else if (st.scharf && t - st.scharf > UMDREHEN.AUFRECHT_VORHER) { if (!st.kopfueber) st.kopfueber = t; else if (t - st.kopfueber >= UMDREHEN.HALTEN) return werfen('umdrehen'); }
+      }
+      if (l && l.x != null) {                             // Schütteln: der Würfel bleibt träge, der Becher bewegt sich
+        // Sofort, ohne Glätten: Impuls = −Beschleunigung × Zeit seit dem letzten Sensorwert, in px (1 m = 100 × PX_CM)
+        const t = performance.now(), dtb = Math.min(0.05, Math.max(0.008, (t - (st.letzteBew || t - 16)) / 1000)); st.letzteBew = t;
+        const ruck = Math.hypot(l.x, l.y);
+        if (ruck > PHYSIK.RUCK_SCHWELLE) {
+          const k = PHYSIK.RUCK * 100 * PX_CM * dtb;
+          const [sx, sy] = schirm(l.x, l.y); st.vx -= sx * k; st.vy -= sy * k;
+          const m = Math.hypot(st.vx, st.vy); if (m > PHYSIK.VMAX) { st.vx *= PHYSIK.VMAX / m; st.vy *= PHYSIK.VMAX / m; }
+        }
+        if (Math.hypot(l.x, l.y, l.z) > PHYSIK.DRALL_AB) { st.wx += (Math.random() - 0.5) * 500; st.wy += (Math.random() - 0.5) * 500; }
+      }
+    }
+    function werfen(art) {
+      const t = auftrag(); if (!st.an || !t) return;
+      st.geworfen = t.k; st.sperre = performance.now() + 1200;
+      [].concat(t.a).forEach(x => handAktion(handNr, x));   // sofort senden: das iPad startet den Wurf, sobald der Stand ankommt
+      if (art === 'umdrehen' && vibrationAn && OS.nativ.haptik) OS.nativ.haptik('wurf');
+      if (art === 'umdrehen' && klapperAn) { ton.klapper(); setTimeout(() => ton.klapper(), 90); }
+      localStorage.setItem('ostsee-becher-hinweis', S.id);
+      wEl.classList.add('faellt'); becherEl.classList.add('weg');
+      setTimeout(() => { if (st.geworfen === t.k) schliessen(); }, 200);
+      // Kam nichts an (Verbindung weg), nach 2,5 s den Becher wieder zeigen
+      setTimeout(() => { if (st.geworfen === t.k && auftrag() && auftrag().k === t.k) { st.geworfen = null; schliessen(); pruefen(); } else pruefen(); }, 2500);
+    }
+
+    // Doppeltipp (zwei Tipps in 350 ms, nah beieinander) und Tastatur
+    becherEl.addEventListener('pointerdown', e => {
+      const t = performance.now();
+      if (st.tipp && t - st.tipp.t < 350 && Math.hypot(e.clientX - st.tipp.x, e.clientY - st.tipp.y) < 40) { st.tipp = null; e.preventDefault(); return werfen('doppeltipp'); }
+      st.tipp = { t, x: e.clientX, y: e.clientY };
+    });
+    becherEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); werfen('taste'); } });
+    becherEl.addEventListener('dblclick', e => e.preventDefault());
+    // Attrappe im Browser: die Maus über dem Becher kippt ihn
+    if (OS.nativ.attrappe) {
+      becherEl.addEventListener('pointermove', e => {
+        if (e.pointerType !== 'mouse') return;
+        const r = becherEl.getBoundingClientRect();
+        st.maus = true; st.gx = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2))) * 9.81; st.gy = Math.max(-1, Math.min(1, (e.clientY - r.top - r.height / 2) / (r.height / 2))) * 9.81;
+      });
+      becherEl.addEventListener('pointerleave', () => { st.maus = false; st.gx = st.gy = 0; });
+    }
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-bo]'); if (!b) return;
+      const a = b.dataset.bo;
+      if (a === 'steuerstand') { st.weg = st.key; schliessen(); }
+      else if (a === 'spi-setzen') handAktion(handNr, { typ: 'spi_setzen', skipper: handNr });
+      else if (a === 'spi-bergen') handAktion(handNr, { typ: 'spi_bergen', skipper: handNr });
+      else if (a === 'klapper') { klapperAn = !klapperAn; localStorage.setItem('ostsee-klapper', klapperAn ? 'an' : 'aus'); b.setAttribute('aria-pressed', klapperAn); if (klapperAn) ton.klapper(); }
+      else if (a === 'vibration') { vibrationAn = !vibrationAn; localStorage.setItem('ostsee-vibration', vibrationAn ? 'an' : 'aus'); b.setAttribute('aria-pressed', vibrationAn); if (vibrationAn && OS.nativ.haptik) OS.nativ.haptik('rassel', 0.6); }
+      else if (a === 'erlauben') sensorErlauben().then(pruefen);
+    });
+    return {
+      pruefen, bewegung,
+      zeigen() { st.weg = null; st.geworfen = null; pruefen(); },
+      warten() { st.warte = schluessel(); st.weg = null; st.geworfen = null; pruefen(); },
+      // Für Tests im Browser (?nativattrappe): Schütteln und Umdrehen ohne Sensor
+      probe: OS.nativ.attrappe ? {
+        schuetteln(n = 1) { for (let i = 0; i < n; i++) { const w = Math.random() * 6.283; bewegung({ accelerationIncludingGravity: { x: 0, y: -9.81, z: -1 }, acceleration: { x: Math.cos(w) * 25, y: Math.sin(w) * 25, z: 0 } }); } },
+        umdrehen() { st.scharf = performance.now() - 1000; st.kopfueber = performance.now() - 300; bewegung({ accelerationIncludingGravity: { x: 0, y: 0, z: 9.81 }, acceleration: null }); },
+        zustand: () => ({ an: st.an, key: st.key, weg: st.weg, geworfen: st.geworfen, px: st.px, py: st.py, klapperAn, vibrationAn })
+      } : null
+    };
+  })();
+  if (becherOben) OS.becherOben = becherOben;
   /* ---------- FR-02: iPhone quer (Optik IMPECCABLE, styles.css „FR-02 · iPHONE QUER“) ----------
      Links der Spielplan (ein Finger verschiebt, zwei zoomen), beide Yachten live, nur die eigenen Häfen mit
      Logbuch-Nummer; rechts die Logbuch-Stationen (Tipp: Plan fährt hin, Griff: Reihenfolge). Spi, Karten
@@ -2231,6 +2480,7 @@
     if (MODUS === 'hand' && finger.size) { wartet = i; fingerPruefen(); return; }
     if (!neu) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Warte auf den Spielplan …</span></div>'; return; }
     S = neu;
+    if (BECHER_OBEN && i === handNr) becherOben.pruefen();   // FR-14
     if (!S.skipper[i]) { el.innerHTML = '<div class="lb-kopf"><span class="wer">Dieser Skipper spielt in der Partie nicht mit.</span></div>'; return; }
     el.dataset.ansicht = S.ansicht === 'c' ? 'c' : 'a';   // FR-10 (quer bleibt FR-02, das Attribut setzen wir trotzdem)
     if (QUER && QUER.matches) return renderQuer(i, el);
@@ -2337,6 +2587,8 @@
         const belt = P.kannBelt(S) ? `<p class="zeile">${esc(ORTE.beltTitel)}: vor dem Würfeln 3 Felder nach Nord oder Süd?</p><div class="knoepfe"><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="nord">3 nach Nord</button><button type="button" class="knopf knopf-hell" data-aktion="belt" data-wert="sued">3 nach Süd</button></div>` : '';
         const ziel = naechstesZiel(sk);
         const kiel = !ziel ? `<p class="zeile">Alle Etappen gesegelt: zurück nach ${esc(ZIEL)}.</p>` : '';
+        if (!hot && BECHER_OBEN) return `<section class="steuerstand"><h2>Du bist am Zug</h2><p class="zeile">${spiZeile}</p>${kiel}${angebotHtml(i)}${nyhavnHtml(i)}${belt}
+          <div class="knoepfe">${bergen}<button type="button" class="knopf knopf-gelb" data-aktion="becher-zeigen">Zum Becher</button></div></section>`;   // FR-14
         if (!hot && becherMoeglich()) return becherHtml(spiZeile, kiel + angebotHtml(i) + nyhavnHtml(i) + belt, bergen);
         return `<section class="steuerstand"><h2>Du bist am Zug</h2><p class="zeile">${spiZeile}</p>${kiel}${angebotHtml(i)}${nyhavnHtml(i)}${belt}
           <div class="knoepfe">${bergen}
@@ -2517,6 +2769,8 @@
     else if (a === 'karte') senden({ typ: 'karte', wahl: b.dataset.wahl });
     else if (a === 'belt') senden({ typ: 'belt', richtung: b.dataset.wert });
     else if (a === 'ausweichen') senden({ typ: 'ausweichen', seite: b.dataset.wert });
+    else if (a === 'warten' && wer !== null && BECHER_OBEN) becherOben.warten();   // FR-14: „Nochmal würfeln“ zeigt den Becher
+    else if (a === 'becher-zeigen' && BECHER_OBEN) becherOben.zeigen();
     else if (a === 'warten') senden({ typ: 'warten', nach: b.dataset.nach ? +b.dataset.nach : undefined });   // nur ein Wurf, auch wenn iPad und iPhone gleichzeitig tippen
     else if (a === 'wegsegeln') senden({ typ: 'wegsegeln' });
     else if (a === 'bewegung') sensorErlauben();
@@ -2561,7 +2815,7 @@
       startOffen = true; startWahl = null; zeichneAlles();
     }
     else if (a === 'start-abbrechen') { startOffen = false; startWahl = null; zeichneAlles(); }
-    else if (a === 'planwahl') { if (OS.plaene.spielbar(b.dataset.wert)) startWahl.plan = b.dataset.wert; zeichneAlles(); }
+    else if (a === 'planwahl') { if (planErlaubt(b.dataset.wert)) startWahl.plan = b.dataset.wert; zeichneAlles(); }
     else if (a === 'plan-weiter') { startWahl.schritt = 'skipper'; zeichneAlles(); }
     else if (a === 'plan-zurueck') { startWahl.schritt = 'plan'; zeichneAlles(); }
     else if (a === 'variante') { startWahl.variante = b.dataset.wert; zeichneAlles(); }
@@ -2614,6 +2868,7 @@
     rtcHand.bereit.then(() => { zuordnen(); kopplungHand.zeichnen(true); });
   }
   function zeichneAlles() {
+    if (OS.nativ && OS.nativ.startseite) OS.nativ.startseite(startOffen);   // FR-13: iPad bleibt in der App wach, solange eine Partie läuft (nicht auf dem Startbildschirm)
     if (planSitzung && $('#ipad')) renderIpad(planSitzung.zustand());
     Object.keys(handSitzung).forEach(i => zeichneHand(+i));
   }

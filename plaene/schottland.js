@@ -17,6 +17,7 @@
   const kopie = x => JSON.parse(JSON.stringify(x));
   OS.plaene.registriere({
     id: 'schottland', name: 'Schottland', bereit: !!D,
+    versteckt: true,   // Dans Entscheid 21.12.: vorerst nicht in der Planwahl (Überraschung). Diese Zeile löschen, dann ist er wählbar. ?plan=schottland geht immer.
     meta: 'Start und Ziel Oban · Westküste und Inseln',
     untertitel: 'ab Oban, alle Etappen, zurück nach Oban',
     sonderfelder: 'Wartefelder und Schleusen',

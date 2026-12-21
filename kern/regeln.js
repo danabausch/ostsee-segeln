@@ -3,7 +3,7 @@
    Läuft auf dem Plan (iPad) und auf den Händen (iPhones). */
 (function (OS) {
   'use strict';
-  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261220214531';   // Stand dieser Datei, setzt werkzeuge/version.sh
+  (window.OS_STAND = window.OS_STAND || {})['kern/regeln.js'] = '20261221014811';   // Stand dieser Datei, setzt werkzeuge/version.sh
 
   const PLAN = OS.plaene.bereitstellen();   // FR-12: Planpaket der Partie (plaene/), Daten als window.BOARD usw.
   const B = window.BOARD;

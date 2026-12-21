@@ -104,6 +104,9 @@
   padding: 22px 20px 34px;
 }
 .kopplung-hand-ansicht .steuerstand .knoepfe { margin-top: 6px }
+/* App mit Direktverbindung: Knöpfe untereinander, auf dem schmalen iPhone passen drei nicht nebeneinander */
+.kopplung-hand-ansicht[data-nativ-zustand] .steuerstand .knoepfe { flex-direction: column }
+.kopplung-hand-ansicht[data-nativ-zustand] .steuerstand .knoepfe .knopf { flex: none; min-height: 52px; height: auto; padding-block: 10px }
 .kopplung-hand-ansicht .kopplung-qr-platz:empty { display: none }
 .kopplung-hand-ansicht .kopplung-qr-platz { justify-items: center; color: #D3DAFF }
 .kopplung-hand-ansicht .kopplung-qr { width: min(280px, 100%) }

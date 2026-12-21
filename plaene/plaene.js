@@ -16,6 +16,8 @@
   const speicher = () => { try { return window.localStorage || null; } catch (_) { return null; } };
   const von = id => liste.find(p => p.id === id) || null;
   const spielbar = id => { const p = von(id); return !!(p && p.bereit); };
+  // Versteckte Pakete (versteckt: true) fehlen in der Planwahl, laufen aber mit ?plan=…, gemerkter Wahl oder gespeicherter Partie.
+  const versteckt = id => { const p = von(id); return !!(p && p.versteckt); };
 
   /* Welcher Plan soll laufen? ?plan=… vor der gemerkten Wahl, vor dem Plan der gespeicherten Partie. */
   function wunsch() {
@@ -26,7 +28,7 @@
   }
 
   OS.plaene = {
-    STANDARD, liste, von, spielbar,
+    STANDARD, liste, von, spielbar, versteckt,
     registriere(p) { if (!von(p.id)) liste.push(p); return p; },
     get aktiv() { return aktiv; },
     /* Einmal pro Seite: Plan wählen, seine Daten als window.BOARD usw. setzen, Handkorrekturen anwenden. */

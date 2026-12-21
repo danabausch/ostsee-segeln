@@ -19,6 +19,7 @@
    Nachrichten im Kanal (JSON):
      Hand → Plan  { t: 'wer', h, k }       nach jedem Verbinden: Geräte-ID, Skipper oder null
                   { t: 'platz', k }        Wahl „Wer bist du?“
+                  { t: 'pong' }            Antwort auf ping; schweigt eine Hand 7 s, trennt der Plan sie
      Plan → Hand  { t: 'platz', k, weg }   Zuordnung (k = null: kein Skipper; weg: iPad hat getrennt)
                   { t: 'belegt', b }       Skipper, die schon ein anderes iPhone hat
                   { t: 'ping' }            Lebenszeichen alle 2 s
@@ -28,7 +29,9 @@
   'use strict';
 
   const q = new URLSearchParams(location.search);
-  const jetzt = () => performance.now();
+  // Wanduhr statt performance.now(): Diese steht still, solange das iPhone schläft. Sonst gälte eine Einladung
+  // von vor dem Sperren nach dem Aufwecken noch als frisch und blockierte den nächsten Versuch.
+  const jetzt = () => Date.now();
   const lesen = s => { try { return JSON.parse(s); } catch (_) { return null; } };
   const KONTEXT = { app: 'ostsee', v: 1 };
 
@@ -91,7 +94,18 @@
   const empfaenger = [];
   window.OS_NATIV_EMPFANG = m => empfaenger.forEach(fn => { try { fn(m); } catch (e) { console.error(e); } });
   const protokoll = [];
-  const log = text => { protokoll.push(new Date().toTimeString().slice(0, 8) + '  ' + text); if (protokoll.length > 300) protokoll.shift(); };
+  let planStartseite = null;   // vom Plan gesetzt, siehe spielMelden
+  // Protokoll mit Millisekunden. Es bleibt in localStorage (ostsee-segeln.nativ.protokoll) und ist so nach einer
+  // Probe noch da: in Safari → Entwickler, oder am Mac mit devicectl aus dem App-Speicher kopiert.
+  const PROT_KEY = 'ostsee-segeln.nativ.protokoll';
+  let protUhr = null;
+  try { (JSON.parse(localStorage.getItem(PROT_KEY) || '[]') || []).slice(-150).forEach(z => protokoll.push(z)); protokoll.push('— Seite neu geladen —'); } catch (_) { /* leer */ }
+  const log = text => {
+    const d = new Date();
+    protokoll.push(d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0') + '  ' + text);
+    if (protokoll.length > 300) protokoll.shift();
+    if (!protUhr) protUhr = setTimeout(() => { protUhr = null; try { localStorage.setItem(PROT_KEY, JSON.stringify(protokoll.slice(-300))); } catch (_) { /* voll */ } }, 1000);
+  };
   const schick = (peer, m) => B.an({ typ: 'senden', peer, daten: JSON.stringify(m) });
 
   /* =========================================================
@@ -132,6 +146,12 @@
         const ja = k.app === KONTEXT.app;
         B.an({ typ: 'annehmen', anfrage: m.anfrage, ja });
         log('Anfrage von ' + m.name + (ja ? ', angenommen' : ', abgelehnt'));
+        // Dasselbe iPhone kommt nach dem Aufwachen mit frischer Peer-ID: alten Eintrag sofort verwerfen
+        if (ja && k.h) peers.forEach((q, schl) => {
+          if (schl === m.peer || q.h !== k.h) return;
+          if (q.offen) { log(q.name + ': ersetzt durch neue Verbindung'); B.an({ typ: 'trennen', peer: q.peer }); }
+          peers.delete(schl);
+        });
         if (ja) peers.set(m.peer, Object.assign(peers.get(m.peer) || {}, { peer: m.peer, name: m.name, h: k.h || null, k: null, offen: false, letzte: jetzt() }));
       } else if (m.typ === 'zustand') {
         const p = peers.get(m.peer); if (!p) return;
@@ -162,11 +182,34 @@
       } else if (m.typ === 'fehler') log('Brücke: ' + m.text);
     });
 
+    // Läuft eine Partie? Dann hält die App das iPad wach (Bruecke.wachPruefen), auch ohne Handys.
+    // Startbildschirm und Planwahl: S fehlt oder hat noch keine Skipper. Nach dem Sieg gilt die Partie als beendet.
+    // Den Startbildschirm über einer laufenden Partie („Neues Spiel …“) sieht man am Zustand nicht: Das meldet
+    // app.js mit OS.nativ.startseite(offen). Ohne diesen Aufruf bleibt das iPad dort wach, bis die neue Partie läuft.
+    let spielLaeuft = null, letzterS = null, startOffen = false;
+    planStartseite = offen => { startOffen = !!offen; spielMelden(letzterS); };
+    function spielMelden(S) {
+      letzterS = S;
+      const l = !startOffen && !!(S && Array.isArray(S.skipper) && S.zug && S.zug.phase !== 'sieg');
+      if (l === spielLaeuft) return;
+      spielLaeuft = l;
+      log(l ? 'Partie läuft' : 'keine Partie');
+      B.an({ typ: 'spiel', laeuft: l });
+    }
+
     if (rtc) { let alt = ''; rtc.beiStatus(() => { const neu = [0, 1, 2, 3, 4, 5].map(i => rtc.zustand(i)).join(); if (neu !== alt) { alt = neu; belegtMelden(); } }); }
     B.an({ typ: 'neustart' });
     B.an({ typ: 'werben', info: { app: KONTEXT.app, v: String(KONTEXT.v) } });
     log('Plan wirbt (' + (B.attrappe ? 'Attrappe' : 'Multipeer') + ')');
-    setInterval(() => { offene().forEach(p => schick(p.peer, { t: 'ping' })); melde(); }, 2000);
+    // Lebenszeichen hin (ping) und zurück (pong). Ein iPhone, das 7 s schweigt, schläft oder ist weg: Das iPad trennt
+    // selbst. Sonst hält Multipeer die alte Sitzung minutenlang offen und nimmt keine neue Einladung desselben iPhones an.
+    setInterval(() => {
+      offene().forEach(p => {
+        if (jetzt() - p.letzte > 7000) { log(p.name + ': stumm, trenne'); B.an({ typ: 'trennen', peer: p.peer }); }
+        else schick(p.peer, { t: 'ping' });
+      });
+      melde();
+    }, 2000);
 
     function zustand(i) {
       if (halter(i)) return 'verbunden';
@@ -176,7 +219,10 @@
     }
     return {
       name: 'nativ-plan', nativ: true, qr: !!rtc,
-      senden(n) { const d = { t: 'app', n }; offene().forEach(p => schick(p.peer, d)); if (rtc) rtc.senden(n); },
+      senden(n) {
+        const d = { t: 'app', n }; offene().forEach(p => schick(p.peer, d)); if (rtc) rtc.senden(n);
+        if (n.art === 'zustand') spielMelden(n.S);
+      },
       empfangen(fn) { hoerer.push(fn); if (rtc) rtc.empfangen(fn); },
       angebot(i) { if (!rtc) return Promise.reject(new Error('QR-Kopplung ist hier nicht verfügbar.')); return rtc.angebot(i); },
       antwort(code) { if (!rtc) return Promise.reject(new Error('QR-Kopplung ist hier nicht verfügbar.')); return rtc.antwort(code); },
@@ -206,7 +252,9 @@
     // mem: { h: Geräte-ID, ipad: Name des iPads, k: Skipper, modus: 'nativ' | 'rtc' }
     const speichern = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (_) { /* privat */ } };
     speichern();
-    const h = { ipads: new Map(), peer: null, offen: false, verbindetSeit: 0, letzte: 0, namen: [], belegt: [], getrenntSeit: null };
+    // vorne: Die App ist im Vordergrund. Die App meldet das selbst (hintergrund/vordergrund), denn
+    // document.visibilityState steht nach dem Entsperren noch kurz auf hidden. Attrappe: visibilityState.
+    const h = { vorne: true, ipads: new Map(), peer: null, offen: false, verbindetSeit: 0, letzte: 0, namen: [], belegt: [], getrenntSeit: null, stand: false, fehlversuche: 0, sucheSeit: 0 };
     const hoerer = [], verbundenHoerer = [], statusHoerer = [];
     const warteschlange = [];
     const melde = () => statusHoerer.forEach(fn => fn());
@@ -233,12 +281,24 @@
       melde();
     }
     // Das bekannte iPad in Reichweite? Dann ohne Tippen verbinden.
+    const vorne = () => (B.attrappe ? document.visibilityState !== 'hidden' : h.vorne);
     function selbstVerbinden(nochmal) {
       if (mem.modus === 'rtc' || h.offen || !mem.ipad) return;
+      if (!vorne()) { log('nicht eingeladen: App im Hintergrund'); return; }   // nicht aus dem Hintergrund einladen
       for (const [peer, i] of h.ipads) if (i.name === mem.ipad) return einladen(peer, nochmal);
+    }
+    // Antwortet das gemerkte iPad zweimal nicht (App zu, gesperrt, weg), ist der Fund veraltet:
+    // vergessen und frisch suchen. Ist das iPad wirklich da, meldet die neue Suche es gleich wieder.
+    function fehlversuch() {
+      if (++h.fehlversuche < 2) return;
+      h.fehlversuche = 0;
+      log('iPad antwortet nicht, suche neu');
+      h.ipads.delete(h.peer);
+      B.an({ typ: 'suchen' });
     }
     function weg(grund) {
       if (!h.offen && !h.verbindetSeit) return;
+      if (!h.offen) fehlversuch();
       log('Getrennt (' + grund + ')');
       if (h.offen && !h.getrenntSeit) h.getrenntSeit = jetzt();
       h.offen = false; h.verbindetSeit = 0;
@@ -250,12 +310,23 @@
       if (m.typ === 'gefunden') {
         if (!m.info || m.info.app !== KONTEXT.app) return;
         h.ipads.set(m.peer, { name: m.name });
+        log('gefunden: ' + m.name + (m.name === mem.ipad ? ' (bekannt)' : ''));
         melde(); selbstVerbinden(true);
+      } else if (m.typ === 'hintergrund') {
+        h.vorne = false; log('Hintergrund');
+      } else if (m.typ === 'vordergrund') {
+        h.vorne = true;
+        // Die App hat beim Sperren alle Sitzungen geschlossen und sucht jetzt frisch. Alte Funde gelten nicht mehr:
+        // Das iPad wird eingeladen, sobald die neue Suche es meldet (meist in 1–2 s).
+        log('Zurück im Vordergrund, suche neu');
+        if (h.offen) weg('Hintergrund');
+        h.ipads.clear(); h.verbindetSeit = 0; h.sucheSeit = jetzt();
+        melde();
       } else if (m.typ === 'verloren') { if (m.peer !== h.peer || !h.offen) h.ipads.delete(m.peer); melde(); }
       else if (m.typ === 'zustand') {
         if (m.peer !== h.peer) return;
         if (m.zustand === 'verbunden') {
-          h.offen = true; h.verbindetSeit = 0; h.letzte = jetzt();
+          h.offen = true; h.verbindetSeit = 0; h.letzte = jetzt(); h.fehlversuche = 0;
           mem.ipad = (h.ipads.get(m.peer) || {}).name || mem.ipad; speichern();
           log('Verbunden' + (h.getrenntSeit ? ', Unterbruch ' + Math.round(jetzt() - h.getrenntSeit) + ' ms' : ''));
           h.getrenntSeit = null;
@@ -268,7 +339,8 @@
         if (m.peer !== h.peer) return;
         const d = lesen(m.daten); if (!d) return;
         h.letzte = jetzt();
-        if (d.t === 'platz') {
+        if (d.t === 'ping') schick(h.peer, { t: 'pong' });
+        else if (d.t === 'platz') {
           mem.k = typeof d.k === 'number' ? d.k : null;
           if (d.weg) { mem.ipad = null; log('Vom iPad getrennt'); }
           speichern(); melde();
@@ -276,6 +348,8 @@
         } else if (d.t === 'belegt') { h.belegt = d.b || []; melde(); }
         else if (d.t === 'app' && d.n) {
           const n = d.n;
+          // Stand einer laufenden Partie da? Erst dann zeigt das iPhone das Logbuch (vorher die Warte-Ansicht)
+          if (n.art === 'zustand' && !h.stand && n.S && Array.isArray(n.S.skipper)) { h.stand = true; setTimeout(melde, 0); }
           if (n.art === 'zustand' && n.S && Array.isArray(n.S.skipper)) h.namen = n.S.skipper.map(s => s.name);
           hoerer.forEach(fn => fn(n));
         }
@@ -285,18 +359,22 @@
     // Lebenszeichen: 6 s nichts vom iPad → Verbindung gilt als weg, neu einladen
     setInterval(() => {
       if (h.offen && document.visibilityState === 'visible' && jetzt() - h.letzte > 6000) { B.an({ typ: 'trennen', peer: h.peer }); weg('stumm'); }
-      if (h.verbindetSeit && jetzt() - h.verbindetSeit > 12000) { h.verbindetSeit = 0; melde(); selbstVerbinden(); }
+      if (h.verbindetSeit && jetzt() - h.verbindetSeit > 12000) { h.verbindetSeit = 0; fehlversuch(); melde(); selbstVerbinden(); }
+      // Bekanntes iPad nicht in Sicht: alle 8 s die Suche neu starten (eine hängende Suche meldet sonst nichts mehr)
+      if (!h.offen && !h.verbindetSeit && mem.ipad && mem.modus !== 'rtc' && vorne()
+          && jetzt() - h.sucheSeit > 8000) { h.sucheSeit = jetzt(); B.an({ typ: 'suchen' }); }
       melde();
     }, 1000);
     // Nach Sperren oder App-Wechsel: kommt 2,5 s nichts, sofort neu
     document.addEventListener('visibilitychange', () => {
+      log('Seite ' + document.visibilityState);
       if (document.visibilityState !== 'visible') return;
       const seit = jetzt(); h.letzte = Math.max(h.letzte, seit);   // Suche startet die App selbst neu (Bruecke.vordergrund)
       setTimeout(() => { if (h.offen && h.letzte <= seit) { B.an({ typ: 'trennen', peer: h.peer }); weg('nach Aufwachen stumm'); } else selbstVerbinden(); }, 2500);
     });
 
     B.an({ typ: 'neustart' });
-    B.an({ typ: 'suchen' });
+    B.an({ typ: 'suchen' }); h.sucheSeit = jetzt();
     log('Hand sucht (' + (B.attrappe ? 'Attrappe' : 'Multipeer') + ')');
 
     function zustand() {
@@ -319,6 +397,7 @@
       zustand,
       skipper: () => (imRtc() ? rtc.skipper() : mem.k == null ? null : mem.k),
       gekoppelt: () => (imRtc() ? rtc.gekoppelt() : mem.k != null),
+      hatStand: () => (imRtc() ? true : h.stand),
       // nur in der App
       ipads: () => [...h.ipads].map(([peer, i]) => ({ peer, name: i.name, bekannt: i.name === mem.ipad })),
       verbindenMit(peer) { h.verbindetSeit = 0; einladen(peer); },
@@ -343,5 +422,9 @@
   }
 
   OS.transport = Object.assign(OS.transport || {}, { webrtcPlan: plan, webrtcHand: hand });
-  OS.nativ = { aktiv: true, attrappe: B.attrappe ? B : null, protokoll };
+  // Haptik beim Würfelbecher (app.js ruft es beim Schütteln und beim Wurf). Nur die echte App spürt etwas.
+  // iPad: app.js meldet, ob der Startbildschirm (Planwahl) offen ist. Mehrfach aufrufen schadet nicht.
+  const startseite = offen => { if (planStartseite) planStartseite(offen); };
+  const haptik = (art, staerke) => { if (!B.attrappe) B.an({ typ: 'haptik', art, staerke: staerke == null ? 1 : staerke }); };
+  OS.nativ = { aktiv: true, attrappe: B.attrappe ? B : null, protokoll, haptik, startseite };
 })(window.OS = window.OS || {});

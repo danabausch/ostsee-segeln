@@ -1,0 +1,102 @@
+/* Ostsee-Segeln · FR-14 Würfelbecher von oben (nur iOS-App)
+   Übernommen aus dem freigegebenen Mock-up feature-requests/FR-14-becher-ios.html (Becher, Würfel, Hinweis).
+   Markup: app.js, Block „FR-14“ (section.becher-oben ausserhalb von #phone-N). IMPECCABLE darf diese Datei übernehmen. */
+
+.becher-oben {
+  position: fixed; inset: 0; z-index: 900;
+  background: #10233a; color: #fff;
+  display: grid; grid-template-rows: auto auto 1fr auto auto auto; justify-items: center;
+  padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 18px);
+  font-family: var(--ui, "Barlow Semi Condensed", system-ui, sans-serif);
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+.becher-oben[hidden] { display: none !important; }
+html.becher-offen, html.becher-offen body { overflow: hidden; }
+
+.bo-leiste { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 0; }
+.bo-zurueck {
+  height: 40px; padding: 0 14px; border: 0; border-radius: 10px;
+  background: rgba(255, 255, 255, .1); color: rgba(211, 218, 255, .85);
+  font: 600 15px var(--ui, system-ui);
+}
+.bo-schalter { display: flex; gap: 8px; }
+.bo-schalt {
+  width: 44px; height: 40px; border: 0; border-radius: 10px; display: grid; place-items: center;
+  background: rgba(255, 255, 255, .1); color: rgba(211, 218, 255, .85);
+}
+.bo-schalt svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bo-schalt[aria-pressed="true"] .bo-strich { display: none; }
+.bo-schalt[aria-pressed="false"] { color: rgba(211, 218, 255, .45); }
+.bo-schalt[aria-pressed="false"] .bo-wellen { display: none; }
+
+.bo-titel { margin-top: 10px; font: 600 16px var(--ui, system-ui); color: rgba(211, 218, 255, .7); letter-spacing: .02em; }
+
+/* Becher: füllt die Breite bis an den Rand */
+.bo-becher {
+  align-self: center;
+  width: min(100vw, 78vh); aspect-ratio: 1; border-radius: 50%; position: relative;
+  background: radial-gradient(circle closest-side at 50% 50%, #5a3a22 0, #4a2f1b 76%, #2c1a0d 84%, #7b5233 86%, #a27045 91%, #6b4529 96%, #3a2414 100%);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .55);
+  outline: none; transition: transform .25s ease, opacity .25s ease;
+}
+.bo-becher::before {
+  content: ""; position: absolute; inset: 8%; border-radius: 50%;
+  background: repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .025) 0 3px, rgba(0, 0, 0, .03) 3px 6px);
+  box-shadow: inset 0 12px 30px rgba(0, 0, 0, .65);
+}
+.bo-becher:focus-visible { box-shadow: 0 18px 40px rgba(0, 0, 0, .55), 0 0 0 3px #FFD42A; }
+.bo-becher.schlag { animation: bo-schlag .12s ease-out; }
+@keyframes bo-schlag { 50% { transform: scale(1.012); } }
+.bo-becher.weg { transform: scale(.94); opacity: .6; }
+.bo-innen { position: absolute; inset: 8%; border-radius: 50%; perspective: 700px; }
+
+/* Würfel in Originalgrösse (--wuerfel aus app.js, 1,6 cm) */
+.bo-wuerfel {
+  position: absolute; left: 50%; top: 50%;
+  width: var(--wuerfel, 100px); height: var(--wuerfel, 100px);
+  margin: calc(var(--wuerfel, 100px) / -2) 0 0 calc(var(--wuerfel, 100px) / -2);
+  transform-style: preserve-3d; will-change: transform;
+}
+.bo-wuerfel.faellt { visibility: hidden; }
+.bo-fl {
+  position: absolute; inset: 0; background: #fff; border-radius: 17%;
+  box-shadow: inset 0 0 0 1px rgba(14, 42, 71, .12), inset 0 -8px 16px rgba(14, 42, 71, .12);
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+}
+.bo-fl i { position: absolute; width: 19%; height: 19%; margin: -9.5% 0 0 -9.5%; border-radius: 50%; background: #0E2A47; }
+.bo-f1 { transform: translateZ(calc(var(--wuerfel, 100px) / 2)); }
+.bo-f6 { transform: rotateY(180deg) translateZ(calc(var(--wuerfel, 100px) / 2)); }
+.bo-f3 { transform: rotateY(90deg) translateZ(calc(var(--wuerfel, 100px) / 2)); }
+.bo-f4 { transform: rotateY(-90deg) translateZ(calc(var(--wuerfel, 100px) / 2)); }
+.bo-f2 { transform: rotateX(90deg) translateZ(calc(var(--wuerfel, 100px) / 2)); }
+.bo-f5 { transform: rotateX(-90deg) translateZ(calc(var(--wuerfel, 100px) / 2)); }
+.bo-schatten {
+  position: absolute; left: 50%; top: 50%;
+  width: calc(var(--wuerfel, 100px) * 1.3); height: calc(var(--wuerfel, 100px) * 1.3);
+  margin: calc(var(--wuerfel, 100px) * -.55) 0 0 calc(var(--wuerfel, 100px) * -.65);
+  border-radius: 50%; background: radial-gradient(rgba(0, 0, 0, .5), rgba(0, 0, 0, 0) 65%);
+}
+
+.bo-hinweis { margin: 14px 0 0; text-align: center; color: rgba(211, 218, 255, .55); font: 500 15px/1.4 var(--ui, system-ui); }
+.bo-hinweis b { color: rgba(255, 255, 255, .8); font-weight: 600; }
+.bo-erlauben {
+  margin-top: 10px; height: 40px; padding: 0 16px; border: 0; border-radius: 10px;
+  background: #FFD42A; color: #0E2A47; font: 700 15px var(--ui, system-ui);
+}
+
+/* Spi am Becher: unten, weit weg vom Becher (Doppeltipp) und von den Schaltern oben rechts */
+.bo-spi { margin-top: 16px; display: flex; align-items: center; gap: 12px; }
+.bo-spi[hidden] { display: none; }
+.bo-spi-knopf {
+  height: 44px; padding: 0 20px; border: 0; border-radius: 12px;
+  background: #FFD42A; color: #0E2A47; font: 700 16px var(--ui, system-ui);
+}
+.bo-spi-knopf.hell { background: rgba(255, 255, 255, .14); color: #fff; }
+.bo-spi-zahl, .bo-spi-mast { font: 600 15px var(--ui, system-ui); color: rgba(211, 218, 255, .75); }
+.bo-spi-mast { color: #FFD42A; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bo-becher.schlag { animation: none; }
+  .bo-becher { transition: none; }
+}

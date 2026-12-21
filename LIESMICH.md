@@ -20,7 +20,7 @@ Der Mac ist nicht mehr nötig.
 
 ## Neues Spiel
 
-0. **Wo segelt ihr?** Zuerst wählt ihr den Plan, dann tippt ihr auf **Weiter: Skipper**. Spielbar sind die **Ostsee** und **Schottland** (Start und Ziel Oban). Der Plan gehört zur Partie: Sie bleibt auch nach dem Neuladen auf ihrem Plan, und gekoppelte Handys bekommen ihn mit.
+0. **Wo segelt ihr?** Gibt es mehrere Pläne, wählt ihr zuerst den Plan und tippt dann auf **Weiter: Skipper**. Mit nur einem wählbaren Plan entfällt dieser Schritt. Der Plan gehört zur Partie: Sie bleibt auch nach dem Neuladen auf ihrem Plan, und gekoppelte Handys bekommen ihn mit.
 1. Namen eintragen, Yachtfarbe wählen.
 2. Variante: **Normal** (10 Häfen, 2 Spi) oder **Schnell** (8 Häfen, 3 Spi). Für einen ersten Test ist Schnell gut.
 3. Sitzordnung: **Nebeneinander** (das Logbuch steht immer unten) oder **Gegenüber** (das Logbuch dreht sich zum Skipper, der dran ist; Skipper 2 sitzt oben).
@@ -129,6 +129,7 @@ Ein Planpaket ist ein Spielbrett mit allem, was zum Ort gehört. Regeln, Würfel
 | Feld | Inhalt |
 |---|---|
 | `id`, `name`, `bereit` | Kennung (in `S.plan`), Anzeigename, spielbar ja/nein |
+| `versteckt` | `true`: fehlt in der Planwahl, läuft aber mit `?plan=…`, gemerkter Wahl oder gespeicherter Partie |
 | `meta`, `untertitel` | Text auf der Planwahl und im Startbildschirm |
 | `sonderfelder` | Aufzählung der geprüften Sonderfelder im Startbildschirm („Mit Sonderfeldern: … werden geprüft.“); fehlt sie: „Wartefelder und Durchfahrten“ |
 | `bild` | `{ vektor, scan, alt, vorschau }`: Planbild (SVG als Standard, `?original` zeigt den Scan), Alt-Text, Bild für die Planwahl |
